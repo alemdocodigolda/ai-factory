@@ -1,0 +1,60 @@
+# AI Factory
+
+Local-first software engineering platform. The macOS CLI reports machine readiness and can request a scoped self-improvement from Codex or Claude Code in a separate copy. Other projects and general-purpose editing are future work.
+
+## Build and run
+
+Use an existing Rust toolchain supporting edition 2024. The project uses only the standard library.
+
+```sh
+cargo build --offline
+./target/debug/factory doctor
+./target/debug/factory doctor --lang en
+```
+
+Portuguese is the default. Use `--lang pt` or `--lang en`. Add `--github` to opt in to an online GitHub authentication check with the installed GitHub CLI. A failed check may indicate unavailable network access. Local Git identity checks only report configuration status.
+
+Use a trusted PATH for Git and GitHub CLI. The doctor never installs or replaces commands. Before choosing a global command, check `command -v factory`. If another program owns the name, leave it intact and use a local alias in the build directory (only when the destination does not exist).
+
+```sh
+ln -s factory target/debug/ai-factory
+./target/debug/ai-factory doctor
+```
+
+## Reading a report
+
+- System readings come from macOS. A denied or unrecognized reading appears as unknown. Compare disk space with `df -Pk .` for the working directory.
+- Tool discovery looks for executable files on PATH. It cannot establish that a tool works or that a Python module is installed in every environment.
+- Ollama discovery separately checks the CLI and the [local model list](https://docs.ollama.com/api/tags) at the default loopback address. A count does not prove a model can perform inference. Custom endpoints are not contacted.
+- Exit status 0 means the report completed, even when tools are missing. Invalid arguments return 2. Human-readable messages are not a stable automation protocol.
+
+## Verify
+
+```sh
+cargo fmt --check
+cargo test --offline
+cargo clippy --offline --all-targets -- -D warnings
+cargo build --offline --release
+```
+
+## Self-improvement pilot
+
+Build the trusted checkout with Homebrew Rust on Apple Silicon. Use a trusted PATH. Run the following from the project root. Listing adapters makes no provider request. Choose one of the two version examples to request a remote run with your signed-in session. Each can consume quota. Review the goal and `src/main.rs` for sensitive content before authorizing it.
+
+```sh
+./target/debug/factory agents list
+./target/debug/factory run --project . --agent codex "Implementa o comando factory version"
+./target/debug/factory run --project . --agent claude "Implementa o comando factory version"
+```
+
+This pilot accepts only the matching AI Factory manifest. The version task requires the literal phrase `factory version`. The model supplies a Rust match arm. The factory inserts it at a fixed point, adds help text, documentation and an independent regression test, and runs the checks. The provider cannot choose files or commands. One invocation makes at most one provider request. There is no automatic retry or fallback.
+
+Review `report.txt`, `change.patch`, `base/` and `candidate/` in the printed directory under `.factory/`. The copies include the manifest, lock file, README and Rust files under src and tests, including uncommitted changes. They are private local artifacts. A successful proposal ends at `review_required`. To decline, leave the checkout as it is. To replay, use the candidate directory as the project argument. An existing correct version returns `already_satisfied` before contacting the provider. An invalid request returns 2, execution failure returns 1. Never apply a stale patch or treat an exit code as approval.
+
+The second task, `Regista Claude Code`, was used to generate the Claude registration. On this version it checks the existing registration and stops before requesting a model. See [provider contracts](docs/providers.md) for what can be extended.
+
+See the [V0.5 pilot contract](docs/bootstrap.md) for the execution boundary. The [architecture](docs/architecture.md) describes the longer-term proposal. See the [research register](docs/research/references.md) for sources.
+
+## Claude Code
+
+Use `--agent claude` to explicitly choose Anthropic for a supported task. The factory never falls back to another provider.

@@ -1,0 +1,12 @@
+[package]
+name = "ai-factory"
+version = "0.6.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "factory"
+path = "src/main.rs"
+
+# Each review copy is its own workspace, including when nested below .factory/.
+[workspace]

@@ -1,0 +1,183 @@
+use super::process::{Temp, capture};
+use super::task::Task;
+use std::{
+    io::{self, Error},
+    path::Path,
+    process::Command,
+    time::Duration,
+};
+
+const PROFILE: &str = r#"
+(version 1)
+(deny default)
+(allow process-exec process-fork sysctl-read file-read-metadata mach-lookup)
+(allow signal (target children))
+(allow file-read* (subpath (param "SOURCE")) (subpath (param "BUILD"))
+    (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System")
+    (subpath "/Library/Developer") (subpath "/Applications/Xcode.app")
+    (subpath "/opt/homebrew/Cellar") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/bin")
+    (subpath "/private/etc") (subpath "/private/var/db") (subpath "/dev") (literal "/"))
+(allow file-write* (subpath (param "BUILD")) (literal "/dev/null"))
+"#;
+
+fn isolated(source: &Path, build: &Path) -> Command {
+    let mut cmd = Command::new("/usr/bin/sandbox-exec");
+    cmd.env_clear()
+        .env("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
+        .env("HOME", build)
+        .env("TMPDIR", build)
+        .env("CARGO_HOME", build.join("cargo"))
+        .env("CARGO_TARGET_DIR", build.join("target"))
+        .current_dir(source)
+        .arg("-D")
+        .arg(format!("SOURCE={}", source.display()))
+        .arg("-D")
+        .arg(format!("BUILD={}", build.display()))
+        .args(["-p", PROFILE]);
+    cmd
+}
+
+fn tests(output: &str) -> io::Result<usize> {
+    let mut count = 0;
+    for line in output.lines().filter(|l| l.starts_with("test result:")) {
+        let Some(rest) = line.strip_prefix("test result: ok. ") else {
+            return Err(Error::other("Testes falharam"));
+        };
+        let (passed, results) = rest
+            .split_once(" passed; ")
+            .ok_or(Error::other("Resumo desconhecido"))?;
+        if !results.starts_with("0 failed; 0 ignored; 0 measured; 0 filtered out;") {
+            return Err(Error::other("Testes incompletos"));
+        }
+        count += passed.parse::<usize>().map_err(Error::other)?;
+    }
+    if count == 0 {
+        return Err(Error::other("Nenhum teste executado"));
+    }
+    Ok(count)
+}
+
+#[derive(Debug, PartialEq)]
+pub struct ResultSet {
+    pub passed: usize,
+    pub satisfied: bool,
+}
+
+pub fn check(source: &Path, task: Task) -> io::Result<ResultSet> {
+    let build = Temp::new()?;
+    let passed = suite(source, &build.path)?;
+    let satisfied = probe(source, &build.path, task)?;
+    Ok(ResultSet { passed, satisfied })
+}
+
+fn probe(source: &Path, build: &Path, task: Task) -> io::Result<bool> {
+    let args: &[&str] = match task {
+        Task::Version => &["version"],
+        Task::RegisterClaude => &["agents", "list"],
+    };
+    let (exit, out) = capture(
+        isolated(source, build)
+            .arg(build.join("target/debug/factory"))
+            .args(args),
+        b"",
+        Duration::from_secs(5),
+    )?;
+    match task {
+        Task::Version => version(exit.code(), &out),
+        Task::RegisterClaude => registration(exit.code(), &out),
+    }
+}
+
+fn registration(code: Option<i32>, out: &str) -> io::Result<bool> {
+    if code != Some(0) || !out.lines().any(|line| line.starts_with("codex: ")) {
+        return Err(Error::other("Catálogo indisponível"));
+    }
+    Ok(out.lines().any(|line| {
+        matches!(
+            line,
+            "claude: ausente (Anthropic)" | "claude: disponível (Anthropic)"
+        )
+    }))
+}
+
+fn suite(source: &Path, build: &Path) -> io::Result<usize> {
+    let cargo = || isolated(source, build);
+    let (built, _) = capture(
+        cargo().args(["/opt/homebrew/bin/cargo", "build", "--frozen"]),
+        b"",
+        Duration::from_secs(90),
+    )?;
+    if !built.success() {
+        return Err(Error::other("Compilação isolada falhou"));
+    }
+    let (status, stdout) = capture(
+        cargo().args(["/opt/homebrew/bin/cargo", "test", "--frozen"]),
+        b"",
+        Duration::from_secs(90),
+    )?;
+    if !status.success() {
+        return Err(Error::other("Testes isolados falharam"));
+    }
+    tests(&stdout)
+}
+
+fn version(code: Option<i32>, out: &str) -> io::Result<bool> {
+    match code {
+        Some(2) if out.is_empty() => Ok(false),
+        Some(0) if out == concat!("factory ", env!("CARGO_PKG_VERSION"), "\n") => Ok(true),
+        _ => Err(Error::other("Resposta de versão inesperada")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rejects_empty_failed_and_partial_suites() {
+        let line = "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.0s";
+        assert_eq!(super::tests(&format!("{line}\n{line}")).unwrap(), 4);
+        for bad in [
+            "".into(),
+            line.replace("2 passed", "0 passed"),
+            line.replace("0 ignored", "1 ignored"),
+            line.replace("ok.", "FAILED."),
+            line.replace("0 filtered", "1 filtered"),
+        ] {
+            assert!(super::tests(&bad).is_err())
+        }
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::*;
+    #[test]
+    fn checks_status_and_exact_output() {
+        let right = concat!("factory ", env!("CARGO_PKG_VERSION"), "\n");
+        assert!(version(Some(0), right).unwrap());
+        assert!(!version(Some(2), "").unwrap());
+        assert!(version(Some(0), "").is_err());
+        assert!(version(Some(2), right).is_err());
+        assert!(version(None, right).is_err());
+    }
+    #[test]
+    fn invalid_checkout_never_passes() {
+        let tmp = Temp::new().unwrap();
+        assert_eq!(
+            check(&tmp.path, Task::Version).unwrap_err().to_string(),
+            "Compilação isolada falhou"
+        );
+        assert!(probe(&tmp.path, &tmp.path, Task::Version).is_err());
+    }
+
+    #[test]
+    fn distinguishes_registration_from_installation() {
+        let codex = "codex: ausente (OpenAI)";
+        assert!(!registration(Some(0), codex).unwrap());
+        for state in ["disponível", "ausente"] {
+            let listing = format!("{codex}\nclaude: {state} (Anthropic)");
+            assert!(registration(Some(0), &listing).unwrap());
+            assert!(registration(Some(1), &listing).is_err());
+        }
+        assert!(registration(Some(0), "").is_err());
+    }
+}

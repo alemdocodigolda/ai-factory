@@ -1,0 +1,46 @@
+mod bootstrap;
+mod doctor;
+use std::{env, process::ExitCode};
+
+fn main() -> ExitCode {
+    let mut args = env::args_os().skip(1).collect::<Vec<_>>().into_iter();
+    let usage = "factory doctor [--lang pt|en] [--github]\nfactory agents list\nfactory run --project . --agent <id> \"Implementa factory version\"";
+    let invalid = || {
+        eprintln!("{usage}");
+        ExitCode::from(2)
+    };
+    match args.next().as_deref().and_then(|a| a.to_str()) {
+        Some("agents") if args.as_slice() == [std::ffi::OsString::from("list")] => {
+            return bootstrap::agents();
+        }
+        Some("run") => return bootstrap::start(args.collect()),
+        Some("doctor") => {}
+        Some("--help") => {
+            println!("{usage}");
+            return ExitCode::SUCCESS;
+        }
+        _ => return invalid(),
+    }
+    let Some((en, online)) = options(args) else {
+        return invalid();
+    };
+    doctor::run(en, online);
+    ExitCode::SUCCESS
+}
+
+fn options(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<(bool, bool)> {
+    let mut en = false;
+    let mut online = false;
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--github") => online = true,
+            Some("--lang") => match args.next().as_deref().and_then(|a| a.to_str()) {
+                Some("en") => en = true,
+                Some("pt") => en = false,
+                _ => return None,
+            },
+            _ => return None,
+        }
+    }
+    Some((en, online))
+}

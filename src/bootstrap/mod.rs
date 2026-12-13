@@ -1,0 +1,161 @@
+mod agent;
+mod change;
+mod process;
+mod project;
+mod registration;
+mod registry;
+mod review;
+mod task;
+mod validate;
+
+use agent::Adapter;
+use project::Files;
+use registry::AGENTS;
+use std::{
+    ffi::OsString,
+    fs,
+    io::{self, Error, Write},
+    path::Path,
+    process::ExitCode,
+    time::Instant,
+};
+use task::Task;
+use validate::ResultSet;
+
+pub fn agent_ids() -> impl Iterator<Item = &'static str> {
+    AGENTS.iter().map(|adapter| adapter.id)
+}
+
+pub fn agents() -> ExitCode {
+    for adapter in AGENTS {
+        let state = if adapter.path().is_some() {
+            "disponível"
+        } else {
+            "ausente"
+        };
+        println!("{}: {state} ({})", adapter.id, adapter.provider);
+    }
+    ExitCode::SUCCESS
+}
+
+struct Job<'a> {
+    goal: &'a str,
+    task: Task,
+    adapter: &'static Adapter,
+}
+
+pub fn start(args: Vec<OsString>) -> ExitCode {
+    let [project, path, agent, id, goal] = args.as_slice() else {
+        return ExitCode::from(2);
+    };
+    if project != "--project" || agent != "--agent" {
+        return ExitCode::from(2);
+    }
+    let Some(adapter) = AGENTS.iter().find(|a| id == a.id) else {
+        eprintln!("Identificador de agente desconhecido.");
+        return ExitCode::from(2);
+    };
+    let goal = goal.to_str().unwrap_or_default();
+    let Some(task) = Task::from_goal(goal) else {
+        eprintln!("Objetivo não suportado ou ambíguo.");
+        return ExitCode::from(2);
+    };
+    match run(
+        Path::new(path),
+        Job {
+            goal,
+            task,
+            adapter,
+        },
+        Adapter::propose,
+        validate::check,
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("Execução interrompida. {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+type Propose = fn(&Adapter, &str) -> io::Result<String>;
+type Check = fn(&Path, Task) -> io::Result<ResultSet>;
+
+fn run(root: &Path, job: Job, propose: Propose, check: Check) -> io::Result<()> {
+    let base = project::snapshot(root)?;
+    let dir = project::create_run(root)?;
+    println!("Execução: {}", dir.display());
+    let mut report = fs::File::create_new(dir.join("report.txt"))?;
+    writeln!(
+        report,
+        "task={}\nagent={}\nprovider={}\nbase_sha256={}",
+        job.task.name(),
+        job.adapter.id,
+        job.adapter.provider,
+        project::digest(&base)?
+    )?;
+    let started = Instant::now();
+    let result =
+        pilot(&dir, &base, job, &mut report, propose, check).and_then(
+            |candidate| match candidate {
+                Some(files) => review::finish(root, &dir, &base, &files, &mut report)
+                    .map(|_| "review_required"),
+                None => Ok("already_satisfied"),
+            },
+        );
+    writeln!(report, "elapsed_ms={}", started.elapsed().as_millis())?;
+    writeln!(
+        report,
+        "state={}",
+        result.as_ref().copied().unwrap_or("failed")
+    )?;
+    println!("{}", result?);
+    Ok(())
+}
+
+fn pilot(
+    dir: &Path,
+    base: &Files,
+    job: Job,
+    report: &mut fs::File,
+    propose: Propose,
+    check: Check,
+) -> io::Result<Option<Files>> {
+    let before = assess(dir, "base", base, report, check, job.task)?;
+    if before.satisfied {
+        return Ok(None);
+    }
+    writeln!(report, "attempt=1")?;
+    let answer = propose(job.adapter, &job.task.prompt(job.goal, base))?;
+    let files = job.task.candidate(base, &answer)?;
+    let after = assess(dir, "candidate", &files, report, check, job.task)?;
+    if !after.satisfied || after.passed != before.passed + 1 {
+        return Err(Error::other("Critérios da proposta não cumpridos"));
+    }
+    Ok(Some(files))
+}
+
+#[cfg(test)]
+mod tests;
+
+fn assess(
+    dir: &Path,
+    stage: &str,
+    files: &Files,
+    report: &mut fs::File,
+    check: Check,
+    task: Task,
+) -> io::Result<ResultSet> {
+    let source = dir.join(stage);
+    project::save(&source, files)?;
+    let result = check(&source, task)?;
+    if project::snapshot(&source)? != *files {
+        return Err(Error::other("Cópia alterada durante os testes"));
+    }
+    writeln!(
+        report,
+        "{stage}_passed={}\n{stage}_satisfied={}",
+        result.passed, result.satisfied
+    )?;
+    Ok(result)
+}
