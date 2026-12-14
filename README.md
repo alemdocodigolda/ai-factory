@@ -77,6 +77,8 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 
 Run the final host check on macOS against a trusted build. It verifies wrapper cleanup and the startup deadline on the release binary. The Factory test sandbox only permits signals to direct children, so its isolated checks alone cannot verify cleanup of a wrapper's helper.
 
+Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally.
+
 ## Inspect the installed roles
 
 To try an isolated installation, check `command -v factory` first. The following commands create a fresh installation under the build directory without modifying PATH or replacing existing commands.
