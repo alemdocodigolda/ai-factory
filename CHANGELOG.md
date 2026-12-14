@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pull requests now report formatting, test, Clippy and release build results on macOS through GitHub Actions.
+
 ## 0.8.0
 
 - Embedded seven role descriptions and two reusable team templates. Inspect them offline with `roles list` and `teams show default|full`.

@@ -30,11 +30,13 @@ ln -s factory target/debug/ai-factory
 
 ## Verify
 
+The [pull request workflow](.github/workflows/pr.yml) runs these checks on macOS when a pull request opens, reopens or receives new commits. It stops at the first failure. The tests need no AI provider sessions. To reproduce the checks locally, use macOS with Rust, rustfmt and Clippy.
+
 ```sh
 cargo fmt --check
-cargo test --offline
-cargo clippy --offline --all-targets -- -D warnings
-cargo build --offline --release
+cargo test --frozen
+cargo clippy --frozen --all-targets -- -D warnings
+cargo build --frozen --release
 ```
 
 ## Inspect the installed roles
