@@ -23,6 +23,7 @@ use std::{
 };
 use task::Task;
 pub use team::delivery::deliver;
+pub use team::plan::plan;
 use validate::ResultSet;
 
 pub fn agent_ids() -> impl Iterator<Item = &'static str> {

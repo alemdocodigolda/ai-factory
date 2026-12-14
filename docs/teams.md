@@ -87,6 +87,22 @@ The positive issue number replaces the final goal. The CLI uses GitHub GraphQL t
 
 The normal team checks and review still apply. The private report adds the repository, issue number, default branch, Git revision, goal SHA-256 and selected paths. Inspect the patch and report before taking any action. Running an issue never publishes changes or modifies the issue.
 
+## Plan an issue
+
+Use the [GitHub run requirements](#start-from-a-github-issue) above. Pick `--profile rust` or `--profile node` to identify the project layout. Review the issue and the names of files under `src/` for sensitive information before starting. The following example assumes issue 42 exists in your own repository.
+
+```sh
+./target/release/factory plan --project . --profile rust --preset full --issue 42
+```
+
+Only Product and Architecture run. Each can make one provider request. Use `--team <path>` instead of `--preset full` to change adapters. Include both roles in a valid project team. The two-worker default lacks the planning roles.
+
+1. Product receives the issue goal and proposes a single observable acceptance criterion. It can stop for ambiguous requirements.
+2. Architecture receives the goal, the criterion and names eligible under the existing source rules. It selects a subset. Each worker also receives its own guidance. The CLI keeps file contents and tests local at this stage.
+3. The coordinator rejects unknown paths, duplicate entries and sets exceeding 32 KiB of source. The list of eligible names also has a 32 KiB limit. It rechecks the issue and source snapshot before writing a private `plan.txt` under `.factory/`.
+
+Inspect the printed plan path and compare `shasum -a 256` of that file to the printed `plan_sha256`. Check the criterion, repository, revision and every proposed path. Treat model text as untrusted. A digest identifies the plan and does not authenticate a person. If the selection is wrong, stop or run planning again. Planning never runs the proposed code, starts implementation or writes to GitHub. Manual team runs remain available.
+
 ## Deliver an approved issue run
 
 Only an issue run ending in `review_required` is eligible. A role's approval does not grant Git or GitHub permissions. Keep `.factory/` private. Use a trusted local machine, repository, Git configuration, hooks and executables. The checks detect drift in reviewed data. A local user who can forge artifacts and supply a new approval can bypass that trust boundary.
