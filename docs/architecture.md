@@ -1,6 +1,8 @@
 # AI Factory · proposed architecture
 
-AI Factory takes a business goal and returns a reviewable change, test evidence, documentation and any unmet criteria. Its own repository is the first consumer. The design is local-first. The [V0.5 pilot](bootstrap.md) and [V0.6 adapters](providers.md) implement a restricted instance of this workflow. The [team coordinator](teams.md) handles scoped changes in two project profiles. V0.8 embeds seven selectable roles in the executable. Capabilities beyond those contracts are proposals.
+AI Factory takes a business goal and returns a reviewable change, test evidence, documentation and any unmet criteria. Its own repository is the first consumer. The design is local-first. The [V0.5 pilot](bootstrap.md) and [V0.6 adapters](providers.md) implement a restricted instance of this workflow. The [team coordinator](teams.md) handles scoped changes in two project profiles. V0.8 embeds seven selectable roles in the executable. V0.9 adds [GitHub issue intake](teams.md#start-from-a-github-issue) and [approved draft delivery](teams.md#deliver-an-approved-issue-run). Capabilities beyond those contracts are proposals.
+
+The GitHub CLI reads issue metadata and creates a branch and draft PR. Git constructs the commit with a private index and pushes one explicit ref. The local report binds the approval to the inputs and tested patch. Neither provider adapters nor role output can initiate publication. Operators approve delivery outside the agent run and keep control of integration.
 
 ## One workflow across projects
 

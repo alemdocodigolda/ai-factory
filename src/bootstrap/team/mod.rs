@@ -1,4 +1,5 @@
 mod checks;
+pub(super) mod delivery;
 mod dispatch;
 mod github;
 mod scope;

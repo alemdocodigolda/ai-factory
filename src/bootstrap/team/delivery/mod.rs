@@ -1,0 +1,382 @@
+use super::super::{Files, process::Temp};
+use super::{
+    Profile,
+    github::{self, Issue, git, invoke},
+    project, review, scope,
+};
+use std::{
+    ffi::OsString,
+    io::{self, Error},
+    path::Path,
+    process::{Command, ExitCode},
+};
+
+pub fn deliver(args: &[OsString]) -> ExitCode {
+    let [
+        project,
+        root,
+        run,
+        name,
+        approve,
+        digest,
+        commit,
+        push,
+        draft,
+    ] = args
+    else {
+        return ExitCode::from(2);
+    };
+    if [project, run, approve, commit, push, draft].map(|s| s.to_str().unwrap_or_default())
+        != [
+            "--project",
+            "--run",
+            "--approve",
+            "--commit",
+            "--push",
+            "--draft-pr",
+        ]
+    {
+        return ExitCode::from(2);
+    }
+    let id = name.to_str().unwrap_or_default();
+    let approval = digest.to_str().unwrap_or_default();
+    match publish(Path::new(root), id, approval) {
+        Ok(url) => {
+            println!("{url}");
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("Entrega interrompida. {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn require(condition: bool, message: &'static str) -> io::Result<()> {
+    condition.then_some(()).ok_or(Error::other(message))
+}
+
+fn field<'a>(report: &'a str, name: &str) -> io::Result<&'a str> {
+    let prefix = format!("{name}=");
+    let mut values = report.lines().filter_map(|line| line.strip_prefix(&prefix));
+    let value = values.next().ok_or(Error::other("Relatório incompleto"))?;
+    require(values.next().is_none(), "Campo repetido no relatório")?;
+    Ok(value)
+}
+
+fn verify_optional(report: &str, role: &super::roles::Role) -> io::Result<()> {
+    if !role.required() {
+        require(
+            field(report, &format!("{}_decision", role.id))? == "approved",
+            "Revisão adicional em falta",
+        )?;
+    }
+    Ok(())
+}
+
+fn team_review(report: &str) -> io::Result<()> {
+    let mut dispatched = report
+        .lines()
+        .filter_map(|line| line.strip_prefix("dispatch="));
+    for role in super::roles::ROLES {
+        let prefix = format!("{}=", role.id);
+        if role.required() || report.lines().any(|line| line.starts_with(&prefix)) {
+            require(!field(report, role.id)?.is_empty(), "Identidade em falta")?;
+            require(
+                dispatched.next() == Some(role.id),
+                "Sequência de revisão inválida",
+            )?;
+            verify_optional(report, role)?;
+        }
+    }
+    require(dispatched.next().is_none(), "Membro inesperado")
+}
+
+fn decisions(report: &str) -> io::Result<()> {
+    for (name, expected) in [
+        ("state", "review_required"),
+        ("review", "approved"),
+        ("base_satisfied", "false"),
+        ("candidate_satisfied", "true"),
+    ] {
+        require(
+            field(report, name)? == expected,
+            "Proposta sem validação ou revisão",
+        )?;
+    }
+    team_review(report)
+}
+
+fn test_evidence(report: &str) -> io::Result<()> {
+    let test = field(report, "acceptance_sha256")?;
+    require(
+        test.len() == 64 && test.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Identificador do teste em falta",
+    )?;
+    let passed = field(report, "base_passed")?;
+    require(
+        passed.parse::<usize>().unwrap_or_default() > 0
+            && field(report, "candidate_passed")? == passed,
+        "Contagem de testes inválida",
+    )
+}
+
+fn gates(report: &str) -> io::Result<Profile> {
+    decisions(report)?;
+    test_evidence(report)?;
+    match field(report, "profile")? {
+        "Rust" => Ok(Profile::Rust),
+        "Node" => Ok(Profile::Node),
+        _ => Err(Error::other("Perfil desconhecido")),
+    }
+}
+
+fn run_dir(root: &Path, id: &str) -> io::Result<std::path::PathBuf> {
+    let suffix = id
+        .strip_prefix("factory.")
+        .ok_or(Error::other("Execução inválida"))?;
+    require(
+        suffix.len() == 10 && suffix.bytes().all(|b| b.is_ascii_alphanumeric()),
+        "Execução inválida",
+    )?;
+    let parent = root.join(".factory");
+    let dir = parent.join(id);
+    for path in [&parent, &dir] {
+        require(
+            path.symlink_metadata()?.is_dir(),
+            "Diretório de execução inválido",
+        )?;
+    }
+    Ok(dir)
+}
+
+fn approved(dir: &Path, approval: &str) -> io::Result<String> {
+    let report = project::regular(&dir.join("report.txt"))?;
+    require(
+        project::sha256(report.as_bytes())? == approval,
+        "A aprovação não corresponde ao relatório",
+    )?;
+    Ok(report)
+}
+
+fn changes(base: &Files, next: &Files, report: &str) -> io::Result<Vec<String>> {
+    let names = report
+        .lines()
+        .filter_map(|s| s.strip_prefix("file="))
+        .collect::<Vec<_>>();
+    let allowed = scope::select(base, &names)?;
+    require(base.keys().eq(next.keys()), "O conjunto de ficheiros mudou")?;
+    let mut changed = Vec::new();
+    for (path, text) in next {
+        if base[path] != *text {
+            require(allowed.contains_key(path), "Alteração fora do âmbito")?;
+            changed.push(path.to_string_lossy().into_owned());
+        }
+    }
+    require(!changed.is_empty(), "Proposta vazia")?;
+    Ok(changed)
+}
+
+struct Proposal {
+    patch: String,
+    changed: Vec<String>,
+    candidate: Files,
+}
+
+fn snapshots(
+    root: &Path,
+    dir: &Path,
+    report: &str,
+    profile: Profile,
+) -> io::Result<(Files, Files)> {
+    let base = profile.snapshot(&dir.join("base"))?;
+    let candidate = profile.snapshot(&dir.join("candidate"))?;
+    require(profile.snapshot(root)? == base, "A base local mudou")?;
+    verify_snapshot(&base, report, "base_sha256")?;
+    verify_snapshot(&candidate, report, "candidate_sha256")?;
+    Ok((base, candidate))
+}
+
+fn verify_snapshot(files: &Files, report: &str, name: &str) -> io::Result<()> {
+    require(
+        project::digest(files)? == field(report, name)?,
+        "A cópia já não corresponde ao relatório",
+    )
+}
+
+fn verified_patch(dir: &Path, report: &str, base: &Files, candidate: &Files) -> io::Result<String> {
+    let patch = project::regular(&dir.join("change.patch"))?;
+    require(
+        project::sha256(patch.as_bytes())? == field(report, "patch_sha256")?,
+        "Patch alterado",
+    )?;
+    require(
+        patch == review::diff(dir, base, candidate)?,
+        "Patch diferente do código testado",
+    )?;
+    Ok(patch)
+}
+
+fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
+    let (base, candidate) = snapshots(root, dir, report, gates(report)?)?;
+    let changed = changes(&base, &candidate, report)?;
+    let patch = verified_patch(dir, report, &base, &candidate)?;
+    Ok(Proposal {
+        patch,
+        changed,
+        candidate,
+    })
+}
+
+fn verify_issue(issue: &Issue, report: &str) -> io::Result<()> {
+    for line in issue.evidence()?.lines() {
+        let (key, value) = line
+            .split_once('=')
+            .ok_or(Error::other("Evidência inválida"))?;
+        require(
+            field(report, key)? == value,
+            "A issue ou a revisão de destino mudou",
+        )?;
+    }
+    Ok(())
+}
+
+fn destination(root: &Path, report: &str) -> io::Result<Issue> {
+    let number =
+        github::number(field(report, "issue")?).ok_or(Error::other("Número de issue inválido"))?;
+    let issue = github::read(root, number)?;
+    verify_issue(&issue, report)?;
+    let push = git(root, &["remote", "get-url", "--push", "--all", "origin"])?;
+    require(
+        github::repository(&push).is_some_and(|s| s.eq_ignore_ascii_case(&issue.repo)),
+        "Destino de push diferente do origin",
+    )?;
+    Ok(issue)
+}
+
+fn commit(root: &Path, issue: &Issue, proposal: &Proposal) -> io::Result<String> {
+    // Use a private index. Neither the user's staging area nor their branch moves.
+    let temp = Temp::new()?;
+    let index = |args: &[&str], input: &[u8]| {
+        invoke(
+            Command::new("git")
+                .current_dir(root)
+                .env("GIT_INDEX_FILE", temp.path.join("index"))
+                .args(args),
+            input,
+        )
+    };
+    index(&["read-tree", &issue.revision], b"")?;
+    index(
+        &["apply", "--cached", "--whitespace=nowarn", "-"],
+        proposal.patch.as_bytes(),
+    )?;
+    for name in &proposal.changed {
+        let expected = index(
+            &["hash-object", "--stdin"],
+            proposal.candidate[Path::new(name)].as_bytes(),
+        )?;
+        require(
+            index(&["rev-parse", &format!(":{name}")], b"")? == expected,
+            "Conteúdo preparado diferente da proposta",
+        )?;
+    }
+    let tree = index(&["write-tree"], b"")?;
+    index(
+        &["commit-tree", &tree, "-p", &issue.revision],
+        format!("feat: apply reviewed proposal for #{}\n", issue.number).as_bytes(),
+    )
+}
+
+fn send(root: &Path, issue: &Issue, branch: &str, sha: &str) -> io::Result<()> {
+    // Creating the ref first makes a collision fail on GitHub, even for a fast-forward.
+    let reference = format!("refs/heads/{branch}");
+    invoke(
+        Command::new("gh")
+            .current_dir(root)
+            .env("GH_PROMPT_DISABLED", "1")
+            .args([
+                "api",
+                "--hostname",
+                "github.com",
+                "--method",
+                "POST",
+                &format!("repos/{}/git/refs", issue.repo),
+                "-f",
+                &format!("ref={reference}"),
+                "-f",
+                &format!("sha={}", issue.revision),
+                "--silent",
+            ]),
+        b"",
+    )
+    .map_err(|_| {
+        Error::other(format!(
+            "Não foi possível confirmar a criação de {branch}. Verifique se já existe."
+        ))
+    })?;
+    git(
+        root,
+        &[
+            "push",
+            "--no-follow-tags",
+            "origin",
+            &format!("{sha}:{reference}"),
+        ],
+    )
+    .map_err(|_| {
+        Error::other(format!(
+            "Push não confirmado para {branch}. Verifique a branch e o commit {sha}."
+        ))
+    })?;
+    Ok(())
+}
+
+fn draft(root: &Path, issue: &Issue, branch: &str, report: &str) -> io::Result<String> {
+    let title = format!("Implement the reviewed change for #{}", issue.number);
+    let body = format!(
+        "Refs #{}\n\nThe local team verified {} existing tests and an independent acceptance case that failed on the base and passed on the candidate. A reviewer approved the patch.\n\nReview the diff, retain an appropriate regression test and run the project checks before merging. The independent acceptance file remains local.",
+        issue.number,
+        field(report, "candidate_passed")?
+    );
+    invoke(
+        Command::new("gh")
+            .current_dir(root)
+            .env("GH_PROMPT_DISABLED", "1")
+            .args([
+                "pr",
+                "create",
+                "--repo",
+                &format!("github.com/{}", issue.repo),
+                "--base",
+                &issue.branch,
+                "--head",
+                branch,
+                "--draft",
+                "--title",
+                &title,
+                "--body",
+                &body,
+            ]),
+        b"",
+    )
+    .map_err(|_| {
+        Error::other(format!(
+            "Push concluído em {branch}. Verifique no GitHub se o PR foi criado antes de continuar."
+        ))
+    })
+}
+
+fn publish(root: &Path, id: &str, approval: &str) -> io::Result<String> {
+    let dir = run_dir(root, id)?;
+    let report = approved(&dir, approval)?;
+    let proposal = proposal(root, &dir, &report)?;
+    let issue = destination(root, &report)?;
+    let branch = format!("feat/{}-factory-{}", issue.number, &approval[..12]);
+    let sha = commit(root, &issue, &proposal)?;
+    send(root, &issue, &branch, &sha)?;
+    draft(root, &issue, &branch, &report)
+}
+
+#[cfg(test)]
+mod tests;
