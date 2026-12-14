@@ -70,6 +70,23 @@ Build with `cargo build --frozen --release` from the repository root. Check `./t
 
 For a new request, supply one standalone acceptance case in the same format as [the Rust example](examples/count.rs) or [the JavaScript example](examples/count.test.mjs). Write it so it can compile and run against the baseline. A missing Rust symbol at compile time is an invalid baseline. A failing assertion about CLI output is a usable failure. Review the failing assertion yourself to ensure it captures the intended behavior. To authorize several editable files, repeat `--file` before the goal.
 
+## Start from a GitHub issue
+
+Use the project root of a trusted clone with Git and an authenticated GitHub CLI (`gh`) on PATH. The origin must be a single `https://github.com/OWNER/REPO.git` or `git@github.com:OWNER/REPO.git` URL. The checkout must match the default branch tip, with no tracked changes or extra files under `src/` and `tests/`. Use a clean clone if you have local work to preserve.
+
+Review the issue, discussion, dependencies, selected files and team first. The CLI reads the current title and description, so an edit between your inspection and the run can reach providers. Use this mode only for content you trust and are authorized to share. For a manually redacted goal use the existing text mode. The issue cannot select files, tests, commands or permissions.
+
+For example, if issue 42 asks for the agent count command described above, use
+
+```sh
+./target/release/factory run --project . --preset default \
+  --accept docs/examples/count.rs --file src/main.rs --issue 42
+```
+
+The positive issue number replaces the final goal. The CLI uses GitHub GraphQL to read one open issue and the default branch in the same request. The title and description together have the same 2,000-byte limit as a text goal. Comments and labels stay outside the prompt. A missing issue, pull request, closed issue, inaccessible repository or revision mismatch stops the run before provider dispatch.
+
+The normal team checks and review still apply. The private report adds the repository, issue number, default branch, Git revision, goal SHA-256 and selected paths. Inspect the patch and report before taking any action. Running an issue never publishes changes or modifies the issue.
+
 ## Project profiles
 
 The acceptance test extension selects an existing profile. Use trusted, dependency-free projects with UTF-8 files, real `src/` and `tests/` directories and the following layouts. Files outside the snapshot are unavailable during checks.

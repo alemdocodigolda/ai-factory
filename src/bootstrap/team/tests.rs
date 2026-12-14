@@ -431,3 +431,17 @@ fn invalid_team_never_creates_a_run() {
     );
     assert!(!root.join(".factory").exists());
 }
+
+#[test]
+fn team_requires_one_goal_and_exact_operator_flags() {
+    let dir = Temp::new().unwrap();
+    let mut args = fixture(&dir.path.join("root"));
+    for i in [0, 4, 6, 8] {
+        let saved = std::mem::replace(&mut args[i], "".into());
+        assert!(parse(&args).is_none());
+        args[i] = saved;
+    }
+    args.pop();
+    args.extend(["--issue".into(), "1".into()]);
+    assert!(matches!(parse(&args).unwrap().goal, Goal::Issue(1)));
+}

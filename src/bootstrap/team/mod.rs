@@ -1,5 +1,6 @@
 mod checks;
 mod dispatch;
+mod github;
 mod scope;
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
@@ -42,7 +43,36 @@ struct Request<'a> {
     test: &'a Path,
     profile: Profile,
     files: Vec<&'a str>,
-    goal: &'a str,
+    goal: Goal<'a>,
+}
+
+enum Goal<'a> {
+    Text(&'a str),
+    Issue(i32),
+}
+
+impl Goal<'_> {
+    fn resolve(&self, root: &Path) -> io::Result<(String, Option<String>)> {
+        match self {
+            Self::Text(text) => Ok((text.to_string(), None)),
+            Self::Issue(number) => {
+                let issue = github::read(root, *number)?;
+                let evidence = issue.evidence()?;
+                Ok((issue.goal, Some(evidence)))
+            }
+        }
+    }
+}
+
+fn goal<'a>(others: &'a [OsString], last: &'a OsString) -> Option<(&'a [OsString], Goal<'a>)> {
+    let value = last.to_str()?;
+    if let [files @ .., flag] = others
+        && flag == "--issue"
+    {
+        return Some((files, Goal::Issue(github::number(value)?)));
+    }
+    let text = value.trim();
+    (text != "--issue" && (1..=2000).contains(&text.len())).then_some((others, Goal::Text(text)))
 }
 
 fn parse(args: &[OsString]) -> Option<Request<'_>> {
@@ -56,7 +86,7 @@ fn parse(args: &[OsString]) -> Option<Request<'_>> {
         file,
         first,
         others @ ..,
-        goal,
+        last,
     ] = args
     else {
         return None;
@@ -65,13 +95,14 @@ fn parse(args: &[OsString]) -> Option<Request<'_>> {
         return None;
     }
     let test = Path::new(test);
+    let (others, goal) = goal(others, last)?;
     Some(Request {
         root: Path::new(root),
         config: Config::parse(team, config)?,
         test,
         profile: Profile::from_test(test)?,
         files: paths(first, others)?,
-        goal: goal.to_str()?.trim(),
+        goal,
     })
 }
 
@@ -88,7 +119,7 @@ fn paths<'a>(first: &'a OsString, rest: &'a [OsString]) -> Option<Vec<&'a str>> 
 }
 
 pub(super) fn start(args: &[OsString]) -> ExitCode {
-    let Some(request) = parse(args).filter(|r| (1..=2000).contains(&r.goal.len())) else {
+    let Some(request) = parse(args) else {
         return ExitCode::from(2);
     };
     match run(request, Adapter::propose, Profile::check) {
@@ -104,6 +135,8 @@ type Check = fn(Profile, &Path, &str) -> io::Result<ResultSet>;
 
 struct Run<'a> {
     request: Request<'a>,
+    goal: String,
+    evidence: Option<String>,
     test: String,
     members: Vec<Member>,
     base: Files,
@@ -117,10 +150,13 @@ fn run(request: Request<'_>, ask: Propose, check: Check) -> io::Result<()> {
     let test = project::regular(request.test)?;
     let base = request.profile.snapshot(request.root)?;
     let selected = scope::select(&base, &request.files)?;
+    let (goal, evidence) = request.goal.resolve(request.root)?;
     let dir = project::create_run(request.root)?;
     println!("Execução: {}", dir.display());
     let run = Run {
         request,
+        goal,
+        evidence,
         test,
         members,
         base,
@@ -142,6 +178,12 @@ impl Run<'_> {
 
     fn describe(&self, report: &mut fs::File) -> io::Result<()> {
         writeln!(report, "profile={:?}", self.request.profile)?;
+        if let Some(evidence) = &self.evidence {
+            report.write_all(evidence.as_bytes())?;
+            for name in &self.request.files {
+                writeln!(report, "file={name}")?;
+            }
+        }
         for member in &self.members {
             let role = member.role.id;
             writeln!(
