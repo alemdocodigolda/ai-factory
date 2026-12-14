@@ -1,0 +1,205 @@
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+struct Project(PathBuf);
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn read(path: impl AsRef<Path>) -> String {
+    fs::read_to_string(path).unwrap()
+}
+
+impl Project {
+    fn new() -> Self {
+        let tmp = Command::new("/usr/bin/mktemp")
+            .arg("-d")
+            .arg(std::env::temp_dir().join("planning.XXXXXXXX"))
+            .output()
+            .unwrap();
+        assert!(tmp.status.success());
+        let root = Self(fs::canonicalize(String::from_utf8(tmp.stdout).unwrap().trim()).unwrap());
+        for dir in ["bin", "src", "tests"] {
+            fs::create_dir(root.0.join(dir)).unwrap();
+        }
+        let paths =
+            "Cargo.toml Cargo.lock package.json src/a.mjs src/b.mjs src/lib.rs tests/private.mjs";
+        for path in paths.split_whitespace() {
+            fs::write(root.0.join(path), "PRIVATE_CONTENT").unwrap();
+        }
+        fs::write(root.0.join("src/inline.mjs"), "#[test]").unwrap();
+        root.stub("git", r#"
+case "$*" in
+    "rev-parse --show-prefix"|"status --porcelain --untracked-files=no"|"ls-files --others -- src tests") ;;
+    "rev-parse HEAD") echo abc;;
+    "remote get-url --all origin") echo https://github.com/team/tool.git;;
+    *) exit 1;;
+esac"#);
+        root.stub("gh", r#"
+case "$*" in
+    "api --hostname github.com graphql "*"number=13 "*) printf 'team/tool\nmain\nabc\n13\nAllow counting\n';;
+    *) exit 1;;
+esac"#);
+        root.stub("codex", r#"printf %s "$CODEX""#);
+        root.stub("claude", r#"printf %s "$CLAUDE""#);
+        root
+    }
+
+    fn stub(&self, name: &str, script: &str) {
+        let path = self.0.join("bin").join(name);
+        let record = if matches!(name, "codex" | "claude") {
+            "echo ${0##*/} >> \"$HOME/calls\"\n/bin/cat > \"$HOME/${0##*/}\""
+        } else {
+            ""
+        };
+        fs::write(&path, format!("#!/bin/sh\nset -eu\n{record}\n{script}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    fn cli(&self) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_factory"));
+        cmd.current_dir(&self.0)
+            .env_clear()
+            .envs(std::env::vars_os().filter(|(k, _)| k == "LLVM_PROFILE_FILE"))
+            .env("HOME", &self.0)
+            .env("TMPDIR", &self.0)
+            .env("PATH", self.0.join("bin"))
+            .env("CODEX", "APPROVE\nCount distinct names")
+            .env("CLAUDE", "APPROVE\nsrc/a.mjs");
+        cmd
+    }
+
+    fn plan(&self, profile: &str, team: [&str; 2]) -> Command {
+        let mut cmd = self.cli();
+        cmd.args(["plan", "--project", ".", "--profile", profile])
+            .args(team)
+            .args(["--issue", "13"]);
+        cmd
+    }
+
+    fn plans(&self) -> Vec<PathBuf> {
+        fs::read_dir(self.0.join(".factory"))
+            .into_iter()
+            .flatten()
+            .map(|dir| dir.unwrap().path().join("plan.txt"))
+            .filter(|file| file.exists())
+            .collect()
+    }
+}
+
+#[test]
+fn plan_discloses_only_eligible_names_to_architecture_and_binds_the_review_digest() {
+    let project = Project::new();
+    let out = project.plan("node", ["--preset", "full"]).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(read(project.0.join("calls")), "codex\nclaude\n");
+    let product = read(project.0.join("codex"));
+    let architect = read(project.0.join("claude"));
+    assert!(product.contains("Allow counting") && !product.contains("src/a.mjs"));
+    assert!(architect.contains("Allow counting") && architect.contains("Count distinct names"));
+    assert!(architect.contains("src/a.mjs") && architect.contains("src/b.mjs"));
+    let plans = project.plans();
+    assert_eq!(plans.len(), 1);
+    let plan = read(&plans[0]);
+    for data in [&product, &architect, &plan] {
+        assert!(!data.contains("PRIVATE_CONTENT") && !data.contains("tests/private.mjs"));
+        assert!(!data.contains("src/inline.mjs") && !data.contains("src/lib.rs"));
+    }
+    for entry in [
+        "profile=Node",
+        "issue=13",
+        "repository=team/tool",
+        "revision=abc",
+        "goal_sha256=21a150f9183864e7fb1b56edd680bffd4caea584fc5fd06ea2365cb040356984",
+        "base_sha256=aa7e1f3b6098b28f5391e0aa2b19a1e40ae219f5c122bd6a9c27933498b6fd53",
+        "criterion=Count distinct names",
+        "file=src/a.mjs",
+    ] {
+        assert!(plan.lines().any(|line| line == entry), "{entry}");
+    }
+    assert!(!plan.contains("file=src/b.mjs"));
+    let hashed = Command::new("/usr/bin/shasum")
+        .args(["-a", "256"])
+        .arg(&plans[0])
+        .output()
+        .unwrap();
+    assert!(hashed.status.success());
+    let digest = String::from_utf8(hashed.stdout).unwrap();
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .contains(&format!("plan_sha256={}", &digest[..64]))
+    );
+    assert_eq!(read(project.0.join("src/a.mjs")), "PRIVATE_CONTENT");
+    assert!(!plans[0].with_file_name("change.patch").exists());
+}
+
+#[test]
+fn custom_team_swaps_planners_for_rust() {
+    let project = Project::new();
+    fs::write(
+        project.0.join("custom.team"),
+        "product p claude\narchitect a codex\nengineer e codex\nreviewer r claude\n",
+    )
+    .unwrap();
+    let out = project
+        .plan("rust", ["--team", "custom.team"])
+        .env("CLAUDE", "APPROVE\nCount values")
+        .env("CODEX", "APPROVE\nsrc/lib.rs")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(read(project.0.join("calls")), "claude\ncodex\n");
+    let plan = read(&project.plans()[0]);
+    assert!(plan.contains("profile=Rust") && plan.contains("file=src/lib.rs"));
+}
+
+#[test]
+fn untrusted_or_incomplete_requests_cannot_produce_a_plan() {
+    for (profile, preset, worker, reply, exit, calls) in [
+        ("bad", "full", "CODEX", "", 2, ""),
+        ("node", "default", "CODEX", "", 1, ""),
+        ("node", "full", "CODEX", "REQUEST_CHANGES", 1, "codex\n"),
+        (
+            "node",
+            "full",
+            "CLAUDE",
+            "APPROVE\ntests/private.mjs",
+            1,
+            "codex\nclaude\n",
+        ),
+    ] {
+        let project = Project::new();
+        let out = project
+            .plan(profile, ["--preset", preset])
+            .env(worker, reply)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(exit), "{profile} {preset} {worker}");
+        assert_eq!(
+            fs::read_to_string(project.0.join("calls")).unwrap_or_default(),
+            calls
+        );
+        assert!(project.plans().is_empty());
+    }
+}
+
+#[test]
+fn rejects_source_drift_before_saving_the_plan() {
+    let project = Project::new();
+    project.stub(
+        "claude",
+        r#"printf changed > "$HOME/src/a.mjs"
+printf %s "$CLAUDE""#,
+    );
+    let output = project.plan("node", ["--preset", "full"]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(project.plans().is_empty());
+}

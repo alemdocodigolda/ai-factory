@@ -2,6 +2,7 @@ mod checks;
 pub(super) mod delivery;
 mod dispatch;
 mod github;
+pub(super) mod plan;
 mod scope;
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};

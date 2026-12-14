@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `factory plan` to propose a criterion and eligible source paths from a GitHub issue using the configured Product and Architecture workers.
+
 ## 0.9.0
 
 - Team runs can read an open GitHub issue with `--issue <number>` and record its repository, revision, selected files and goal digest in local evidence.

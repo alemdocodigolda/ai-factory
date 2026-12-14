@@ -99,6 +99,25 @@ pub fn select(base: &Files, names: &[&str]) -> io::Result<Files> {
     Ok(selected)
 }
 
+pub fn inventory(base: &Files) -> io::Result<String> {
+    let mut paths = Vec::new();
+
+    for name in base.keys().filter_map(|path| path.to_str()) {
+        if select(base, &[name]).is_ok() {
+            paths.push(name);
+        }
+    }
+
+    paths.sort_unstable();
+    let inventory = paths.join("\n");
+
+    if inventory.is_empty() || inventory.len() > 32768 {
+        return Err(Error::other("Inventário vazio ou demasiado grande"));
+    }
+
+    Ok(inventory)
+}
+
 pub fn context(selected: &Files) -> String {
     let mut prompt = String::new();
     for (name, source) in selected {
