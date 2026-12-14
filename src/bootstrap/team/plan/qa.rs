@@ -13,7 +13,7 @@ use std::{
 
 pub enum Step {
     Generate,
-    Run,
+    Run { protected: bool },
 }
 
 pub fn start(args: &[OsString], step: Step) -> ExitCode {
@@ -110,9 +110,9 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
             let qa = member(&members, "qa")?;
             record.validate(root)?.generate(root, &record.path, qa)
         }
-        Step::Run => record
+        Step::Run { protected } => record
             .reviewed_run(root, members, approval)?
-            .start(Some(id)),
+            .start(Some(id), protected),
     }
 }
 
@@ -351,7 +351,7 @@ mod tests {
             .into())
         };
         for _ in 0..2 {
-            run.start(Some("factory.0123456789")).unwrap();
+            run.start(Some("factory.0123456789"), false).unwrap();
         }
         let dirs: Vec<_> = fs::read_dir(root.join(".factory"))
             .unwrap()

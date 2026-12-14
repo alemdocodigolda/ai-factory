@@ -54,7 +54,7 @@ pub fn start(args: Vec<OsString>) -> ExitCode {
         .get(2)
         .is_some_and(|arg| arg == "--team" || arg == "--preset")
     {
-        return team::start(&args);
+        return team::start(args);
     }
     let [project, path, agent, id, goal] = args.as_slice() else {
         return ExitCode::from(2);

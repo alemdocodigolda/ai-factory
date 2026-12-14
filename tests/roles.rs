@@ -109,5 +109,13 @@ fn explicit_presets_reach_preflight_and_unknown_ones_are_rejected() {
     }
     assert_eq!(status("--preset", "PRIVATE_MARKER"), Some(2));
     assert_eq!(status("--team", "default"), Some(1));
-    assert!(successful(&["--help"]).contains("--preset"));
+    let help = successful(&["--help"]);
+    assert!(help.contains("--preset"));
+    for selector in ["--plan", "--accept"] {
+        assert!(
+            help.lines()
+                .any(|line| line.starts_with("factory run --project <dir>")
+                    && line.contains(&format!("[--require-security] {selector}")))
+        );
+    }
 }
