@@ -12,7 +12,7 @@ impl Run<'_> {
         context: &str,
         report: &mut fs::File,
     ) -> io::Result<String> {
-        self.verify(self.request.root, &self.base)?;
+        self.verify(self.root, &self.base)?;
         let role = member.role;
         let format = match role.id {
             "engineer" => {

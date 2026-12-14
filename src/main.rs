@@ -4,7 +4,7 @@ use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).collect::<Vec<_>>().into_iter();
-    let usage = "factory doctor [--lang pt|en] [--github]\nfactory agents list\nfactory roles list\nfactory teams show <default|full>\nfactory plan --project <dir> --profile rust|node (--preset full | --team <path>) --issue <number>\nfactory run --project <dir> (--preset default|full | --team <path>) --accept <test> --file <src> [--file <src> ...] (\"<goal>\" | --issue <number>)\nfactory deliver --project <dir> --run <id> --approve <report-sha256> --commit --push --draft-pr\nfactory run --project . --agent <id> \"Implementa factory version\"";
+    let usage = "factory doctor [--lang pt|en] [--github]\nfactory agents list\nfactory roles list\nfactory teams show <default|full>\nfactory plan --project <dir> --profile rust|node (--preset full | --team <path>) --issue <number>\nfactory qa --project <dir> (--preset full | --team <path>) --plan <id> --approve <plan-sha256>\nfactory run --project <dir> (--preset default|full | --team <path>) --plan <id> --approve <review-sha256>\nfactory run --project <dir> (--preset default|full | --team <path>) --accept <test> --file <src> [--file <src> ...] (\"<goal>\" | --issue <number>)\nfactory deliver --project <dir> --run <id> --approve <report-sha256> --commit --push --draft-pr\nfactory run --project . --agent <id> \"Implementa factory version\"";
     let invalid = || {
         eprintln!("{usage}");
         ExitCode::from(2)
@@ -20,7 +20,7 @@ fn main() -> ExitCode {
             print!("{output}");
             return ExitCode::SUCCESS;
         }
-        Some("plan") => return bootstrap::plan(args.as_slice()),
+        Some(cmd @ ("plan" | "qa")) => return bootstrap::plan(cmd, args.as_slice()),
         Some("deliver") => return bootstrap::deliver(args.as_slice()),
         Some("run") => return bootstrap::start(args.collect()),
         Some("doctor") => {}

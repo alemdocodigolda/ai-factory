@@ -1,3 +1,5 @@
+pub(super) mod qa;
+
 use super::{Config, Files, Member, Profile, dispatch, github, project, scope};
 use std::{
     ffi::OsString,
@@ -7,7 +9,10 @@ use std::{
     process::ExitCode,
 };
 
-pub fn plan(args: &[OsString]) -> ExitCode {
+pub fn plan(cmd: &str, args: &[OsString]) -> ExitCode {
+    if cmd == "qa" {
+        return qa::start(args, qa::Step::Generate);
+    }
     let Some((root, profile, team, number)) = options(args) else {
         return ExitCode::from(2);
     };

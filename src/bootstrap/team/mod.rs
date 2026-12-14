@@ -1,6 +1,7 @@
 mod checks;
 pub(super) mod delivery;
 mod dispatch;
+mod evidence;
 mod github;
 pub(super) mod plan;
 mod scope;
@@ -121,6 +122,9 @@ fn paths<'a>(first: &'a OsString, rest: &'a [OsString]) -> Option<Vec<&'a str>> 
 }
 
 pub(super) fn start(args: &[OsString]) -> ExitCode {
+    if args.get(4).is_some_and(|arg| arg == "--plan") {
+        return plan::qa::start(args, plan::qa::Step::Run);
+    }
     let Some(request) = parse(args) else {
         return ExitCode::from(2);
     };
@@ -136,7 +140,8 @@ pub(super) fn start(args: &[OsString]) -> ExitCode {
 type Check = fn(Profile, &Path, &str) -> io::Result<ResultSet>;
 
 struct Run<'a> {
-    request: Request<'a>,
+    root: &'a Path,
+    profile: Profile,
     goal: String,
     evidence: Option<String>,
     test: String,
@@ -153,10 +158,9 @@ fn run(request: Request<'_>, ask: Propose, check: Check) -> io::Result<()> {
     let base = request.profile.snapshot(request.root)?;
     let selected = scope::select(&base, &request.files)?;
     let (goal, evidence) = request.goal.resolve(request.root)?;
-    let dir = project::create_run(request.root)?;
-    println!("Execução: {}", dir.display());
-    let run = Run {
-        request,
+    Run {
+        root: request.root,
+        profile: request.profile,
         goal,
         evidence,
         test,
@@ -165,25 +169,27 @@ fn run(request: Request<'_>, ask: Propose, check: Check) -> io::Result<()> {
         selected,
         ask,
         check,
-    };
-    run.record(&dir)
+    }
+    .start()
 }
 
 impl Run<'_> {
-    fn record(&self, dir: &Path) -> io::Result<()> {
+    fn start(&self) -> io::Result<()> {
+        let dir = project::create_run(self.root)?;
+        println!("Execução: {}", dir.display());
         let mut report = fs::File::create_new(dir.join("report.txt"))?;
         let started = Instant::now();
         self.describe(&mut report)?;
-        let result = self.execute(dir, &mut report);
+        let result = self.execute(&dir, &mut report);
         super::outcome(&mut report, started, result)
     }
 
     fn describe(&self, report: &mut fs::File) -> io::Result<()> {
-        writeln!(report, "profile={:?}", self.request.profile)?;
+        writeln!(report, "profile={:?}", self.profile)?;
         if let Some(evidence) = &self.evidence {
             report.write_all(evidence.as_bytes())?;
-            for name in &self.request.files {
-                writeln!(report, "file={name}")?;
+            for name in self.selected.keys() {
+                writeln!(report, "file={}", name.display())?;
             }
         }
         for member in &self.members {
@@ -203,7 +209,7 @@ impl Run<'_> {
     }
 
     fn verify(&self, path: &Path, files: &Files) -> io::Result<()> {
-        if self.request.profile.snapshot(path)? != *files {
+        if self.profile.snapshot(path)? != *files {
             return Err(Error::other("O código mudou durante a avaliação"));
         }
         Ok(())
@@ -216,7 +222,7 @@ impl Run<'_> {
         files: &Files,
         report: &mut fs::File,
     ) -> io::Result<ResultSet> {
-        let profile = self.request.profile;
+        let profile = self.profile;
         super::assess(
             dir,
             stage,
@@ -229,7 +235,7 @@ impl Run<'_> {
 
     fn execute(&self, dir: &Path, report: &mut fs::File) -> io::Result<&'static str> {
         let before = self.assess(dir, "base", &self.base, report)?;
-        self.verify(self.request.root, &self.base)?;
+        self.verify(self.root, &self.base)?;
         if before.satisfied {
             return Ok("already_satisfied");
         }
@@ -278,7 +284,7 @@ impl Run<'_> {
             let answer = self.dispatch(member, &patch, report)?;
             dispatch::decision(member, &answer, dir, report)?;
         }
-        self.verify(self.request.root, &self.base)?;
+        self.verify(self.root, &self.base)?;
         self.verify(&dir.join("candidate"), files)?;
         review::publish(dir, files, report, &patch)
     }
