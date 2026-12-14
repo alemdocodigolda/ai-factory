@@ -14,7 +14,7 @@ cargo build --offline
 
 Portuguese is the default. Use `--lang pt` or `--lang en`. Add `--github` to opt in to an online GitHub authentication check with the installed GitHub CLI. A failed check may indicate unavailable network access. Local Git identity checks only report configuration status.
 
-Use a trusted PATH for Git and GitHub CLI. The doctor never installs or replaces commands. Before choosing a global command, check `command -v factory`. If another program owns the name, leave it intact and use a local alias in the build directory (only when the destination does not exist).
+Use a trusted PATH for Git, GitHub CLI and Node. The doctor never installs or replaces commands. Before choosing a global command, check `command -v factory`. If another program owns the name, leave it intact and use a local alias in the build directory (only when the destination does not exist).
 
 ```sh
 ln -s factory target/debug/ai-factory
@@ -24,7 +24,9 @@ ln -s factory target/debug/ai-factory
 ## Reading a report
 
 - System readings come from macOS. A denied or unrecognized reading appears as unknown. Compare disk space with `df -Pk .` for the working directory.
-- Tool discovery looks for executable files on PATH. It cannot establish that a tool works or that a Python module is installed in every environment.
+- Node has a startup check on every run. The doctor runs the first executable `node` on PATH with `--version`, a cleared environment and standard input, output and error connected to the null device. It never tries a second installation. An absent executable gives `node: missing`. Exit 0 within two seconds gives `node: operational`. A launch error, unsuccessful exit or timeout gives `node: failed to start`. This checks startup only. It cannot establish project compatibility or verify that the executable is trustworthy.
+- An empty PATH entry selects the current directory just like `.`. Node runs directly. A wrapper needs an explicit interpreter line such as `#!/bin/sh`. On timeout the doctor signals the probe's own process group and waits for the direct child. A helper that leaves that group or runs under a restrictive signal policy may outlive the check.
+- The other tool entries check for executable files on PATH. Discovery alone cannot establish that a tool works or that a Python module is installed in every environment.
 - Ollama discovery separately checks the CLI and the [local model list](https://docs.ollama.com/api/tags) at the default loopback address. A count does not prove a model can perform inference. Custom endpoints are not contacted.
 - Exit status 0 means the report completed, even when tools are missing. Invalid arguments return 2. Human-readable messages are not a stable automation protocol.
 
@@ -37,7 +39,12 @@ cargo fmt --check
 cargo test --frozen
 cargo clippy --frozen --all-targets -- -D warnings
 cargo build --frozen --release
+rustfmt --edition 2024 --check checks/doctor_host.rs
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/doctor_host.rs -o target/doctor-host
+./target/doctor-host
 ```
+
+Run the final host check on macOS against a trusted build. It verifies wrapper cleanup and the startup deadline on the release binary. The Factory test sandbox only permits signals to direct children, so its isolated checks alone cannot verify cleanup of a wrapper's helper.
 
 ## Inspect the installed roles
 

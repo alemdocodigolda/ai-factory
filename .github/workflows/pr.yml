@@ -27,3 +27,8 @@ jobs:
         run: cargo clippy --frozen --all-targets -- -D warnings
       - name: Build release
         run: cargo build --frozen --release
+      - name: Check Node startup and helper cleanup on the macOS host
+        run: |
+          rustfmt --edition 2024 --check checks/doctor_host.rs
+          CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/doctor_host.rs -o target/doctor-host
+          ./target/doctor-host
