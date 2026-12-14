@@ -123,14 +123,18 @@ fn paths<'a>(first: &'a OsString, rest: &'a [OsString]) -> Option<Vec<&'a str>> 
     Some(names)
 }
 
-pub(super) fn start(args: &[OsString]) -> ExitCode {
-    if args.get(4).is_some_and(|arg| arg == "--plan") {
-        return plan::qa::start(args, plan::qa::Step::Run);
+pub(super) fn start(mut args: Vec<OsString>) -> ExitCode {
+    let protected = args.get(4).is_some_and(|s| s == "--require-security");
+    if protected {
+        args.remove(4);
     }
-    let Some(request) = parse(args) else {
+    if args.get(4).is_some_and(|arg| arg == "--plan") {
+        return plan::qa::start(&args, plan::qa::Step::Run { protected });
+    }
+    let Some(request) = parse(&args) else {
         return ExitCode::from(2);
     };
-    match run(request, Adapter::propose, Profile::check) {
+    match run(request, protected, Adapter::propose, Profile::check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Execução interrompida. {e}");
@@ -154,7 +158,7 @@ struct Run<'a> {
     check: Check,
 }
 
-fn run(request: Request<'_>, ask: Propose, check: Check) -> io::Result<()> {
+fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io::Result<()> {
     let members = request.config.members()?;
     let test = project::regular(request.test)?;
     let base = request.profile.snapshot(request.root)?;
@@ -172,18 +176,33 @@ fn run(request: Request<'_>, ask: Propose, check: Check) -> io::Result<()> {
         ask,
         check,
     }
-    .start()
+    .start(protected)
 }
 
 impl Run<'_> {
-    fn start(&self) -> io::Result<()> {
+    fn start(&self, protected: bool) -> io::Result<()> {
         let dir = project::create_run(self.root)?;
         println!("Execução: {}", dir.display());
         let mut report = fs::File::create_new(dir.join("report.txt"))?;
         let started = Instant::now();
         self.describe(&mut report)?;
-        let result = self.execute(&dir, &mut report);
+        let result = self
+            .check_security(protected, &mut report)
+            .and_then(|()| self.execute(&dir, &mut report, protected));
         super::outcome(&mut report, started, result)
+    }
+
+    fn check_security(&self, protected: bool, report: &mut fs::File) -> io::Result<()> {
+        if protected {
+            writeln!(report, "security_required=true")?;
+            if !self.members.iter().any(|m| m.role.id == "security") {
+                writeln!(report, "security_status=missing_worker")?;
+                return Err(Error::other(
+                    "A equipa não inclui a revisão de segurança exigida",
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn describe(&self, report: &mut fs::File) -> io::Result<()> {
@@ -235,7 +254,12 @@ impl Run<'_> {
         )
     }
 
-    fn execute(&self, dir: &Path, report: &mut fs::File) -> io::Result<&'static str> {
+    fn execute(
+        &self,
+        dir: &Path,
+        report: &mut fs::File,
+        protected: bool,
+    ) -> io::Result<&'static str> {
         let before = self.assess(dir, "base", &self.base, report)?;
         self.verify(self.root, &self.base)?;
         if before.satisfied {
@@ -247,7 +271,7 @@ impl Run<'_> {
         if !after.satisfied || after.passed != before.passed {
             return Err(Error::other("Critérios da proposta não cumpridos"));
         }
-        self.review(dir, &files, members, report)?;
+        self.review(dir, &files, members, report, protected)?;
         Ok("review_required")
     }
 
@@ -279,11 +303,12 @@ impl Run<'_> {
         files: &Files,
         members: std::slice::Iter<Member>,
         report: &mut fs::File,
+        protected: bool,
     ) -> io::Result<()> {
         self.verify(&dir.join("base"), &self.base)?;
         let patch = review::diff(dir, &self.base, files)?;
         for member in members {
-            let answer = self.dispatch(member, &patch, report)?;
+            let answer = self.request_review(member, &patch, report, protected)?;
             dispatch::decision(member, &answer, dir, report)?;
         }
         self.verify(self.root, &self.base)?;
