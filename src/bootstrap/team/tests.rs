@@ -146,9 +146,19 @@ fn assess(profile: Profile, path: &Path, test: &str) -> io::Result<ResultSet> {
 }
 
 fn exercise(agent: Propose, check: Check, expected: &str) -> String {
+    scenario(TEAM, agent, check, expected)
+}
+
+fn scenario(config: &str, agent: Propose, check: Check, expected: &str) -> String {
     let tmp = Temp::new().unwrap();
     let root = tmp.path.join("root");
-    let args = fixture(&root);
+    let mut args = fixture(&root);
+    if let Some(preset) = config.strip_prefix('@') {
+        args[2] = "--preset".into();
+        args[3] = preset.into();
+    } else {
+        fs::write(&args[3], config).unwrap();
+    }
     let original = Profile::Node.snapshot(&root).unwrap();
     let result = run(parse(&args).unwrap(), agent, check);
     assert_eq!(result.is_err(), expected == "failed");
@@ -163,6 +173,18 @@ fn exercise(agent: Propose, check: Check, expected: &str) -> String {
     assert!(report.contains(&format!("state={expected}")));
     assert!(!report.contains("free goal"));
     assert!(!report.contains("PRIVATE"));
+    assert!(!report.contains("PROJECT_HINT"));
+    assert!(!report.contains("LOCAL_NOTE"));
+    for id in ["product", "architect", "qa", "security", "release"] {
+        let path = dir.join(format!("{id}.txt"));
+        assert_eq!(
+            path.is_file(),
+            report.contains(&format!("{id}_decision=approved"))
+        );
+        if path.is_file() {
+            assert_eq!(fs::read_to_string(path).unwrap(), "LOCAL_NOTE\n");
+        }
+    }
     assert_eq!(
         dir.join("change.patch").exists(),
         expected == "review_required"
@@ -260,4 +282,152 @@ fn missing_acceptance_or_regression_stops_before_review() {
         "failed",
     );
     assert!(report.contains("candidate_passed=1\ncandidate_satisfied=true"));
+}
+
+#[test]
+fn accepts_only_ordered_subsets_and_bounded_guidance() {
+    let extra =
+        "engineer dev-1 claude | Use project vocabulary\nqa quality codex\nreviewer qa-1 codex";
+    let team = scope::team(extra).unwrap();
+    assert_eq!(team.len(), 3);
+    for invalid in [
+        "qa check codex\nreviewer r claude",
+        "engineer e codex\nrelease rel claude",
+        "engineer e codex\nqa q codex\nqa q2 codex\nreviewer r claude",
+        "engineer e codex\nsecurity sec claude\nqa q codex\nreviewer r claude",
+        "engineer e codex\nqa e claude\nreviewer r claude",
+        "engineer e codex | \nreviewer r claude",
+        "engineer e codex | a\tb\nreviewer r claude",
+        "engineer e codex\nreviewer r claude\nother actor codex",
+    ] {
+        assert!(scope::team(invalid).is_err());
+    }
+    let note = |n| format!("engineer dev codex | {}\nreviewer r claude", "x".repeat(n));
+    assert!(scope::team(&note(300)).is_ok());
+    assert!(scope::team(&note(301)).is_err());
+}
+
+fn by_role(_: &Adapter, prompt: &str) -> io::Result<String> {
+    let role = roles::ROLES
+        .iter()
+        .find(|r| prompt.starts_with(&format!("Role: {}\n", r.title)))
+        .unwrap();
+    assert!(prompt.contains(role.practice));
+    assert!(prompt.contains("free goal"));
+    assert!(!prompt.contains("PRIVATE"));
+    assert!(!prompt.contains("LOCAL_NOTE"));
+    let source = matches!(role.id, "architect" | "engineer");
+    let diff = matches!(role.id, "qa" | "security" | "reviewer" | "release");
+    assert_eq!(prompt.contains("FILE src/a.mjs\nold\nEND FILE"), source);
+    assert_eq!(prompt.contains("+++ b/src/a.mjs"), diff);
+    assert_eq!(prompt.contains("old"), source || diff);
+    Ok(match role.id {
+        "engineer" => ANSWER,
+        "reviewer" => "APPROVE",
+        _ => "APPROVE\nLOCAL_NOTE",
+    }
+    .into())
+}
+
+fn calls(report: &str) -> Vec<&str> {
+    report
+        .lines()
+        .filter_map(|line| line.strip_prefix("dispatch="))
+        .collect()
+}
+
+#[test]
+fn selects_each_preset_in_order_and_keeps_supplemental_notes_local() {
+    let default = scenario("@default", by_role, assess, "review_required");
+    assert_eq!(calls(&default), ["engineer", "reviewer"]);
+    let full = scenario("@full", by_role, assess, "review_required");
+    assert_eq!(
+        calls(&full),
+        [
+            "product",
+            "architect",
+            "engineer",
+            "qa",
+            "security",
+            "reviewer",
+            "release"
+        ]
+    );
+    for id in ["product", "architect", "qa", "security", "release"] {
+        assert!(full.contains(&format!("{id}_decision=approved")));
+    }
+}
+
+#[test]
+fn routes_project_guidance_to_its_selected_worker_only() {
+    let subset = "engineer dev-1 claude\nsecurity sec codex | PROJECT_HINT\nreviewer qa-1 claude";
+    let report = scenario(
+        subset,
+        |adapter, prompt| {
+            let security = prompt.starts_with("Role: Security Engineer");
+            assert_eq!(prompt.contains("PROJECT_HINT"), security);
+            assert_eq!(adapter.id, if security { "codex" } else { "claude" });
+            by_role(adapter, prompt)
+        },
+        assess,
+        "review_required",
+    );
+    assert_eq!(calls(&report), ["engineer", "security", "reviewer"]);
+}
+
+#[test]
+fn optional_role_denial_or_invalid_output_stops_the_pipeline() {
+    let report = scenario(
+        "@full",
+        |_, _| Ok("REQUEST_CHANGES".into()),
+        assess,
+        "failed",
+    );
+    assert_eq!(calls(&report), ["product"]);
+    assert!(report.contains("product_decision=not_approved"));
+    let report = scenario(
+        "@full",
+        |adapter, prompt| {
+            if prompt.starts_with("Role: Security Engineer") {
+                return Ok("APPROVE".into());
+            }
+            by_role(adapter, prompt)
+        },
+        assess,
+        "failed",
+    );
+    assert_eq!(
+        calls(&report),
+        ["product", "architect", "engineer", "qa", "security"]
+    );
+    let report = scenario(
+        "@full",
+        |adapter, prompt| {
+            if prompt.starts_with("Role: Release Engineer") {
+                return Err(Error::other("unavailable"));
+            }
+            by_role(adapter, prompt)
+        },
+        assess,
+        "failed",
+    );
+    assert!(report.contains("review=approved"));
+    assert_eq!(calls(&report).last(), Some(&"release"));
+}
+
+#[test]
+fn invalid_team_never_creates_a_run() {
+    let tmp = Temp::new().unwrap();
+    let root = tmp.path.join("root");
+    let args = fixture(&root);
+    fs::write(&args[3], "product p codex\nengineer e claude").unwrap();
+    assert!(
+        run(
+            parse(&args).unwrap(),
+            |_, _| panic!("unexpected dispatch"),
+            assess
+        )
+        .is_err()
+    );
+    assert!(!root.join(".factory").exists());
 }

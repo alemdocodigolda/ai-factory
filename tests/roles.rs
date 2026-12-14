@@ -85,3 +85,29 @@ fn rejects_wrong_actions_and_keeps_catalogue_distinct_from_agents() {
         );
     }
 }
+
+#[test]
+fn explicit_presets_reach_preflight_and_unknown_ones_are_rejected() {
+    let status = |key: &str, value: &str| {
+        let out = run(&[
+            "run",
+            "--project",
+            "/nonexistent",
+            key,
+            value,
+            "--accept",
+            "case.rs",
+            "--file",
+            "src/main.rs",
+            "Goal",
+        ]);
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("PRIVATE_MARKER"));
+        out.status.code()
+    };
+    for name in ["default", "full"] {
+        assert_eq!(status("--preset", name), Some(1));
+    }
+    assert_eq!(status("--preset", "PRIVATE_MARKER"), Some(2));
+    assert_eq!(status("--team", "default"), Some(1));
+    assert!(successful(&["--help"]).contains("--preset"));
+}

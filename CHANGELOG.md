@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 - Embedded seven role descriptions and two reusable team templates. Inspect them offline with `roles list` and `teams show default|full`.
+- Added explicit `--preset default` and `--preset full` runs. Project team files can select additional roles, assign registered adapters and add guidance for each worker. Optional roles produce private notes and can stop the run. The existing two-role workflow, separate acceptance case and human review remain mandatory.
 
 ## 0.7.0
 
