@@ -483,7 +483,9 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
             "v1\trun\t{}\t-\nbegin\tbase\t-\t-\n",
             id.to_str().unwrap()
         )));
-        assert!(!text.contains("PRIVATE") && !text.contains("old") && !text.contains("new"));
+        // The exact header above includes a random ID that may itself contain "old" or "new".
+        let (_, events) = text.split_once('\n').unwrap();
+        assert!(!events.contains("PRIVATE") && !events.contains("old") && !events.contains("new"));
         let stages: Vec<_> = text.lines().filter(|s| s.starts_with("begin")).collect();
         if report.contains("state=already_satisfied") {
             assert_eq!(stages.len(), 1);
