@@ -14,7 +14,7 @@ cargo build --offline
 
 Portuguese is the default. Use `--lang pt` or `--lang en`. Add `--github` to opt in to an online GitHub authentication check with the installed GitHub CLI. A failed check may indicate unavailable network access. Local Git identity checks only report configuration status.
 
-Use a trusted PATH for Git and GitHub CLI. The doctor never installs or replaces commands. Before choosing a global command, check `command -v factory`. If another program owns the name, leave it intact and use a local alias in the build directory (only when the destination does not exist).
+Use a trusted PATH for Git, GitHub CLI and Node. The doctor never installs or replaces commands. Before choosing a global command, check `command -v factory`. If another program owns the name, leave it intact and use a local alias in the build directory (only when the destination does not exist).
 
 ```sh
 ln -s factory target/debug/ai-factory
@@ -24,7 +24,8 @@ ln -s factory target/debug/ai-factory
 ## Reading a report
 
 - System readings come from macOS. A denied or unrecognized reading appears as unknown. Compare disk space with `df -Pk .` for the working directory.
-- Tool discovery looks for executable files on PATH. It cannot establish that a tool works or that a Python module is installed in every environment.
+- Node has a startup check on every run. The doctor runs the first executable `node` on PATH with `--version`, a cleared environment and standard input, output and error connected to the null device. It never tries a second installation. An absent executable gives `node: missing`. Exit 0 within two seconds gives `node: operational`. A launch error, unsuccessful exit or timeout gives `node: failed to start`. This checks startup only. It cannot establish project compatibility or verify that the executable is trustworthy.
+- The other tool entries check for executable files on PATH. Discovery alone cannot establish that a tool works or that a Python module is installed in every environment.
 - Ollama discovery separately checks the CLI and the [local model list](https://docs.ollama.com/api/tags) at the default loopback address. A count does not prove a model can perform inference. Custom endpoints are not contacted.
 - Exit status 0 means the report completed, even when tools are missing. Invalid arguments return 2. Human-readable messages are not a stable automation protocol.
 

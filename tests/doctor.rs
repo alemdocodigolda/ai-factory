@@ -1,6 +1,83 @@
-use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    process::Command,
+    time::{Duration, Instant},
+};
 
 const BIN: &str = env!("CARGO_BIN_EXE_factory");
+
+#[test]
+fn node_startup_is_private_bounded_and_uses_only_the_first_executable() {
+    let tmp = Command::new("/usr/bin/mktemp")
+        .arg("-d")
+        .arg(std::env::temp_dir().join("doctor.XXXXXXXX"))
+        .output()
+        .unwrap();
+    assert!(tmp.status.success());
+    let root = std::path::PathBuf::from(String::from_utf8(tmp.stdout).unwrap().trim());
+    let first = root.join("first bin");
+    let second = root.join("second");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    let executable = |dir: &std::path::Path, body: &str| {
+        let node = dir.join("node");
+        fs::write(&node, body).unwrap();
+        fs::set_permissions(node, fs::Permissions::from_mode(0o700)).unwrap();
+    };
+    let check = |lang: &str, expected: &str| {
+        let out = Command::new(BIN)
+            .args(["doctor", "--lang", lang])
+            .current_dir(&root)
+            .env("PATH", std::env::join_paths([&first, &second]).unwrap())
+            .env("PRIVATE_MARKER", "sensitive")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        let report = String::from_utf8(out.stdout).unwrap();
+        let lines = report
+            .lines()
+            .filter(|l| l.starts_with("node:"))
+            .collect::<Vec<_>>();
+        assert_eq!(lines, [expected]);
+        assert!(!report.contains("PRIVATE_MARKER"));
+        assert!(out.stderr.is_empty());
+        assert!(!root.join("fallback").exists());
+    };
+    check("pt", "node: ausente");
+    check("en", "node: missing");
+    executable(&second, "#!/bin/sh\n: > fallback\n");
+    executable(
+        &first,
+        r#"#!/bin/sh
+[ "$#" -eq 1 ] && [ "$1" = "--version" ] || exit 1
+[ -z "$PRIVATE_MARKER" ] || exit 1
+[ /dev/fd/0 -ef /dev/null ] && [ /dev/fd/1 -ef /dev/null ] && [ /dev/fd/2 -ef /dev/null ] || exit 1
+echo PRIVATE_MARKER
+echo PRIVATE_MARKER >&2
+"#,
+    );
+    check("pt", "node: operacional");
+    check("en", "node: operational");
+    executable(&first, "#!/bin/sh\nexit 17\n");
+    check("pt", "node: falhou ao iniciar");
+    check("en", "node: failed to start");
+    executable(&first, "#!/nonexistent/factory-interpreter\n");
+    check("en", "node: failed to start");
+    executable(&first, "#!/bin/sh\nkill -TERM $$\n");
+    check("pt", "node: falhou ao iniciar");
+    executable(&first, "#!/bin/sh\necho $$ > pid\nexec /bin/sleep 10\n");
+    let started = Instant::now();
+    check("en", "node: failed to start");
+    assert!((Duration::from_millis(1800)..Duration::from_secs(6)).contains(&started.elapsed()));
+    let pid = fs::read_to_string(root.join("pid")).unwrap();
+    let alive = Command::new("/bin/kill")
+        .args(["-0", pid.trim()])
+        .output()
+        .unwrap();
+    assert!(!alive.status.success());
+    fs::remove_dir_all(root).unwrap();
+}
 
 #[test]
 fn rejects_unknown_options_without_echoing_input() {

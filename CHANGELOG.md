@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## Unreleased
+
+- `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English and discards the child process output.
+
+## 1.0.0
 
 - Added `factory plan` to propose a criterion and eligible source paths from a GitHub issue using the configured Product and Architecture workers.
 - Added `factory qa` to generate one private Rust or JavaScript acceptance case after scope approval. A second approval over the plan and test lets `factory run --plan` use the existing isolated checks and review process.
