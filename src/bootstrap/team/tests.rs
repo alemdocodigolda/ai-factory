@@ -445,3 +445,76 @@ fn team_requires_one_goal_and_exact_operator_flags() {
     args.extend(["--issue".into(), "1".into()]);
     assert!(matches!(parse(&args).unwrap().goal, Goal::Issue(1)));
 }
+
+#[test]
+fn stage_records_are_private_ordered_and_separate_from_delivery() {
+    let tmp = Temp::new().unwrap();
+    let root = tmp.path.join("root");
+    let args = fixture(&root);
+    let check: Check = |_, _, _| {
+        Ok(ResultSet {
+            passed: 3,
+            satisfied: true,
+        })
+    };
+    run(parse(&args).unwrap(), ask, assess).unwrap();
+    run(
+        parse(&args).unwrap(),
+        |_, _| panic!("unexpected worker"),
+        check,
+    )
+    .unwrap();
+    run(
+        parse(&args).unwrap(),
+        |_, _| Err(Error::other("PRIVATE")),
+        assess,
+    )
+    .unwrap_err();
+    let dirs = fs::read_dir(root.join(".factory"))
+        .unwrap()
+        .collect::<io::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(dirs.len(), 3);
+    for dir in dirs {
+        let text = project::regular(&dir.path().join("stages-v1.tsv")).unwrap();
+        let report = project::regular(&dir.path().join("report.txt")).unwrap();
+        let id = dir.file_name();
+        assert!(text.starts_with(&format!(
+            "v1\trun\t{}\t-\nbegin\tbase\t-\t-\n",
+            id.to_str().unwrap()
+        )));
+        assert!(!text.contains("PRIVATE") && !text.contains("old") && !text.contains("new"));
+        let stages: Vec<_> = text.lines().filter(|s| s.starts_with("begin")).collect();
+        if report.contains("state=already_satisfied") {
+            assert_eq!(stages.len(), 1);
+            assert!(text.ends_with("skip\tworkers\nskip\tcandidate\n"));
+        } else if report.contains("state=failed") {
+            assert_eq!(stages.len(), 2);
+            assert!(text.contains("end\tfailed\t"));
+        } else {
+            assert_eq!(
+                stages,
+                [
+                    "begin\tbase\t-\t-",
+                    "begin\tworker\tengineer\tclaude",
+                    "begin\tcandidate\t-\t-",
+                    "begin\tworker\treviewer\tcodex"
+                ]
+            );
+            assert_eq!(text.matches("end\tok\t").count(), 4);
+            for modified in [None, Some("begin"), Some("v9\\tPRIVATE")] {
+                let path = dir.path().join("stages-v1.tsv");
+                match modified {
+                    None => fs::remove_file(path).unwrap(),
+                    Some(value) => fs::write(path, value).unwrap(),
+                }
+                let unchanged = project::regular(&dir.path().join("report.txt")).unwrap();
+                assert_eq!(unchanged, report);
+                assert_eq!(delivery::gates(&unchanged).unwrap(), Profile::Node);
+            }
+        }
+        for line in text.lines().filter(|s| s.starts_with("end\t")) {
+            assert!(line.split('\t').next_back().unwrap().parse::<u64>().is_ok());
+        }
+    }
+}

@@ -320,3 +320,63 @@ fn rust_qa_uses_the_configured_adapter_and_rejects_non_test_responses() {
     );
     assert!(!dir.join("report.txt").exists());
 }
+
+#[test]
+fn separate_stage_evidence_preserves_plan_approvals_and_qa_retries() {
+    let p = Project::new();
+    let (dir, plan) = p.prepare("node", "src/a.mjs");
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let path = dir.join("stages-v1.tsv");
+    let evidence = read(&path);
+    assert!(evidence.starts_with(&format!("v1\tplan\t{id}\t{id}\n")));
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let steps: Vec<_> = evidence
+        .lines()
+        .filter(|s| s.starts_with("begin"))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "begin\tworker\tproduct\tcodex",
+            "begin\tworker\tarchitect\tclaude"
+        ]
+    );
+    assert_eq!(evidence.matches("end\tok\t").count(), 2);
+    for (reply, pass) in [("PRIVATE", false), ("ACCEPTANCE\n// PRIVATE", true)] {
+        let out = p
+            .stage("qa", FULL, &dir)
+            .args(["--approve", &plan])
+            .env("CODEX", reply)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), pass);
+    }
+    let attempts: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|f| f.file_name().to_string_lossy().starts_with("qa-factory."))
+        .map(|f| read(f.path()))
+        .collect();
+    assert_eq!(attempts.len(), 2);
+    assert_ne!(attempts[0].lines().next(), attempts[1].lines().next());
+    for text in &attempts {
+        assert!(text.starts_with("v1\tqa\tfactory."));
+        assert!(text.contains(&format!("\t{id}\nbegin\tworker\tqa\tcodex\n")));
+        for private in ["PRIVATE", "SELECTED_SOURCE", "Allow counting", "APPROVE"] {
+            assert!(!text.contains(private) && !evidence.contains(private));
+        }
+    }
+    for result in ["ok", "failed"] {
+        assert!(
+            attempts
+                .iter()
+                .any(|t| t.contains(&format!("end\t{result}\t")))
+        );
+    }
+    assert_eq!(plan, digest(&dir.join("plan.txt")));
+    assert_eq!(read(path), evidence);
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\ncodex\n");
+}
