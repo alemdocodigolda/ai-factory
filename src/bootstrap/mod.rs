@@ -25,6 +25,7 @@ use task::Task;
 pub use team::board::board;
 pub use team::delivery::deliver;
 pub use team::plan::plan;
+pub use team::stops::explain;
 use validate::ResultSet;
 
 pub fn agent_ids() -> impl Iterator<Item = &'static str> {

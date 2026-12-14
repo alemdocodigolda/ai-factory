@@ -483,7 +483,9 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
             "v1\trun\t{}\t-\nbegin\tbase\t-\t-\n",
             id.to_str().unwrap()
         )));
-        assert!(!text.contains("PRIVATE") && !text.contains("old") && !text.contains("new"));
+        // The exact header above includes a random ID that may itself contain "old" or "new".
+        let (_, events) = text.split_once('\n').unwrap();
+        assert!(!events.contains("PRIVATE") && !events.contains("old") && !events.contains("new"));
         let stages: Vec<_> = text.lines().filter(|s| s.starts_with("begin")).collect();
         if report.contains("state=already_satisfied") {
             assert_eq!(stages.len(), 1);
@@ -517,4 +519,70 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
             assert!(line.split('\t').next_back().unwrap().parse::<u64>().is_ok());
         }
     }
+}
+
+#[test]
+fn stops_depend_on_the_actual_failed_stage_and_never_repeat_work() {
+    let bad: Check = |_, _, _| Err(Error::other("PRIVATE_OUTPUT"));
+    let fixtures: [(Propose, Check, &str, &str, usize); 7] = [
+        (
+            |_, _| Err(Error::new(io::ErrorKind::NotFound, "PRIVATE_PATH")),
+            assess,
+            "engineer",
+            "provider_unavailable",
+            1,
+        ),
+        (
+            |_, _| Err(Error::new(io::ErrorKind::TimedOut, "PRIVATE_TIMEOUT")),
+            assess,
+            "engineer",
+            "timeout",
+            1,
+        ),
+        (
+            |_, _| Err(Error::other("PRIVATE unknown")),
+            assess,
+            "engineer",
+            "unknown",
+            1,
+        ),
+        (
+            |_, _| Ok("PRIVATE_REPLY".into()),
+            assess,
+            "engineer",
+            "invalid_response",
+            1,
+        ),
+        (
+            |_, _| Ok("FILE src/b.mjs\nPRIVATE\nEND FILE".into()),
+            assess,
+            "engineer",
+            "scope_refused",
+            1,
+        ),
+        (ask, bad, "base", "checks_failed", 0),
+        (
+            |a, p| {
+                if a.id == "codex" {
+                    Ok("REQUEST_CHANGES".into())
+                } else {
+                    ask(a, p)
+                }
+            },
+            assess,
+            "reviewer",
+            "review_refused",
+            2,
+        ),
+    ];
+    for (provider, check, stage, reason, calls) in fixtures {
+        let report = exercise(provider, check, "failed");
+        assert_eq!(report.matches("dispatch=").count(), calls);
+        assert!(
+            report.contains(&format!("stop_stage={stage}\nstop_reason={reason}\n")),
+            "{stage} {reason}"
+        );
+    }
+    let report = exercise(ask, assess, "review_required");
+    assert!(!report.contains("stop_"));
 }

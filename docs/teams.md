@@ -220,3 +220,22 @@ The first row contains four tab-separated fields, the literal v1, the phase (pla
 - Each operation has its own timer. Human approval waits, argument validation and time between commands are excluded. Recording failures stop the operation. Only stages actually entered have a begin row.
 
 The workflow bounds the number of rows by the fixed role list and two check stages. There are no free-text fields, sources, prompts or raw replies. Treat older runs without this file and malformed records as missing evidence. Timings are never read as approval, delivery instructions or test results. Deleting these private metrics does not change the report or plan digests.
+
+## Explain a stop
+
+After an interrupted team command, inspect its short PT and EN explanation. To read a saved run use `factory explain --project . --run <id>`. It reads only the selected local report. This read-only command exits 0 for a readable report, 1 for an unreadable one and 2 for invalid arguments. It cannot retry work or approve anything.
+
+| Code | Evidence |
+|---|---|
+| provider_unavailable | Client executable missing or inaccessible during dispatch |
+| timeout | A timed operation exceeded its limit |
+| invalid_response | Malformed proposal, test or decision |
+| scope_refused | The requested selection or proposed file was outside the allowed scope |
+| approval_refused | A required approval did not match or a specialist explicitly requested changes |
+| checks_failed | The base or candidate checks did not complete successfully |
+| review_refused | The final reviewer explicitly returned REQUEST_CHANGES |
+| unknown | No reliable cause is available |
+
+The stage and code are written to stop_stage and stop_reason before the failed run state. The separate stage evidence carries a stop row after a failed end row. Before a stage starts, a refusal such as an unmatched approval is reported in the CLI without creating an approval or a synthetic worker call. No raw error, goal, path, source, reply or diagnostic is copied to the reason.
+
+A failed acceptance assertion on an otherwise healthy base leads to implementation. It is not a stop. A completed run retains review_required or already_satisfied. A legacy failed report with no cause, an unfinished stage or an unrecognised label cannot identify a worker by inference. The explanation is diagnostic only and never grants authority.

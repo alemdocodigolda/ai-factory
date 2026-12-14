@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
+
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
 
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.

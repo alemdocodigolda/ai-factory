@@ -1,6 +1,6 @@
 pub(super) mod qa;
 
-use super::{Config, Files, Member, Profile, dispatch, github, project, scope};
+use super::{Config, Files, Member, Profile, dispatch, github, project, scope, stops};
 use std::{
     ffi::OsString,
     fs,
@@ -19,7 +19,7 @@ pub fn plan(cmd: &str, args: &[OsString]) -> ExitCode {
     match prepare(root, profile, team, number) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("Planeamento interrompido. {err}");
+            eprintln!("Planeamento interrompido. {}", stops::describe(&err));
             ExitCode::FAILURE
         }
     }
@@ -91,17 +91,18 @@ fn propose(worker: &Member, goal: &str, instructions: &str, context: &str) -> io
     worker
         .adapter
         .propose(&worker.prompt(goal, instructions, context))
+        .map_err(stops::provider)
 }
 
 fn proposed_files<'a>(base: &Files, answer: &'a str) -> io::Result<Vec<&'a str>> {
     let paths = answer
         .strip_prefix("APPROVE\n")
-        .ok_or(Error::other("Âmbito não aprovado"))?;
+        .ok_or_else(|| stops::refusal(answer, "architect"))?;
     if paths.len() > 32768 {
-        return Err(Error::other("Lista de ficheiros inválida"));
+        return Err(stops::INVALID.error());
     }
     let names = paths.split('\n').collect::<Vec<_>>();
-    scope::select(base, &names)?;
+    scope::select(base, &names).map_err(|_| stops::SCOPE.error())?;
     Ok(names)
 }
 
@@ -114,7 +115,7 @@ fn acceptance(product: &Member, goal: &str) -> io::Result<String> {
     )?;
     dispatch::approved_note(&criterion)
         .map(str::to_owned)
-        .ok_or(Error::other("Critério não aprovado"))
+        .ok_or_else(|| stops::refusal(&criterion, "product"))
 }
 
 fn architecture(
