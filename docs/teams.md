@@ -36,6 +36,36 @@ reviewer review-01 claude
 
 Each row gives a role ID, a unique worker name using ASCII letters, digits or hyphens, and a registered adapter ID. The optional ` | ` delimiter introduces a nonblank single line of project guidance of at most 300 UTF-8 bytes with no control characters. Keep the template order and omit blank lines. Duplicate roles or identities, missing mandatory roles, unsupported adapters and invalid ordering fail before dispatch. Roles can share an adapter in separate calls. See [the adapter contract](providers.md) for client restrictions and how to add a provider.
 
+### Check worker eligibility offline
+
+Use `factory eligible` to check one stage, role and data scope before selecting a team. For example, an operator may have permission to send selected sources to both providers while a project permits OpenAI only.
+
+```sh
+factory eligible run engineer source \
+  --allow codex@OpenAI,claude@Anthropic --limit codex@OpenAI --preset default
+```
+
+With a Codex executable on a trusted PATH the result is `engineer-01 codex@OpenAI elegível`. Replace `--limit codex@OpenAI` with `--limit local` to see a refusal. Both adapters use remote services.
+
+The operator supplies both mandatory lists for this exact query, in the order shown. Use `--allow` for the destinations you are authorised to use and `--limit` for those permitted by the reviewed project policy. Only their intersection counts. Each list accepts `codex@OpenAI`, `claude@Anthropic`, both separated by a comma, `local` alone for local processing or `none` to withhold permission. Use `none` if unsure. A destination identifies a registered client and its declared provider. The CLI cannot verify network endpoints, account access, model identity, quota or readiness. If a specific endpoint is required, withhold permission.
+
+| Stage | Role | Data scope |
+|---|---|---|
+| `plan` | `product` | `goal` |
+| `plan` | `architect` | `paths` |
+| `qa` | `qa` | `source` |
+| `run` | `product` | `goal` |
+| `run` | `architect`, `engineer` | `source` |
+| `run` | `qa`, `security`, `reviewer`, `release` | `diff` |
+
+These scopes describe the payload of a possible later call. All include the goal, role instructions, worker guidance and any criterion sent with the goal. `paths` adds eligible names, `source` adds selected file contents and `diff` adds the tested patch with context lines.
+
+Supply one or more `--preset` or `--team` selectors to compare workers across valid teams. Identical assignments for the requested role appear once. Conflicting adapters or guidance for the same name block the query. Use `--worker <name>` to require one identity. Any `--model <id>` blocks eligibility until model identity can be verified. No substitution occurs.
+
+Results appear by worker name with the first reason for exclusion. The checks cover destination support, exact worker, model, local processing, operator and project limits, then executable discovery. Exit 0 means at least one match, 1 means no match or an invalid team, and 2 means invalid arguments or an unsupported scope.
+
+The query reads only selected team files and checks executable presence. It never starts clients, reads an issue, sends data or saves an approval. Team guidance, repository instructions and worker replies cannot grant permissions. Manual commands keep their existing selectors and approval steps. Review permissions again before running them.
+
 ### Execution and data boundaries
 
 Use trusted executables on PATH and review the team file. The clients run in fresh temporary directories using the restricted arguments and the operator's signed-in sessions. Remote calls may consume quota. Each role receives its built-in practice, its own project guidance and the goal. The coordinator adds the context below. Keep sensitive data out of goals, guidance and selected files, including uncommitted changes. The CLI does not classify sensitive data.
