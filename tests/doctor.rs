@@ -25,11 +25,11 @@ fn node_startup_is_private_bounded_and_uses_only_the_first_executable() {
         fs::write(&node, body).unwrap();
         fs::set_permissions(node, fs::Permissions::from_mode(0o700)).unwrap();
     };
-    let check = |lang: &str, expected: &str| {
+    let check_path = |lang: &str, expected: &str, path: &std::ffi::OsStr| {
         let out = Command::new(BIN)
             .args(["doctor", "--lang", lang])
             .current_dir(&root)
-            .env("PATH", std::env::join_paths([&first, &second]).unwrap())
+            .env("PATH", path)
             .env("PRIVATE_MARKER", "sensitive")
             .output()
             .unwrap();
@@ -44,6 +44,8 @@ fn node_startup_is_private_bounded_and_uses_only_the_first_executable() {
         assert!(out.stderr.is_empty());
         assert!(!root.join("fallback").exists());
     };
+    let path = std::env::join_paths([&first, &second]).unwrap();
+    let check = |lang, expected| check_path(lang, expected, &path);
     check("pt", "node: ausente");
     check("en", "node: missing");
     executable(&second, "#!/bin/sh\n: > fallback\n");
@@ -64,7 +66,12 @@ echo PRIVATE_MARKER >&2
     check("en", "node: failed to start");
     executable(&first, "#!/nonexistent/factory-interpreter\n");
     check("en", "node: failed to start");
+    executable(&first, ": > interpreted\nexit 0\n");
+    check("en", "node: failed to start");
+    assert!(!root.join("interpreted").exists());
     executable(&first, "#!/bin/sh\nkill -TERM $$\n");
+    check("pt", "node: falhou ao iniciar");
+    executable(&first, "#!/bin/sh\nexec /bin/sleep 2.5\n");
     check("pt", "node: falhou ao iniciar");
     executable(&first, "#!/bin/sh\necho $$ > pid\nexec /bin/sleep 10\n");
     let started = Instant::now();
@@ -76,6 +83,10 @@ echo PRIVATE_MARKER >&2
         .output()
         .unwrap();
     assert!(!alive.status.success());
+    executable(&root, "#!/bin/sh\n[ \"$1\" = --version ]\n");
+    for local in [".", "", ":"] {
+        check_path("en", "node: operational", local.as_ref());
+    }
     fs::remove_dir_all(root).unwrap();
 }
 
