@@ -5,6 +5,7 @@ mod project;
 mod registration;
 mod registry;
 mod review;
+pub mod roles;
 mod task;
 mod team;
 mod validate;

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Embedded seven role descriptions and two reusable team templates. Inspect them offline with `roles list` and `teams show default|full`.
+
 ## 0.7.0
 
 - Added a configurable two-person team for free-form requests on existing, explicitly selected source files. Codex and Claude Code can exchange roles.

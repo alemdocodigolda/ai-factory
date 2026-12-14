@@ -37,6 +37,18 @@ cargo clippy --offline --all-targets -- -D warnings
 cargo build --offline --release
 ```
 
+## Inspect the installed roles
+
+The executable includes seven engineering roles and two team templates. These commands work offline in an empty directory, leave the project untouched and never start an agent.
+
+```sh
+factory roles list
+factory teams show default
+factory teams show full
+```
+
+Use the path to your built binary in place of `factory` if it is outside PATH. The default pairs an engineer with a reviewer. The full template also includes product, architecture, QA, security and release. A template lists the role, worker name and suggested adapter on each line. Only running a task can contact providers.
+
 ## Give the team a task
 
 Choose two named workers in [development.team](teams/development.team). The first implements, the second reviews after the local tests pass. Select a goal, one or more editable files and one independent acceptance test. Read the [team guide](docs/teams.md) before running. The example uses signed-in remote clients and can consume quota. Confirm that the selected source and goal are safe to share.
