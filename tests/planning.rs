@@ -320,3 +320,51 @@ fn rust_qa_uses_the_configured_adapter_and_rejects_non_test_responses() {
     );
     assert!(!dir.join("report.txt").exists());
 }
+
+#[test]
+fn protected_manual_and_planned_runs_stop_before_dispatch_without_security() {
+    let p = Project::new();
+    let (dir, plan) = p.prepare("node", "src/a.mjs");
+    let qa = p
+        .stage("qa", FULL, &dir)
+        .args(["--approve", &plan])
+        .env("CODEX", "ACCEPTANCE\n// never execute this test")
+        .output()
+        .unwrap();
+    assert!(qa.status.success(), "{qa:?}");
+    let review = digest(&dir.join("review.txt"));
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let cli = || {
+        let mut cmd = p.cli();
+        cmd.args([
+            "run",
+            "--project",
+            ".",
+            "--preset",
+            "default",
+            "--require-security",
+        ]);
+        cmd
+    };
+    blocked(cli().args(["--plan", id, "--approve", &review]));
+    blocked(cli().args([
+        "--accept",
+        "tests/private.mjs",
+        "--file",
+        "src/a.mjs",
+        "Probe startup",
+    ]));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
+    let reports = fs::read_dir(p.0.join(".factory"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("report.txt"))
+        .filter(|file| file.exists())
+        .collect::<Vec<_>>();
+    assert_eq!(reports.len(), 2);
+    for path in reports {
+        let report = read(path);
+        assert!(report.contains("security_required=true\nsecurity_status=missing_worker\n"));
+        assert!(report.ends_with("state=failed\n"));
+        assert!(!report.contains("dispatch=") && !report.contains("base_passed="));
+    }
+}
