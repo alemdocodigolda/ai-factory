@@ -64,6 +64,8 @@ Use the path to your built binary in place of `factory` if it is outside PATH. T
 
 To start with an issue and no file selection, [prepare a plan](docs/teams.md#plan-an-issue) with Product and Architecture. This step shares eligible paths with Architecture and keeps source contents local.
 
+After you inspect the plan, [ask QA for an independent test](docs/teams.md#review-a-plan-and-test). `factory qa` needs the plan digest before it shares the proposed sources. Inspect the generated test, then use `factory run --plan` with the separate review digest to test the base and request a change. The manual `--accept` workflow remains available.
+
 For a GitHub.com project, you can replace the final goal with `--issue 42` to use the title and description of an open issue. Review the [GitHub run requirements](docs/teams.md#start-from-a-github-issue) before sharing content with providers. After inspecting a successful issue run, an operator can [publish the approved patch as a draft PR](docs/teams.md#deliver-an-approved-issue-run) with a separate `factory deliver` command.
 
 Choose `--preset default` for two workers, `--preset full` for seven, or `--team <path>` for your own selection. The existing [development.team](teams/development.team) matches the default. Select a goal, one or more editable files and one independent acceptance test. Read the [team guide](docs/teams.md) before running. The example uses signed-in remote clients and can consume quota. Confirm that the selected source and goal are safe to share.

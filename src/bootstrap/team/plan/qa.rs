@@ -1,0 +1,373 @@
+use super::super::{
+    Adapter, Run,
+    evidence::{field, profile, require, run_dir},
+};
+use super::{Config, Files, Inputs, Member, Profile, github, member, project, propose, scope};
+use std::{
+    ffi::OsString,
+    fs,
+    io::{self, Error, Write},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+pub enum Step {
+    Generate,
+    Run,
+}
+
+pub fn start(args: &[OsString], step: Step) -> ExitCode {
+    let [project, root, flag, config, plan, id, approve, hash] = args else {
+        return ExitCode::from(2);
+    };
+    if [project, plan, approve].map(|s| s.to_str().unwrap_or_default())
+        != ["--project", "--plan", "--approve"]
+    {
+        return ExitCode::from(2);
+    }
+    let Some(team) = Config::parse(flag, config) else {
+        return ExitCode::from(2);
+    };
+    match resume(
+        Path::new(root),
+        team,
+        id.to_str().unwrap_or_default(),
+        hash.to_str().unwrap_or_default(),
+        step,
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("Plano interrompido. {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+struct Plan {
+    inputs: Inputs,
+    goal: String,
+    selected: Files,
+    digest: String,
+}
+
+struct Record {
+    text: String,
+    digest: String,
+    profile: Profile,
+    path: PathBuf,
+}
+
+impl Record {
+    fn open(root: &Path, id: &str) -> io::Result<Self> {
+        let dir = run_dir(root, id)?;
+        let text = project::regular(&dir.join("plan.txt"))?;
+        let digest = project::sha256(text.as_bytes())?;
+        let profile = profile(&text)?;
+        let path = dir.join(match profile {
+            Profile::Rust => "acceptance.rs",
+            Profile::Node => "acceptance.test.mjs",
+        });
+        Ok(Self {
+            text,
+            digest,
+            profile,
+            path,
+        })
+    }
+
+    fn validate(&self, root: &Path) -> io::Result<Plan> {
+        let number =
+            github::number(field(&self.text, "issue")?).ok_or(Error::other("Issue inválida"))?;
+        let inputs = Inputs::read(root, self.profile, number)?;
+        let body = self
+            .text
+            .strip_prefix(&inputs.header()?)
+            .ok_or(Error::other("A issue ou a base do plano mudou"))?;
+        Plan::parse(inputs, body, self.digest.clone())
+    }
+
+    fn reviewed_run<'a>(
+        &self,
+        root: &'a Path,
+        members: Vec<Member>,
+        approval: &str,
+    ) -> io::Result<Run<'a>> {
+        let test = reviewed(&self.path, &self.digest, approval)?;
+        self.validate(root)?
+            .execution(root, members, test, approval)
+    }
+}
+
+fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -> io::Result<()> {
+    let record = Record::open(root, id)?;
+    let members = team.members()?;
+    match step {
+        Step::Generate => {
+            require(
+                approval == record.digest,
+                "A aprovação não corresponde ao plano",
+            )?;
+            let qa = member(&members, "qa")?;
+            record.validate(root)?.generate(root, &record.path, qa)
+        }
+        Step::Run => record.reviewed_run(root, members, approval)?.start(),
+    }
+}
+
+impl Plan {
+    fn parse(inputs: Inputs, body: &str, digest: String) -> io::Result<Self> {
+        let mut lines = body.lines();
+        let criterion = lines
+            .next()
+            .and_then(|s| s.strip_prefix("criterion="))
+            .ok_or(Error::other("Critério em falta"))?;
+        let names = lines
+            .map(|s| s.strip_prefix("file="))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(Error::other("Âmbito inválido"))?;
+        require(!names.is_empty(), "Âmbito vazio")?;
+        let selected = scope::select(&inputs.base, &names)?;
+        let goal = format!("{}\nAcceptance criterion: {criterion}", inputs.issue.goal);
+        Ok(Self {
+            inputs,
+            goal,
+            selected,
+            digest,
+        })
+    }
+
+    fn generate(&self, root: &Path, path: &Path, qa: &Member) -> io::Result<()> {
+        let review = path.with_file_name("review.txt");
+        for file in [path, &review] {
+            require(
+                file.symlink_metadata()
+                    .is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
+                "Já existe um teste ou revisão",
+            )?;
+        }
+        let answer = self.request_test(qa)?;
+        let test = case(&answer)?;
+        self.inputs.verify(root)?;
+        self.save(path, test)
+    }
+
+    fn request_test(&self, qa: &Member) -> io::Result<String> {
+        let format = match self.inputs.profile {
+            Profile::Rust => {
+                "Rust integration test in tests/factory_acceptance.rs. For a CLI use env!(\"CARGO_BIN_EXE_<binary>\") with the actual binary name."
+            }
+            Profile::Node => {
+                "JavaScript node:test case in tests/factory_acceptance.test.mjs with relative imports from ../src/."
+            }
+        };
+        let instructions = format!(
+            "Return exactly ACCEPTANCE on line one then the complete source for one {format} Use only the standard library. The test must compile on the original project and fail an assertion on missing behavior. No network, source edits, tools, fences or explanations. If blocked return REQUEST_CHANGES."
+        );
+        propose(
+            qa,
+            &self.goal,
+            &instructions,
+            &scope::context(&self.selected),
+        )
+    }
+
+    fn save(&self, path: &Path, test: &str) -> io::Result<()> {
+        let plan = project::regular(&path.with_file_name("plan.txt"))?;
+        require(
+            project::sha256(plan.as_bytes())? == self.digest,
+            "O plano mudou",
+        )?;
+        let evidence = manifest(&self.digest, test)?;
+        fs::File::create_new(path)?.write_all(test.as_bytes())?;
+        fs::File::create_new(path.with_file_name("review.txt"))?.write_all(evidence.as_bytes())?;
+        println!(
+            "Reveja o teste antes de o executar: {}\nreview_sha256={}",
+            path.display(),
+            project::sha256(evidence.as_bytes())?
+        );
+        Ok(())
+    }
+
+    fn execution<'a>(
+        self,
+        root: &'a Path,
+        members: Vec<Member>,
+        test: String,
+        approval: &str,
+    ) -> io::Result<Run<'a>> {
+        let evidence = format!(
+            "{}plan_sha256={}\nreview_sha256={approval}\n",
+            self.inputs.issue.evidence()?,
+            self.digest
+        );
+        Ok(Run {
+            root,
+            profile: self.inputs.profile,
+            goal: self.goal,
+            evidence: Some(evidence),
+            test,
+            members,
+            base: self.inputs.base,
+            selected: self.selected,
+            ask: Adapter::propose,
+            check: Profile::check,
+        })
+    }
+}
+
+fn case(answer: &str) -> io::Result<&str> {
+    let source = answer
+        .strip_prefix("ACCEPTANCE\n")
+        .ok_or(Error::other("Teste recusado"))?;
+    require(
+        !source.trim().is_empty()
+            && source.len() <= 32768
+            && !source.contains("```")
+            && !source
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\t')),
+        "Teste inválido",
+    )?;
+    Ok(source)
+}
+
+fn manifest(digest: &str, test: &str) -> io::Result<String> {
+    Ok(format!(
+        "plan_sha256={digest}\nacceptance_sha256={}\n",
+        project::sha256(test.as_bytes())?
+    ))
+}
+
+fn reviewed(path: &Path, digest: &str, approval: &str) -> io::Result<String> {
+    let evidence = project::regular(&path.with_file_name("review.txt"))?;
+    require(
+        project::sha256(evidence.as_bytes())? == approval,
+        "A aprovação não corresponde à revisão",
+    )?;
+    let test = project::regular(path)?;
+    require(
+        evidence == manifest(digest, &test)?,
+        "O teste ou o plano mudou",
+    )?;
+    Ok(test)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bootstrap::{ResultSet, process::Temp};
+
+    #[test]
+    fn only_a_bounded_plain_source_response_is_staged() {
+        for bad in [
+            "",
+            "ACCEPTANCE",
+            "REQUEST_CHANGES",
+            "ACCEPTANCE\n ",
+            "ACCEPTANCE\n```rust\na\n```",
+            "ACCEPTANCE\nfoo\x1b",
+        ] {
+            assert!(case(bad).is_err());
+        }
+        let limit = format!("a\n\t{}", "b".repeat(32765));
+        assert_eq!(case(&format!("ACCEPTANCE\n{limit}")).unwrap(), limit);
+        assert!(case(&format!("ACCEPTANCE\n{limit}!")).is_err());
+    }
+
+    fn inputs() -> Inputs {
+        Inputs {
+            profile: Profile::Node,
+            base: Files::from([
+                ("package.json".into(), "{}".into()),
+                ("src/a.mjs".into(), "old\n".into()),
+                ("tests/private.mjs".into(), "PRIVATE".into()),
+            ]),
+            issue: github::Issue {
+                number: 42,
+                repo: "team/tool".into(),
+                branch: "main".into(),
+                revision: "abc".into(),
+                goal: "Count names".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn incomplete_or_unauthorized_plans_cannot_be_resumed() {
+        for body in [
+            "",
+            "criterion=more\n",
+            "criterion=more\nother=a",
+            "criterion=more\nfile=tests/private.mjs",
+            "criterion=more\nfile=src/a.mjs\nfile=src/a.mjs",
+        ] {
+            assert!(Plan::parse(inputs(), body, String::new()).is_err());
+        }
+    }
+
+    #[test]
+    fn reviewed_bytes_stay_local_while_the_proposal_retains_issue_evidence() {
+        let tmp = Temp::new().unwrap();
+        let root = tmp.path.join("project");
+        let inputs = inputs();
+        project::save(&root, &inputs.base).unwrap();
+        let body = "criterion=three names\nfile=src/a.mjs\n";
+        let text = format!("{}{body}", inputs.header().unwrap());
+        let hash = project::sha256(text.as_bytes()).unwrap();
+        let plan = Plan::parse(inputs, body, hash.clone()).unwrap();
+        let path = tmp.path.join("acceptance.test.mjs");
+        let stored = tmp.path.join("plan.txt");
+        fs::write(&stored, "edited").unwrap();
+        assert!(plan.save(&path, "PRIVATE test").is_err());
+        assert!(!path.exists());
+        fs::write(&stored, text).unwrap();
+        plan.save(&path, "PRIVATE test").unwrap();
+        let approval = project::sha256(&fs::read(tmp.path.join("review.txt")).unwrap()).unwrap();
+        assert!(reviewed(&path, "wrong plan", &approval).is_err());
+        let test = reviewed(&path, &hash, &approval).unwrap();
+        let members = scope::team("engineer e codex\nreviewer r claude").unwrap();
+        let mut run = plan.execution(&root, members, test, &approval).unwrap();
+        fs::write(&path, "later change").unwrap();
+        run.check = |profile, dir, test| {
+            assert_eq!(test, "PRIVATE test");
+            assert_eq!(profile, Profile::Node);
+            Ok(ResultSet {
+                passed: 3,
+                satisfied: fs::read_to_string(dir.join("src/a.mjs"))? == "new\n",
+            })
+        };
+        run.ask = |adapter, prompt| {
+            assert!(!prompt.contains("PRIVATE"));
+            assert!(prompt.contains("Count names\nAcceptance criterion: three names"));
+            Ok(if adapter.id == "codex" {
+                "FILE src/a.mjs\nnew\nEND FILE"
+            } else {
+                "APPROVE"
+            }
+            .into())
+        };
+        run.start().unwrap();
+        let dir = fs::read_dir(root.join(".factory"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let report = project::regular(&dir.join("report.txt")).unwrap();
+        for (key, value) in [
+            ("plan_sha256", hash.as_str()),
+            ("review_sha256", &approval),
+            ("issue", "42"),
+            ("file", "src/a.mjs"),
+            ("state", "review_required"),
+            ("review", "approved"),
+        ] {
+            assert_eq!(field(&report, key).unwrap(), value);
+        }
+        assert_eq!(
+            field(&report, "acceptance_sha256").unwrap(),
+            project::sha256(b"PRIVATE test").unwrap()
+        );
+        assert_eq!(fs::read_to_string(root.join("src/a.mjs")).unwrap(), "old\n");
+    }
+}

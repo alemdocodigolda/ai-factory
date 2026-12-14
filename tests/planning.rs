@@ -17,6 +17,16 @@ fn read(path: impl AsRef<Path>) -> String {
     fs::read_to_string(path).unwrap()
 }
 
+fn digest(path: &Path) -> String {
+    let hashed = Command::new("/usr/bin/shasum")
+        .args(["-a", "256"])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(hashed.status.success());
+    String::from_utf8(hashed.stdout).unwrap()[..64].to_owned()
+}
+
 impl Project {
     fn new() -> Self {
         let tmp = Command::new("/usr/bin/mktemp")
@@ -44,7 +54,7 @@ case "$*" in
 esac"#);
         root.stub("gh", r#"
 case "$*" in
-    "api --hostname github.com graphql "*"number=13 "*) printf 'team/tool\nmain\nabc\n13\nAllow counting\n';;
+    "api --hostname github.com graphql "*"number=13 "*) printf 'team/tool\nmain\nabc\n13\n%s\n' "$GOAL";;
     *) exit 1;;
 esac"#);
         root.stub("codex", r#"printf %s "$CODEX""#);
@@ -71,6 +81,7 @@ esac"#);
             .env("HOME", &self.0)
             .env("TMPDIR", &self.0)
             .env("PATH", self.0.join("bin"))
+            .env("GOAL", "Allow counting")
             .env("CODEX", "APPROVE\nCount distinct names")
             .env("CLAUDE", "APPROVE\nsrc/a.mjs");
         cmd
@@ -91,6 +102,27 @@ esac"#);
             .map(|dir| dir.unwrap().path().join("plan.txt"))
             .filter(|file| file.exists())
             .collect()
+    }
+
+    fn prepare(&self, profile: &str, file: &str) -> (PathBuf, String) {
+        fs::write(self.0.join(file), "SELECTED_SOURCE").unwrap();
+        let out = self
+            .plan(profile, ["--preset", "full"])
+            .env("CLAUDE", format!("APPROVE\n{file}"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let plan = &self.plans()[0];
+        (plan.parent().unwrap().to_owned(), digest(plan))
+    }
+
+    fn stage(&self, step: &str, team: [&str; 2], dir: &Path) -> Command {
+        let mut cmd = self.cli();
+        cmd.args([step, "--project", "."])
+            .args(team)
+            .arg("--plan")
+            .arg(dir.file_name().unwrap());
+        cmd
     }
 }
 
@@ -125,17 +157,11 @@ fn plan_discloses_only_eligible_names_to_architecture_and_binds_the_review_diges
         assert!(plan.lines().any(|line| line == entry), "{entry}");
     }
     assert!(!plan.contains("file=src/b.mjs"));
-    let hashed = Command::new("/usr/bin/shasum")
-        .args(["-a", "256"])
-        .arg(&plans[0])
-        .output()
-        .unwrap();
-    assert!(hashed.status.success());
-    let digest = String::from_utf8(hashed.stdout).unwrap();
+    let digest = digest(&plans[0]);
     assert!(
         String::from_utf8(out.stdout)
             .unwrap()
-            .contains(&format!("plan_sha256={}", &digest[..64]))
+            .contains(&format!("plan_sha256={digest}"))
     );
     assert_eq!(read(project.0.join("src/a.mjs")), "PRIVATE_CONTENT");
     assert!(!plans[0].with_file_name("change.patch").exists());
@@ -202,4 +228,95 @@ printf %s "$CLAUDE""#,
     let output = project.plan("node", ["--preset", "full"]).output().unwrap();
     assert_eq!(output.status.code(), Some(1));
     assert!(project.plans().is_empty());
+}
+
+const FULL: [&str; 2] = ["--preset", "full"];
+const DEFAULT: [&str; 2] = ["--preset", "default"];
+
+fn blocked(cmd: &mut Command) {
+    let out = cmd.output().unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+}
+
+#[test]
+fn qa_needs_fresh_scope_approval_and_never_sends_unselected_files() {
+    let p = Project::new();
+    let (dir, plan) = p.prepare("node", "src/a.mjs");
+    let qa = |hash: &str| {
+        let mut cmd = p.stage("qa", FULL, &dir);
+        cmd.args(["--approve", hash]);
+        cmd
+    };
+    let missing = p.stage("qa", FULL, &dir).output().unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    blocked(&mut qa(&"0".repeat(64)));
+    blocked(qa(&plan).env("GOAL", "Changed"));
+    let source = p.0.join("src/b.mjs");
+    fs::write(&source, "Changed").unwrap();
+    blocked(&mut qa(&plan));
+    fs::write(source, "PRIVATE_CONTENT").unwrap();
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
+    let code = "import test from 'node:test';\ntest('count', () => { throw Error('red'); });";
+    let out = qa(&plan)
+        .env("CODEX", format!("ACCEPTANCE\n{code}"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let prompt = read(p.0.join("codex"));
+    assert!(prompt.contains("Count distinct names") && prompt.contains("SELECTED_SOURCE"));
+    assert!(!prompt.contains("PRIVATE_CONTENT") && !prompt.contains("src/b.mjs"));
+    let test = dir.join("acceptance.test.mjs");
+    let review = dir.join("review.txt");
+    assert_eq!(read(&test).trim_end(), code);
+    let evidence = read(&review);
+    assert!(evidence.contains(&format!("plan_sha256={plan}")));
+    assert!(evidence.contains(&format!("acceptance_sha256={}", digest(&test))));
+    let approval = digest(&review);
+    assert!(
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .contains(&format!("review_sha256={approval}"))
+    );
+    blocked(&mut qa(&plan));
+    let run = || p.stage("run", DEFAULT, &dir);
+    assert_eq!(run().output().unwrap().status.code(), Some(2));
+    blocked(run().args(["--approve", &plan]));
+    blocked(run().args(["--approve", &approval]).env("GOAL", "Changed"));
+    fs::write(test, "changed").unwrap();
+    blocked(run().args(["--approve", &approval]));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
+    assert_eq!(fs::read_dir(p.0.join(".factory")).unwrap().count(), 1);
+    assert!(!dir.join("report.txt").exists());
+}
+
+#[test]
+fn rust_qa_uses_the_configured_adapter_and_rejects_non_test_responses() {
+    let p = Project::new();
+    let (dir, plan) = p.prepare("rust", "src/lib.rs");
+    fs::write(
+        p.0.join("qa.team"),
+        "engineer e codex\nqa q claude\nreviewer r claude\n",
+    )
+    .unwrap();
+    let qa = |response: &str| {
+        p.stage("qa", ["--team", "qa.team"], &dir)
+            .args(["--approve", &plan])
+            .env("CLAUDE", response)
+            .output()
+            .unwrap()
+    };
+    for bad in ["REQUEST_CHANGES", "ACCEPTANCE\n  "] {
+        assert_eq!(qa(bad).status.code(), Some(1));
+        assert!(!dir.join("acceptance.rs").exists());
+        assert!(!dir.join("review.txt").exists());
+    }
+    let code = "#[test]\nfn count() { panic!(\"red\"); }";
+    let out = qa(&format!("ACCEPTANCE\n{code}"));
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(read(dir.join("acceptance.rs")).trim_end(), code);
+    assert_eq!(
+        read(p.0.join("calls")),
+        "codex\nclaude\nclaude\nclaude\nclaude\n"
+    );
+    assert!(!dir.join("report.txt").exists());
 }

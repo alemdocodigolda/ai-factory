@@ -50,7 +50,7 @@ Use trusted executables on PATH and review the team file. The clients run in fre
 | Code Reviewer, required | Tested diff | Exact `APPROVE` or stop |
 | Release Engineer | Tested diff | Release note with impact and rollback for human review |
 
-The existing suite must pass before any provider call. If the independent acceptance test already passes, the run stops with zero calls. Otherwise the selected roles run in order. The factory checks the engineer's proposal against the authorized files and reruns the suite and acceptance case before sharing a diff. The diff includes unchanged context lines. The test stays local. QA suggests a scenario for a human to assess. It cannot change or replace the acceptance test.
+During `factory run`, the existing suite must pass before any provider call. If the independent acceptance test already passes, the run stops with zero calls. Otherwise the selected roles run in order. The factory checks the engineer's proposal against the authorized files and reruns the suite and acceptance case before sharing a diff. The diff includes unchanged context lines. The test stays local during execution. QA suggests a scenario for a human to assess. It cannot change or replace the acceptance test.
 
 Optional workers must return `APPROVE` followed by one line of actionable text of at most 1,000 UTF-8 bytes without control characters. An unavailable worker, rejection or invalid response stops execution without a review patch. Successful optional notes are untrusted local text in `<role>.txt` within the private run directory. The factory neither executes these notes nor forwards them to other services. A later refusal can leave earlier notes for diagnosis. Decisions appear separately from assignments in `report.txt`. A release note never triggers a commit, push or release. Role guidance influences model behavior. Code independently enforces the file boundaries, test gates and human handoff.
 
@@ -102,6 +102,38 @@ Only Product and Architecture run. Each can make one provider request. Use `--te
 3. The coordinator rejects unknown paths, duplicate entries and sets exceeding 32 KiB of source. The list of eligible names also has a 32 KiB limit. It rechecks the issue and source snapshot before writing a private `plan.txt` under `.factory/`.
 
 Inspect the printed plan path and compare `shasum -a 256` of that file to the printed `plan_sha256`. Check the criterion, repository, revision and every proposed path. Treat model text as untrusted. A digest identifies the plan and does not authenticate a person. If the selection is wrong, stop or run planning again. Planning never runs the proposed code, starts implementation or writes to GitHub. Manual team runs remain available.
+
+## Review a plan and test
+
+Use the directory name printed by `plan` and the SHA-256 you recorded after reading `plan.txt`. Replace the illustrative values. Confirm the QA worker, any project guidance, the live issue and the exact files you are allowed to share. Team selection is explicit at each step and is outside the plan digest.
+
+```sh
+plan=factory.Example123
+./target/release/factory qa --project . --preset full \
+  --plan "$plan" --approve 'PLAN_SHA256'
+```
+
+Only the QA worker runs here. A valid `--team <path>` with a QA role can replace the full preset. The command checks the plan digest, repository, revision, current issue, profile snapshot and allowed paths before sending the goal, criterion and selected source contents to QA. It rechecks inputs after the response. It saves one private source file (up to 32 KiB) and `review.txt` alongside the plan. It never runs the generated code. The adapter must return `ACCEPTANCE` on its first line followed by plain source. Treat this as untrusted code even when generation succeeds.
+
+Read the whole test. Check for side effects, hidden dependencies and misleading assertions. Require one runnable case that fails for the intended reason on the base. For Node, substitute `acceptance.test.mjs` for `acceptance.rs` below.
+
+```sh
+cat ".factory/$plan/acceptance.rs"
+cat ".factory/$plan/review.txt"
+shasum -a 256 ".factory/$plan/plan.txt" ".factory/$plan/acceptance.rs"
+shasum -a 256 ".factory/$plan/review.txt"
+```
+
+Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. Only after approving **both** the plan and the test, run
+
+```sh
+./target/release/factory run --project . --preset default \
+  --plan "$plan" --approve 'REVIEW_SHA256'
+```
+
+The command verifies the review and both files, checks live inputs again and passes the verified test bytes to the [isolated checks](#project-profiles). It adds the criterion to the issue goal. The engineer never receives the test. The default team makes at most two calls here. Using `full` runs the entire selected team again, including a separate QA review of the diff. The new run's `report.txt` includes the plan and review digests as well as the test digest. Inspect it before deciding on a [separate delivery](#deliver-an-approved-issue-run).
+
+If anything changes, an artifact is incomplete or a test is unsuitable, stop and start a fresh plan. The CLI refuses to overwrite an existing case or review. Digests detect changes to the reviewed bytes. They do not prove identity or prevent reuse on identical inputs. Keep the plan directory private and retain it with the run. There is no automatic retry or publication.
 
 ## Deliver an approved issue run
 
