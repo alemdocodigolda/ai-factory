@@ -58,7 +58,10 @@ pub(super) fn repository(url: &str) -> Option<&str> {
     let path = url
         .strip_prefix("https://github.com/")
         .or_else(|| url.strip_prefix("git@github.com:"))?;
-    let slug = path.strip_suffix(".git").unwrap_or(path);
+    slug(path.strip_suffix(".git").unwrap_or(path))
+}
+
+pub(super) fn slug(slug: &str) -> Option<&str> {
     let (owner, name) = slug.split_once('/')?;
     (component(owner) && component(name)).then_some(slug)
 }

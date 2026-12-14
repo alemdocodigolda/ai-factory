@@ -30,6 +30,33 @@ ln -s factory target/debug/ai-factory
 - Ollama discovery separately checks the CLI and the [local model list](https://docs.ollama.com/api/tags) at the default loopback address. A count does not prove a model can perform inference. Custom endpoints are not contacted.
 - Exit status 0 means the report completed, even when tools are missing. Invalid arguments return 2. Human-readable messages are not a stable automation protocol.
 
+## Follow local tasks
+
+Run the board from a terminal after the debug build above. Open the printed HTML file locally, keep the command running and press Enter to stop and remove the temporary page.
+
+```sh
+./target/debug/factory board --project . --watch
+```
+
+The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command checks for changes every two seconds. The page refreshes every five seconds while visible and pauses when a card is open.
+
+Without `--watch`, the command prints a self-contained HTML snapshot. To select a single run, pass its directory name from the CLI output. Replace the illustrative ID below. Keep saved pages private.
+
+```sh
+./target/debug/factory board --project . --run factory.Example123 --lang en > target/board.html
+```
+
+| Column | Evidence in the selected project's local reports |
+|---|---|
+| To do | A run is starting. No worker dispatch has been recorded yet. |
+| In progress | A team member or a single agent has started work. The unfinished report is recent. |
+| Needs you | A proposal needs human review, a run stopped or evidence is incomplete. |
+| Done | The original code already met the acceptance test. |
+
+The newest report by modification time represents each repository and issue pair. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
+
+The board reads only regular `report.txt` files up to 64 KiB in local run directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. Unavailable quality measurements remain unassessed.
+
 ## Verify
 
 The [pull request workflow](.github/workflows/pr.yml) runs these checks on macOS when a pull request opens, reopens or receives new commits. It stops at the first failure. The tests need no AI provider sessions. To reproduce the checks locally, use macOS with Rust, rustfmt and Clippy.

@@ -97,6 +97,19 @@ pub fn candidate(base: &Files, answer: &str) -> io::Result<Files> {
 mod tests {
     use super::*;
     #[test]
+    fn version_proposal_keeps_the_current_cli_help() {
+        let main = Path::new("src/main.rs");
+        let base = Files::from([
+            (main.to_owned(), include_str!("../main.rs").into()),
+            ("README.md".into(), String::new()),
+        ]);
+        let answer = super::super::tests::example(&super::super::AGENTS[0], "doctor").unwrap();
+        let files = candidate(&base, &answer).unwrap();
+        assert!(files[main].contains("factory version\\nfactory doctor"));
+        assert!(files[main].contains("factory board --project"));
+    }
+
+    #[test]
     fn rejects_other_operations() {
         let header = "Some(\"version\") if args.as_slice().is_empty() => {";
         for bad in [

@@ -110,7 +110,7 @@ fn test_evidence(report: &str) -> io::Result<()> {
     )
 }
 
-fn gates(report: &str) -> io::Result<Profile> {
+pub(super) fn gates(report: &str) -> io::Result<Profile> {
     decisions(report)?;
     test_evidence(report)?;
     profile(report)

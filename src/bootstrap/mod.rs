@@ -22,6 +22,7 @@ use std::{
     time::Instant,
 };
 use task::Task;
+pub use team::board::board;
 pub use team::delivery::deliver;
 pub use team::plan::plan;
 use validate::ResultSet;
@@ -153,10 +154,14 @@ fn pilot(
     let answer = propose(job.adapter, &job.task.prompt(job.goal, base))?;
     let files = job.task.candidate(base, &answer)?;
     let after = stage("candidate", &files, report)?;
-    if !after.satisfied || after.passed != before.passed + 1 {
+    if !after.satisfied || !pilot_test_count(before.passed, after.passed) {
         return Err(Error::other("Critérios da proposta não cumpridos"));
     }
     Ok(Some(files))
+}
+
+fn pilot_test_count(base: usize, candidate: usize) -> bool {
+    base.checked_add(1) == Some(candidate)
 }
 
 #[cfg(test)]

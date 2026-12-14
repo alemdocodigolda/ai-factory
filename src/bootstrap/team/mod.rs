@@ -1,3 +1,4 @@
+pub(super) mod board;
 mod checks;
 pub(super) mod delivery;
 mod dispatch;
