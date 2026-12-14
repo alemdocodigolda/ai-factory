@@ -8,7 +8,7 @@ use std::{
 };
 pub type Files = BTreeMap<PathBuf, String>;
 
-fn regular(path: &Path) -> io::Result<String> {
+pub(super) fn regular(path: &Path) -> io::Result<String> {
     if !path.symlink_metadata()?.is_file() {
         return Err(Error::other("Ficheiro não regular"));
     }
@@ -22,31 +22,36 @@ fn directory(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn sources(root: &Path, rel: &Path, files: &mut Files) -> io::Result<()> {
+fn sources(root: &Path, rel: &Path, files: &mut Files, ext: &str) -> io::Result<()> {
     directory(&root.join(rel))?;
     for entry in fs::read_dir(root.join(rel))? {
         let entry = entry?;
         let key = rel.join(entry.file_name());
         if entry.path().is_dir() {
-            sources(root, &key, files)?;
-        } else if key.extension() == Some(std::ffi::OsStr::new("rs")) {
+            sources(root, &key, files, ext)?;
+        } else if key.extension() == Some(std::ffi::OsStr::new(ext)) {
             files.insert(key, regular(&entry.path())?);
         }
     }
     Ok(())
 }
 
-pub fn snapshot(root: &Path) -> io::Result<Files> {
+pub(super) fn collect(root: &Path, ext: &str, manifests: &[&str]) -> io::Result<Files> {
     directory(root)?;
     let mut files = Files::new();
-    for file in ["Cargo.toml", "Cargo.lock", "README.md"] {
+    for &file in manifests {
         files.insert(file.into(), regular(&root.join(file))?);
     }
+    for dir in ["src", "tests"] {
+        sources(root, Path::new(dir), &mut files, ext)?;
+    }
+    Ok(files)
+}
+
+pub fn snapshot(root: &Path) -> io::Result<Files> {
+    let files = collect(root, "rs", &["Cargo.toml", "Cargo.lock", "README.md"])?;
     if files[Path::new("Cargo.toml")] != include_str!("../../Cargo.toml") {
         return Err(Error::other("Perfil Rust incompatível"));
-    }
-    for dir in ["src", "tests"] {
-        sources(root, Path::new(dir), &mut files)?;
     }
     if !files.contains_key(Path::new("src/main.rs")) {
         return Err(Error::other("Entrada da CLI em falta"));
@@ -114,7 +119,7 @@ mod tests {
         let link = tmp.path.join(".factory");
         std::os::unix::fs::symlink(&tmp.path, &link).unwrap();
         assert!(create_run(&tmp.path).is_err());
-        assert!(sources(&tmp.path, Path::new(".factory"), &mut Files::new()).is_err());
+        assert!(sources(&tmp.path, Path::new(".factory"), &mut Files::new(), "rs").is_err());
         assert!(regular(&link).is_err());
     }
     #[test]

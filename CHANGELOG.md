@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- Added a configurable two-person team for free-form requests on existing, explicitly selected source files. Codex and Claude Code can exchange roles.
+- Added Rust and JavaScript checks with a separate acceptance test, a reviewer decision and a local patch for human review. Included two reproducible examples. The earlier single-agent pilot remains available.
+
 ## 0.6.0
 
 - Added explicit Codex and Claude Code selection, agent and provider reporting, and isolated validation for an adapter registration task.

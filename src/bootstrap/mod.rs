@@ -6,6 +6,7 @@ mod registration;
 mod registry;
 mod review;
 mod task;
+mod team;
 mod validate;
 
 use agent::Adapter;
@@ -45,6 +46,9 @@ struct Job<'a> {
 }
 
 pub fn start(args: Vec<OsString>) -> ExitCode {
+    if args.get(2).is_some_and(|arg| arg == "--team") {
+        return team::start(&args);
+    }
     let [project, path, agent, id, goal] = args.as_slice() else {
         return ExitCode::from(2);
     };
@@ -103,6 +107,10 @@ fn run(root: &Path, job: Job, propose: Propose, check: Check) -> io::Result<()> 
                 None => Ok("already_satisfied"),
             },
         );
+    outcome(&mut report, started, result)
+}
+
+fn outcome(report: &mut fs::File, started: Instant, result: io::Result<&str>) -> io::Result<()> {
     writeln!(report, "elapsed_ms={}", started.elapsed().as_millis())?;
     writeln!(
         report,
@@ -121,14 +129,24 @@ fn pilot(
     propose: Propose,
     check: Check,
 ) -> io::Result<Option<Files>> {
-    let before = assess(dir, "base", base, report, check, job.task)?;
+    let stage = |label, files: &Files, report: &mut fs::File| {
+        assess(
+            dir,
+            label,
+            files,
+            report,
+            |path| check(path, job.task),
+            project::snapshot,
+        )
+    };
+    let before = stage("base", base, report)?;
     if before.satisfied {
         return Ok(None);
     }
     writeln!(report, "attempt=1")?;
     let answer = propose(job.adapter, &job.task.prompt(job.goal, base))?;
     let files = job.task.candidate(base, &answer)?;
-    let after = assess(dir, "candidate", &files, report, check, job.task)?;
+    let after = stage("candidate", &files, report)?;
     if !after.satisfied || after.passed != before.passed + 1 {
         return Err(Error::other("Critérios da proposta não cumpridos"));
     }
@@ -143,13 +161,13 @@ fn assess(
     stage: &str,
     files: &Files,
     report: &mut fs::File,
-    check: Check,
-    task: Task,
+    check: impl FnOnce(&Path) -> io::Result<ResultSet>,
+    snapshot: impl FnOnce(&Path) -> io::Result<Files>,
 ) -> io::Result<ResultSet> {
     let source = dir.join(stage);
     project::save(&source, files)?;
-    let result = check(&source, task)?;
-    if project::snapshot(&source)? != *files {
+    let result = check(&source)?;
+    if snapshot(&source)? != *files {
         return Err(Error::other("Cópia alterada durante os testes"));
     }
     writeln!(

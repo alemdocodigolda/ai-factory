@@ -51,7 +51,16 @@ pub fn finish(
         return Err(Error::other("O código mudou durante a avaliação"));
     }
     let patch = diff(dir, base, files)?;
-    fs::write(dir.join("change.patch"), &patch)?;
+    publish(dir, files, report, &patch)
+}
+
+pub(super) fn publish(
+    dir: &Path,
+    files: &Files,
+    report: &mut fs::File,
+    patch: &str,
+) -> io::Result<()> {
+    fs::File::create_new(dir.join("change.patch"))?.write_all(patch.as_bytes())?;
     writeln!(report, "candidate_sha256={}", project::digest(files)?)?;
     writeln!(
         report,
@@ -60,4 +69,26 @@ pub fn finish(
     )?;
     println!("{patch}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{process::Temp, tests::fixture};
+    use super::*;
+
+    #[test]
+    fn refuses_original_drift_before_publishing_the_first_patch() {
+        let tmp = Temp::new().unwrap();
+        let root = tmp.path.join("root");
+        let base = fixture(&root);
+        let dir = project::create_run(&root).unwrap();
+        let mut files = base.clone();
+        files.insert("src/main.rs".into(), "new".into());
+        project::save(&dir.join("base"), &base).unwrap();
+        project::save(&dir.join("candidate"), &files).unwrap();
+        let mut report = fs::File::create_new(dir.join("report.txt")).unwrap();
+        fs::write(root.join("src/main.rs"), "local edit").unwrap();
+        assert!(finish(&root, &dir, &base, &files, &mut report).is_err());
+        assert!(!dir.join("change.patch").exists());
+    }
 }

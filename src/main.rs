@@ -4,7 +4,7 @@ use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).collect::<Vec<_>>().into_iter();
-    let usage = "factory doctor [--lang pt|en] [--github]\nfactory agents list\nfactory run --project . --agent <id> \"Implementa factory version\"";
+    let usage = "factory doctor [--lang pt|en] [--github]\nfactory agents list\nfactory run --project <dir> --team <path> --accept <test> --file <src> [--file <src> ...] \"<goal>\"\nfactory run --project . --agent <id> \"Implementa factory version\"";
     let invalid = || {
         eprintln!("{usage}");
         ExitCode::from(2)

@@ -12,7 +12,7 @@ const PROFILE: &str = r#"
 (deny default)
 (allow process-exec process-fork sysctl-read file-read-metadata mach-lookup)
 (allow signal (target children))
-(allow file-read* (subpath (param "SOURCE")) (subpath (param "BUILD"))
+(allow file-read* (literal (param "RUNTIME")) (subpath (param "SOURCE")) (subpath (param "BUILD"))
     (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System")
     (subpath "/Library/Developer") (subpath "/Applications/Xcode.app")
     (subpath "/opt/homebrew/Cellar") (subpath "/opt/homebrew/opt") (subpath "/opt/homebrew/bin")
@@ -20,7 +20,11 @@ const PROFILE: &str = r#"
 (allow file-write* (subpath (param "BUILD")) (literal "/dev/null"))
 "#;
 
-fn isolated(source: &Path, build: &Path) -> Command {
+pub(super) fn isolated(source: &Path, build: &Path) -> Command {
+    with_runtime(source, build, Path::new("/usr/bin/sandbox-exec"))
+}
+
+pub(super) fn with_runtime(source: &Path, build: &Path, runtime: &Path) -> Command {
     let mut cmd = Command::new("/usr/bin/sandbox-exec");
     cmd.env_clear()
         .env("PATH", "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin")
@@ -33,11 +37,16 @@ fn isolated(source: &Path, build: &Path) -> Command {
         .arg(format!("SOURCE={}", source.display()))
         .arg("-D")
         .arg(format!("BUILD={}", build.display()))
+        .arg("-D")
+        .arg(format!("RUNTIME={}", runtime.display()))
         .args(["-p", PROFILE]);
     cmd
 }
 
-fn tests(output: &str) -> io::Result<usize> {
+pub(super) fn tests(success: bool, output: &str) -> io::Result<usize> {
+    if !success {
+        return Err(Error::other("Testes isolados falharam"));
+    }
     let mut count = 0;
     for line in output.lines().filter(|l| l.starts_with("test result:")) {
         let Some(rest) = line.strip_prefix("test result: ok. ") else {
@@ -100,7 +109,7 @@ fn registration(code: Option<i32>, out: &str) -> io::Result<bool> {
     }))
 }
 
-fn suite(source: &Path, build: &Path) -> io::Result<usize> {
+pub(super) fn suite(source: &Path, build: &Path) -> io::Result<usize> {
     let cargo = || isolated(source, build);
     let (built, _) = capture(
         cargo().args(["/opt/homebrew/bin/cargo", "build", "--frozen"]),
@@ -115,10 +124,7 @@ fn suite(source: &Path, build: &Path) -> io::Result<usize> {
         b"",
         Duration::from_secs(90),
     )?;
-    if !status.success() {
-        return Err(Error::other("Testes isolados falharam"));
-    }
-    tests(&stdout)
+    tests(status.success(), &stdout)
 }
 
 fn version(code: Option<i32>, out: &str) -> io::Result<bool> {
@@ -134,7 +140,8 @@ mod tests {
     #[test]
     fn rejects_empty_failed_and_partial_suites() {
         let line = "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.0s";
-        assert_eq!(super::tests(&format!("{line}\n{line}")).unwrap(), 4);
+        assert_eq!(super::tests(true, &format!("{line}\n{line}")).unwrap(), 4);
+        assert!(super::tests(false, line).is_err());
         for bad in [
             "".into(),
             line.replace("2 passed", "0 passed"),
@@ -142,7 +149,7 @@ mod tests {
             line.replace("ok.", "FAILED."),
             line.replace("0 filtered", "1 filtered"),
         ] {
-            assert!(super::tests(&bad).is_err())
+            assert!(super::tests(true, &bad).is_err())
         }
     }
 }

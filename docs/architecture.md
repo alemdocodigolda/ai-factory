@@ -1,6 +1,6 @@
 # AI Factory · proposed architecture
 
-AI Factory takes a business goal and returns a reviewable change, test evidence, documentation and any unmet criteria. Its own repository is the first consumer. The design is local-first. The [V0.5 pilot](bootstrap.md) and [V0.6 adapters](providers.md) implement a restricted instance of this workflow. The remaining capabilities are proposals.
+AI Factory takes a business goal and returns a reviewable change, test evidence, documentation and any unmet criteria. Its own repository is the first consumer. The design is local-first. The [V0.5 pilot](bootstrap.md) and [V0.6 adapters](providers.md) implement a restricted instance of this workflow. The [V0.7 team](teams.md) handles scoped changes in two project profiles. Capabilities beyond those contracts are proposals.
 
 ## One workflow across projects
 
@@ -42,7 +42,9 @@ The first CLI uses Rust. V0.6 uses an explicitly selected Codex or Claude Code s
 
 The current doctor discovers registered adapters and additional agent executables on PATH in one run. It combines the adapter registry with the discovery-only inventory in `src/doctor/tools.rs`. The Ollama model probe lives in `src/doctor/ollama.rs`. Neither selects an agent for a task. Discovery does not grant permission to invoke an agent.
 
-For future execution, separate the role (planner, implementer or reviewer), the agent (a configured worker), and the provider (the runtime or service). Multiple agents can share a provider. The same role can use a different approved provider on another project.
+The V0.7 team configuration separates the role (engineer or reviewer), the agent (a configured worker), and the provider (the runtime or service). Multiple agents can share a provider. The same role can use a different approved provider on another project.
+
+The following policy and automation work remains open.
 
 - The project defines which roles, capabilities, data destinations and costs are allowed. A task may require local inference or an independent reviewer.
 - The coordinator selects an eligible agent. If no approved agent meets the constraints, stop and report the missing capability. Never silently send local context to a remote service.

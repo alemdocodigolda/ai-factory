@@ -1,6 +1,6 @@
 # AI Factory
 
-Local-first software engineering platform. The macOS CLI reports machine readiness and can request a scoped self-improvement from Codex or Claude Code in a separate copy. Other projects and general-purpose editing are future work.
+Local-first software engineering platform. The macOS CLI checks machine readiness and coordinates an engineer and a reviewer on a scoped request. It tests a proposal in separate copies and leaves the original source untouched. AI Factory itself and a small JavaScript project use the same workflow.
 
 ## Build and run
 
@@ -37,7 +37,19 @@ cargo clippy --offline --all-targets -- -D warnings
 cargo build --offline --release
 ```
 
-## Self-improvement pilot
+## Give the team a task
+
+Choose two named workers in [development.team](teams/development.team). The first implements, the second reviews after the local tests pass. Select a goal, one or more editable files and one independent acceptance test. Read the [team guide](docs/teams.md) before running. The example uses signed-in remote clients and can consume quota. Confirm that the selected source and goal are safe to share.
+
+```sh
+./target/debug/factory run --project . --team teams/development.team \
+  --accept docs/examples/count.rs --file src/main.rs \
+  "Add factory agents count using bootstrap::agent_ids().count(). Print the number and a newline, reject extra arguments and update help."
+```
+
+A successful proposal ends at `review_required`. Inspect the reported directory under `.factory/`. The feature above is an exercise for the team. The shipped CLI keeps the exercise unsolved so the same test can demonstrate failure before generation. See the [JavaScript example](docs/teams.md#run-the-examples) for a second project and [the operating limits](docs/teams.md#project-profiles) for supported layouts.
+
+## Earlier single-agent pilot
 
 Build the trusted checkout with Homebrew Rust on Apple Silicon. Use a trusted PATH. Run the following from the project root. Listing adapters makes no provider request. Choose one of the two version examples to request a remote run with your signed-in session. Each can consume quota. Review the goal and `src/main.rs` for sensitive content before authorizing it.
 

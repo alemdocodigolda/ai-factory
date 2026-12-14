@@ -104,3 +104,61 @@ fn accepts_registration_but_rejects_ambiguous_tasks() {
         Some(2)
     );
 }
+
+#[test]
+fn accepts_team_requests_independent_of_pilot_phrases() {
+    let output = Command::new(BIN)
+        .env("PATH", "/nonexistent")
+        .args([
+            "run",
+            "--project",
+            "/nonexistent",
+            "--team",
+            "missing.team",
+            "--accept",
+            "check.rs",
+            "--file",
+            "src/lib.rs",
+            "Count available formats",
+        ])
+        .output()
+        .unwrap();
+    // A valid request reaches local preflight even for a previously unknown goal.
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("Count available formats"));
+}
+
+#[test]
+fn team_arguments_fail_closed_before_preflight() {
+    let status = |flags: [&str; 4], test: &str, goal: &str| {
+        let [project, team, accept, file] = flags;
+        Command::new(BIN)
+            .env("PATH", "/nonexistent")
+            .args([
+                "run",
+                project,
+                "/nonexistent",
+                team,
+                "missing.team",
+                accept,
+                test,
+                file,
+                "src/a.rs",
+                goal,
+            ])
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    let flags = ["--project", "--team", "--accept", "--file"];
+    for i in 0..flags.len() {
+        let mut bad = flags;
+        bad[i] = "--bad";
+        assert_eq!(status(bad, "test.rs", "goal"), Some(2));
+    }
+    assert_eq!(status(flags, "test.rs", "  "), Some(2));
+    assert_eq!(status(flags, "test.sh", "goal"), Some(2));
+    assert_eq!(status(flags, "test.rs", &"g".repeat(2000)), Some(1));
+    assert_eq!(status(flags, "test.rs", &"g".repeat(2001)), Some(2));
+}
