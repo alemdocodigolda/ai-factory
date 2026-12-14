@@ -1,0 +1,124 @@
+mod report;
+mod view;
+
+use super::{super::process::Temp, evidence::validate_id};
+use std::{
+    ffi::OsString,
+    fs,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+    sync::mpsc,
+    time::Duration,
+};
+
+struct Options<'a> {
+    root: &'a Path,
+    run: Option<&'a str>,
+    english: bool,
+    watch: bool,
+}
+
+fn selection(args: &[OsString]) -> Option<(Option<&str>, &[OsString])> {
+    if let [key, id, rest @ ..] = args
+        && key == "--run"
+    {
+        let id = id.to_str()?;
+        validate_id(id).ok()?;
+        return Some((Some(id), rest));
+    }
+    Some((None, args))
+}
+
+fn language(args: &[OsString]) -> Option<bool> {
+    match args {
+        [] => Some(false),
+        [lang, en] if lang == "--lang" && en == "en" => Some(true),
+        [lang, pt] if lang == "--lang" && pt == "pt" => Some(false),
+        _ => None,
+    }
+}
+
+fn project_dir(root: &Path) -> bool {
+    root.symlink_metadata().is_ok_and(|info| info.is_dir())
+}
+
+fn options(args: &[OsString]) -> Option<Options<'_>> {
+    let [project, root, tail @ ..] = args else {
+        return None;
+    };
+    let root = Path::new(root).components().as_path();
+    if project != "--project" || !project_dir(root) {
+        return None;
+    }
+    let (run, tail) = selection(tail)?;
+    let (tail, watch) = match tail {
+        [rest @ .., flag] if flag == "--watch" => (rest, true),
+        _ => (tail, false),
+    };
+    let english = language(tail)?;
+    Some(Options {
+        root,
+        run,
+        english,
+        watch,
+    })
+}
+
+pub fn board(args: &[OsString]) -> ExitCode {
+    let Some(opts) = options(args) else {
+        eprintln!("factory board --project <dir> [--run <id>] [--lang pt|en] [--watch]");
+        return ExitCode::from(2);
+    };
+    let page = || view::render(report::tasks(opts.root, opts.run), opts.english, opts.watch);
+    let result = if opts.watch {
+        watch(page)
+    } else {
+        io::stdout().write_all(page().as_bytes())
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => {
+            eprintln!(
+                "{}",
+                if opts.english {
+                    "Board unavailable"
+                } else {
+                    "Quadro indisponível"
+                }
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn replace_page(path: &Path, contents: &str) -> io::Result<()> {
+    let temp = path.with_extension("tmp");
+    fs::File::create_new(&temp)?.write_all(contents.as_bytes())?;
+    fs::rename(temp, path)
+}
+
+fn watch(page: impl Fn() -> String) -> io::Result<()> {
+    let dir = Temp::new()?;
+    let path = dir.path.join("board.html");
+    let (stop, input) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = io::stdin().read_line(&mut String::new());
+        let _ = stop.send(());
+    });
+    let mut previous = String::new();
+    loop {
+        let html = page();
+        if html != previous {
+            replace_page(&path, &html)?;
+            if previous.is_empty() {
+                writeln!(io::stdout(), "{}", path.display())?;
+                io::stdout().flush()?;
+            }
+            previous = html;
+        }
+        if input.recv_timeout(Duration::from_secs(2)).is_ok() {
+            return Ok(());
+        }
+    }
+}

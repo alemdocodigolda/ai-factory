@@ -1,0 +1,325 @@
+use super::report::{Attempt, State};
+
+type Label = fn(&'static str, &'static str) -> &'static str;
+
+fn column(state: State) -> usize {
+    match state {
+        State::Pending => 0,
+        State::Running => 1,
+        State::Unknown | State::Failed | State::Review => 2,
+        State::Done => 3,
+    }
+}
+
+fn description(state: State, t: Label) -> (&'static str, &'static str, &'static str) {
+    match state {
+        State::Pending => (
+            "pending",
+            t("A iniciar", "Starting"),
+            t(
+                "Aguarda a primeira verificação.",
+                "Wait for the first check.",
+            ),
+        ),
+        State::Running => (
+            "running",
+            t("Em execução", "In progress"),
+            t(
+                "Acompanha o último passo registado.",
+                "Follow the latest recorded step.",
+            ),
+        ),
+        State::Unknown => (
+            "unknown",
+            t("Registo incompleto", "Incomplete record"),
+            t(
+                "Confirma o relatório local antes de decidir.",
+                "Check the local report before deciding.",
+            ),
+        ),
+        State::Failed => (
+            "failed",
+            t("Execução interrompida", "Run stopped"),
+            t(
+                "Confirma o último passo antes de repetir a tarefa.",
+                "Check the last step before retrying.",
+            ),
+        ),
+        State::Review => (
+            "review",
+            t("Revisão humana", "Human review"),
+            t(
+                "Revê a alteração e os testes antes de decidir na CLI.",
+                "Inspect the change and tests before deciding in the CLI.",
+            ),
+        ),
+        State::Done => (
+            "done",
+            t("Objetivo já cumprido", "Already satisfied"),
+            t(
+                "O teste passou na base. Não foi necessária uma proposta.",
+                "The base passed the test. No proposal was needed.",
+            ),
+        ),
+    }
+}
+
+fn role(id: &str, t: Label) -> &'static str {
+    match id {
+        "product" => t("Produto", "Product"),
+        "architect" => t("Arquitetura", "Architecture"),
+        "engineer" => t("Engenharia", "Engineering"),
+        "qa" => "QA",
+        "security" => t("Segurança", "Security"),
+        "reviewer" => t("Revisão", "Review"),
+        "release" => t("Entrega", "Release"),
+        _ => t("Agente", "Agent"),
+    }
+}
+
+fn time(run: &Attempt) -> String {
+    let Some(ms) = run.elapsed else {
+        return "—".into();
+    };
+    let seconds = ms / 1000;
+    match seconds {
+        0 => format!("{ms} ms"),
+        60.. => format!("{}m {}s", seconds / 60, seconds % 60),
+        _ => format!("{seconds}s"),
+    }
+}
+
+fn tests(n: Option<usize>) -> String {
+    n.map_or_else(|| "—".into(), |v| v.to_string())
+}
+
+fn history(runs: &[Attempt], t: Label) -> String {
+    runs.iter().map(|run| {
+        let (_, title, _) = description(run.state, t);
+        let steps = run.roles.iter().map(|r| role(r, t)).collect::<Vec<_>>().join(" → ");
+        let duration = time(run);
+        let id = &run.id;
+        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{steps}</span></li>"#)
+    }).collect()
+}
+
+fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
+    let run = &runs[0];
+    let acceptance = match (run.state, run.acceptance) {
+        (State::Unknown, _) | (_, None) => t("Sem resultado", "No result"),
+        (_, Some(true)) => t("Passou", "Passed"),
+        (_, Some(false)) => t("Falhou", "Failed"),
+    };
+    let labels = [
+        (t("Testes na base", "Base tests"), tests(run.base)),
+        (
+            t("Testes na proposta", "Proposal tests"),
+            tests(run.candidate),
+        ),
+        (
+            t("Teste de aceitação", "Acceptance test"),
+            acceptance.to_owned(),
+        ),
+        (t("Duração", "Duration"), time(run)),
+    ];
+    let stats: String = labels
+        .iter()
+        .map(|(key, value)| format!("<div><dt>{key}</dt><dd>{value}</dd></div>"))
+        .collect();
+    let pending = t("Por avaliar", "Not assessed");
+    let quality: String = ["Crapper", "Dryer", "Mutator"]
+        .iter()
+        .map(|name| format!("<div><dt>{name}</dt><dd>{pending}</dd></div>"))
+        .collect();
+    format!(
+        r#"<dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
+    <small>{}</small><h2>{title}</h2><p class="next">{next}</p>
+    <h3>{}</h3><dl>{stats}</dl><h3>{}</h3><dl>{quality}</dl>
+    <h3>{}</h3><ol>{}</ol></dialog>"#,
+        t("Fechar", "Close"),
+        t("Detalhes da tarefa", "Task details"),
+        t("Última execução", "Latest run"),
+        t("Qualidade", "Quality"),
+        t("Histórico de tentativas", "Attempt history"),
+        history(runs, t)
+    )
+}
+
+fn card(runs: &[Attempt], t: Label) -> String {
+    let run = &runs[0];
+    let (state, label, next) = description(run.state, t);
+    let title = match run.issue {
+        Some(number) => format!("{} #{number}", t("Tarefa", "Task")),
+        None => run.id.clone(),
+    };
+    let passed = tests(run.candidate.or(run.base));
+    let attempt = runs.len();
+    let profile = run.profile;
+    let hint = match (run.roles.last(), run.adapter) {
+        (Some(id), Some(agent)) => format!("{} · {agent}", role(id, t)),
+        (Some(id), None) => role(id, t).to_owned(),
+        _ => t("Sem agente registado", "No agent recorded").to_owned(),
+    };
+    format!(
+        r#"<article data-state="{state}" data-attempts="{attempt}">
+    <button class="card" aria-haspopup="dialog">
+      <span class="row"><small>{profile}</small><span class="tries">{} {attempt}</span></span>
+      <strong>{title}</strong><span class="status">{label}</span>
+      <span class="stage">{hint}</span>
+      <span class="row metrics"><span>{} <b>{passed}</b></span><span>{}</span></span>
+      <span class="more">{} <span aria-hidden="true">↗</span></span>
+    </button>{}</article>"#,
+        t("Tentativa", "Attempt"),
+        t("Testes", "Tests"),
+        time(run),
+        t("Ver detalhes", "View details"),
+        details(runs, t, &title, next)
+    )
+}
+
+fn lanes(tasks: &[Vec<Attempt>], t: Label) -> String {
+    let headings = [
+        t("Por fazer", "To do"),
+        t("Em execução", "In progress"),
+        t("Precisa de ti", "Needs you"),
+        t("Concluído", "Done"),
+    ];
+    headings.iter().enumerate().map(|(i,name)| {
+        let items: Vec<_> = tasks.iter().filter(|runs| column(runs[0].state)==i).collect();
+        let count = items.len();
+        let content: String = items.iter().map(|r| card(r,t)).collect();
+        format!(r#"<section><h2><i></i>{name} <span>{count}</span></h2>{content}<p class="empty">{}</p></section>"#, t("Sem tarefas","No tasks"))
+    }).collect()
+}
+
+pub(super) fn render(tasks: Vec<Vec<Attempt>>, english: bool, watch: bool) -> String {
+    let t: Label = if english { |_, en| en } else { |pt, _| pt };
+    let lang = t("pt-PT", "en");
+    let mode = if watch {
+        t("Atualização automática", "Auto refresh")
+    } else {
+        t("Instantâneo local", "Local snapshot")
+    };
+    let title = t("Quadro de tarefas", "Task board");
+    let attention = tasks
+        .iter()
+        .filter(|items| column(items[0].state) == 2)
+        .count();
+    let summary = if tasks.is_empty() {
+        t(
+            "Sem registos disponíveis. Verifica o projeto ou inicia uma tarefa na CLI.",
+            "No records available. Check the project or start a task in the CLI.",
+        )
+        .to_owned()
+    } else {
+        format!(
+            "{} {} · {} {}",
+            tasks.len(),
+            t("no quadro", "on the board"),
+            attention,
+            t("a pedir atenção", "need attention")
+        )
+    };
+    format!(
+        r##"<!doctype html>
+<html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>{title} · AI Factory</title><style>{STYLE}</style></head>
+<body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
+<main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p></div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
+<div class="lanes">{}</div><footer>{}</footer></main>
+<script>{SCRIPT}</script></body></html>"##,
+        t("Só o que precisa de mim", "Only what needs me"),
+        lanes(&tasks, t),
+        t(
+            "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
+            "Read only · Last local state. Later decisions and GitHub merges may not appear here."
+        )
+    )
+}
+
+const SCRIPT: &str = r#"
+for (const item of document.querySelectorAll('article')) {
+  item.querySelector('.card').onclick = () => item.querySelector('dialog').showModal()
+}
+const focusButton = document.querySelector('#focus')
+function applyFocus() {
+  const active = location.hash === '#focus-only'
+  document.body.classList.toggle('focus',active)
+  focusButton.setAttribute('aria-pressed',String(active))
+}
+focusButton.onclick = () => { location.hash = location.hash ? '' : 'focus-only' }
+window.onhashchange = applyFocus
+applyFocus()
+if (document.body.dataset.watch === 'true') {
+  setInterval(() => {
+    if (!document.hidden && !document.querySelector('dialog[open]')) location.reload()
+  }, 5000)
+}
+"#;
+
+const STYLE: &str = r#"
+*{box-sizing:border-box}
+:root{color:#152f2b;background:#f6f7f5;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body,h1,h2,h3,p,dl,dd,ol{margin:0}
+.wrap{width:min(94%,1512px);margin:auto}
+header{background:#fff;border-bottom:1px solid #dfe5e1}
+header div,header b,.top,.row,h2,.more{display:flex;align-items:center;gap:10px}
+header div,.top,.row,.more{justify-content:space-between}
+header div{height:68px}
+header b{font-size:19px;letter-spacing:-.7px}
+header span,.tries,footer,.top p,.empty,.stage,li span,code{color:#536660;font-size:13px}
+header span:before{content:"";display:inline-block;width:7px;height:7px;border-radius:100%;margin-right:8px;background:#578378}
+body[data-watch=true] header span:before{background:#128364;box-shadow:0 0 0 4px #d6f4e3}
+.top{margin:36px 0 28px;flex-wrap:wrap}
+h1{font-size:clamp(24px,3vw,34px);line-height:1.2;letter-spacing:-1.3px}
+.top p{margin-top:7px}
+button{color:inherit;cursor:pointer;background:#fff;border:1px solid #dce3df;font:inherit;border-radius:11px}
+button:focus-visible{outline:3px solid #276ad3;outline-offset:3px}
+#focus{padding:9px 13px;font-size:13px;font-weight:600}
+#focus b,h2 span{border-radius:8px;padding:2px 8px;font-size:12px}
+#focus b{background:#fff0d4;color:#8d4900;margin-left:6px}
+#focus[aria-pressed=true]{background:#173830;color:#fff}
+.lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+section{--c:#52665e;--bg:#e1e7e3;border-top:3px solid var(--c);padding:16px 12px 24px;background:#edf0ed;border-radius:10px;min-height:44vh}
+section:nth-child(2){--c:#2856ae;--bg:#e1ebfe}
+section:nth-child(3){--c:#925000;--bg:#ffedd2}
+section:nth-child(4){--c:#08664c;--bg:#d6f2e7}
+.focus .lanes{display:block}
+.focus section:not(:nth-child(3)){display:none}
+.focus section:nth-child(3){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px;align-content:start}
+.focus h2,.focus .empty{grid-column:1/-1}
+h2{font-size:15px;font-weight:650;margin:0 4px 14px}
+h2 i{width:9px;height:9px;border-radius:50%;background:var(--c)}
+h2 span,small{background:var(--bg);color:var(--c)}
+h2 span{margin-left:auto}
+.empty{text-align:center;border:1px dashed #bdc9c4;border-radius:12px;padding:26px 8px}
+article~.empty{display:none}
+article{margin-bottom:12px}
+article[data-state=failed]{--c:#a13028;--bg:#ffebe8}
+.card{display:block;width:100%;padding:17px;text-align:left;box-shadow:0 2px 4px #162d2010}
+.card:hover{border-color:var(--c);box-shadow:0 4px 12px #16342f10}
+.card strong{display:block;font-size:17px;overflow-wrap:anywhere;letter-spacing:-.4px;margin:15px 0 6px}
+small,.status,.more{font-weight:600;font-size:12px}
+small{padding:3px 8px;border-radius:6px;letter-spacing:.3px}
+.status,.more{color:var(--c)}
+.stage{display:block;margin:4px 0 15px}
+.metrics{border-top:1px solid #e6e9e6;padding-top:12px;font-size:13px;font-variant-numeric:tabular-nums}
+.more{margin-top:13px}
+.more span{font-size:16px}
+footer{padding:20px 0 32px}
+dialog{border:none;margin:0 0 0 auto;max-height:100%;height:100%;width:min(480px,100%);max-width:100%;padding:32px;color:inherit;background:white}
+dialog::backdrop{background:#0b211f61}
+dialog button{float:right;font-size:24px;width:38px;height:38px}
+dialog h2{margin:14px 0 22px;font-size:22px;overflow-wrap:anywhere}
+.next{padding:16px;border-radius:12px;background:var(--bg);color:var(--c)}
+h3{margin:24px 0 10px;font-size:15px}
+dl>div{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #e3e7e5;font-size:14px}
+dd{font-weight:600}
+ol{list-style:none;padding:0}
+li{border-left:2px solid var(--c);padding-left:12px;margin:16px 0}
+li time{float:right;font-size:13px}
+code,li span{display:block;margin-top:3px}
+@media(max-width:1000px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}section{min-height:0}}
+@media(max-width:580px){.lanes{grid-template-columns:1fr}.wrap{width:91%}.top{margin:24px 0 18px}.top button{margin-top:10px}header b{font-size:16px}header span{font-size:12px}dialog{padding:22px}}
+"#;

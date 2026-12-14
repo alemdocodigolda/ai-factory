@@ -24,14 +24,18 @@ pub(super) fn profile(report: &str) -> io::Result<Profile> {
     }
 }
 
-pub(super) fn run_dir(root: &Path, id: &str) -> io::Result<std::path::PathBuf> {
+pub(super) fn validate_id(id: &str) -> io::Result<()> {
     let suffix = id
         .strip_prefix("factory.")
         .ok_or(Error::other("Execução inválida"))?;
     require(
         suffix.len() == 10 && suffix.bytes().all(|b| b.is_ascii_alphanumeric()),
         "Execução inválida",
-    )?;
+    )
+}
+
+pub(super) fn run_dir(root: &Path, id: &str) -> io::Result<std::path::PathBuf> {
+    validate_id(id)?;
     let parent = root.join(".factory");
     let dir = parent.join(id);
     for path in [&parent, &dir] {
