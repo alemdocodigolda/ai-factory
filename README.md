@@ -57,6 +57,10 @@ The newest report by modification time represents each repository and issue pair
 
 The board reads only regular `report.txt` files up to 64 KiB in local run directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. Unavailable quality measurements remain unassessed.
 
+## Record local feedback
+
+Use [the feedback guide](docs/teams.md#record-local-feedback) to save a private observation or correction with `factory feedback`. Each entry stays with the selected run. Recording feedback leaves its outcome and approvals unchanged.
+
 ## Verify
 
 The [pull request workflow](.github/workflows/pr.yml) runs these checks on macOS when a pull request opens, reopens or receives new commits. It stops at the first failure. The tests need no AI provider sessions. To reproduce the checks locally, use macOS with Rust, rustfmt and Clippy.

@@ -1,7 +1,10 @@
 use super::Profile;
 use std::{
-    io::{self, Error},
+    fs::{File, OpenOptions},
+    io::{self, Error, Read},
+    os::unix::fs::MetadataExt,
     path::Path,
+    time::SystemTime,
 };
 
 pub(super) fn require(condition: bool, message: &'static str) -> io::Result<()> {
@@ -45,4 +48,34 @@ pub(super) fn run_dir(root: &Path, id: &str) -> io::Result<std::path::PathBuf> {
         )?;
     }
     Ok(dir)
+}
+
+pub(super) fn valid_digest(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub(super) fn open_regular(path: &Path, options: &OpenOptions) -> io::Result<File> {
+    let info = path.symlink_metadata()?;
+    require(info.is_file() && info.nlink() == 1, "Ficheiro inválido")?;
+    let file = options.open(path)?;
+    let opened = file.metadata()?;
+    require(
+        (opened.dev(), opened.ino()) == (info.dev(), info.ino()),
+        "O ficheiro mudou",
+    )?;
+    Ok(file)
+}
+
+pub(super) fn bounded(file: &File, limit: u64) -> io::Result<String> {
+    let mut text = String::new();
+    file.take(limit + 1).read_to_string(&mut text)?;
+    require(text.len() as u64 <= limit, "Ficheiro demasiado grande")?;
+    Ok(text)
+}
+
+pub(super) fn read_report(root: &Path, id: &str) -> io::Result<(String, SystemTime)> {
+    let path = run_dir(root, id)?.join("report.txt");
+    let file = open_regular(&path, File::options().read(true))?;
+    let modified = file.metadata()?.modified()?;
+    Ok((bounded(&file, 65536)?, modified))
 }

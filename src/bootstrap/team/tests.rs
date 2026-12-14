@@ -193,6 +193,19 @@ fn scenario(config: &str, agent: Propose, check: Check, expected: &str) -> Strin
 }
 
 #[test]
+fn excludes_local_feedback_from_future_worker_requests() {
+    let tmp = Temp::new().unwrap();
+    let root = tmp.path.join("root");
+    let args = fixture(&root);
+    let dir = root.join(".factory/factory.Example123");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("note.txt"), "PRIVATE note").unwrap();
+    fs::write(dir.join("feedback.tsv"), "observed=PRIVATE feedback\n").unwrap();
+    // Both worker prompts go through ask(), which rejects the PRIVATE sentinel.
+    run(parse(&args).unwrap(), ask, assess).unwrap();
+}
+
+#[test]
 fn swaps_adapters_and_stops_for_human_review() {
     let report = exercise(ask, assess, "review_required");
     for expected in [
