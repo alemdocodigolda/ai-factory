@@ -87,6 +87,42 @@ The positive issue number replaces the final goal. The CLI uses GitHub GraphQL t
 
 The normal team checks and review still apply. The private report adds the repository, issue number, default branch, Git revision, goal SHA-256 and selected paths. Inspect the patch and report before taking any action. Running an issue never publishes changes or modifies the issue.
 
+## Deliver an approved issue run
+
+Only an issue run ending in `review_required` is eligible. A role's approval does not grant Git or GitHub permissions. Keep `.factory/` private. Use a trusted local machine, repository, Git configuration, hooks and executables. The checks detect drift in reviewed data. A local user who can forge artifacts and supply a new approval can bypass that trust boundary.
+
+1. Read the current issue and verify the destination, base commit and selected paths. Inspect the report, both source copies, the patch and the independent test. Verify the SHA-256 values for the test and patch against the report. Check that the Git identity is suitable for the repository's visibility. A public branch exposes the commit identity and source.
+2. Record the SHA-256 of the **reviewed report**. It binds the issue, revision, selected paths, test and patch digests and the recorded decisions. Keep that value separate from the run directory. Reinspect any change before approving a new hash.
+3. Only when authorized for all three actions, supply that exact hash, the run directory name and all three permission flags. Replace the illustrative values below. The commands run from the project root.
+
+```sh
+run=factory.Example123
+cat ".factory/$run/report.txt"
+cat ".factory/$run/change.patch"
+shasum -a 256 docs/examples/count.rs ".factory/$run/change.patch"
+shasum -a 256 ".factory/$run/report.txt"
+
+# After inspection, paste the approved report hash in place of the placeholder.
+./target/release/factory deliver --project . --run "$run" \
+  --approve 'REPORT_SHA256' --commit --push --draft-pr
+```
+
+Delivery rechecks the report, current snapshots, allowed paths and patch, then reads the live issue and default branch again. The fetch and push destinations must identify the same GitHub.com repository. A closed or edited issue, changed revision or failed check stops publication. The command uses recorded results and calls no AI provider. It does not rerun tests. Use a new run if the test or project requirements changed.
+
+Git builds a commit using a temporary index and verifies the proposed file contents. GitHub must allow branch creation, pushing and opening PRs in the same repository. The CLI reserves `feat/<issue>-factory-<first 12 report hash characters>` at the verified revision, pushes the commit there and opens a draft against the default branch. The current branch, index and source stay in place. The PR references the issue and gives test counts. Inspect it, add a suitable regression test when needed and review CI before integration. The independent acceptance file, private notes and report stay local. The CLI never merges or closes an issue.
+
+### Recover after an interrupted delivery
+
+Git and GitHub operations are separate. Check the named branch and PR on GitHub after any timeout. Each external command has a 45-second limit. A new push can trigger the target repository's automation. The default branch or issue may change after the final check, so review the base again on GitHub.
+
+| Last confirmed step | Recovery |
+|---|---|
+| Local validation only | Inspect the error, credentials and evidence. A changed input needs a new review. |
+| Branch reserved | A failed push can leave a branch at the base. Compare its tip to the reported commit before deciding how to proceed. |
+| Commit pushed | Check for an existing PR. If absent, verify the diff and open a draft from the existing branch with separate authorization. |
+
+An existing branch stops a new delivery before a second push. There is no automatic retry, overwrite or remote cleanup.
+
 ## Project profiles
 
 The acceptance test extension selects an existing profile. Use trusted, dependency-free projects with UTF-8 files, real `src/` and `tests/` directories and the following layouts. Files outside the snapshot are unavailable during checks.

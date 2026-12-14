@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - Team runs can read an open GitHub issue with `--issue <number>` and record its repository, revision, selected files and goal digest in local evidence.
+- Added `factory deliver` for explicitly approved issue proposals. It creates a separate commit and branch and requests a draft PR while preserving the operator's checkout.
 - Pull requests now report formatting, test, Clippy and release build results on macOS through GitHub Actions.
 
 ## 0.8.0

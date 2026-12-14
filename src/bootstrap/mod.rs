@@ -22,6 +22,7 @@ use std::{
     time::Instant,
 };
 use task::Task;
+pub use team::delivery::deliver;
 use validate::ResultSet;
 
 pub fn agent_ids() -> impl Iterator<Item = &'static str> {
