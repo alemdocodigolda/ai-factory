@@ -1,4 +1,6 @@
-# V0.7 · Supervised engineering team
+# Supervised engineering teams
+
+## V0.7 baseline contract
 
 The old pilot recognizes two phrases and one manifest. The new path must take an arbitrary small feature request, an operator-selected team, explicit editable source files and a local acceptance test. One workflow must return evidence for both this repository and an unrelated project. The deliverable is a proposed change for human review.
 
@@ -12,25 +14,52 @@ The old pilot recognizes two phrases and one manifest. The new path must take an
 
 Scope includes CLI routing, role configuration, scoped proposals, isolated checks, reports, tests and operator instructions. Use the existing Codex and Claude Code clients with their session defaults. The initial team uses Codex for engineering and Claude Code for review. Each run allows at most one call per role. No new dependencies, arbitrary shell commands, automatic retries, self-specific rules, governance edits or automatic integration. Support is limited to trusted, dependency-free projects with the layouts below. Remote sessions may consume quota. All provider output needs human review.
 
-## Configure the team
+## V0.8 · Choose a team
 
-Use a trusted, explicitly selected text file. [The sample](../teams/development.team) has exactly two rows in this order.
+The executable contains [the catalogue](../src/bootstrap/roles.rs). No initialization step, generated project files or account access is needed to inspect it. Use `factory roles list` for the practices and `factory teams show default` or `factory teams show full` for the exact bindings. The list is also the required order in a team file.
+
+Choose one selector after `--project <dir>`. The CLI never searches for a team file or silently picks a provider.
+
+| Selector | Workers and maximum calls per run |
+|---|---|
+| `--preset default` | One Codex engineer and one Claude Code reviewer. Equivalent to [development.team](../teams/development.team). |
+| `--preset full` | All seven in order. Up to four Codex and three Claude Code calls. |
+| `--team <path>` | The chosen file defines two to seven workers. One call at most for each worker. |
+
+Inspect the template before sending data. To customize a project, copy the output of `factory teams show full` into a new text file, remove optional lines and change the worker names or adapter IDs. The following example keeps one extra security check.
 
 ```text
-engineer engineer-01 codex
-reviewer reviewer-01 claude
+engineer dev-01 codex
+security sec-01 claude | Check that errors never reveal customer identifiers.
+reviewer review-01 claude
 ```
 
-Each row gives a role, a distinct worker name (ASCII letters, digits and hyphens) and a registered adapter ID. Swap the last column to exchange providers. Both roles can use the same adapter in separate calls. Use distinct providers when an independent service matters. See [the adapter contract](providers.md) for client restrictions, model selection through the installed client and how to add a provider. The file cannot specify a shell command or introduce a new adapter.
+Each row gives a role ID, a unique worker name using ASCII letters, digits or hyphens, and a registered adapter ID. The optional ` | ` delimiter introduces a nonblank single line of project guidance of at most 300 UTF-8 bytes with no control characters. Keep the template order and omit blank lines. Duplicate roles or identities, missing mandatory roles, unsupported adapters and invalid ordering fail before dispatch. Roles can share an adapter in separate calls. See [the adapter contract](providers.md) for client restrictions and how to add a provider.
 
-Use trusted executables on PATH. The provider clients use their own signed-in sessions and run in fresh temporary directories with the existing restricted arguments. Inspect the team file before each run. Each selected adapter may receive information through its external service. The engineer receives the goal and complete selected source files, including uncommitted changes. The reviewer receives the goal and a unified diff, which includes context lines. The independent acceptance test stays local. Keep secrets out of goals and selected files. The CLI does not classify sensitive data.
+### Execution and data boundaries
+
+Use trusted executables on PATH and review the team file. The clients run in fresh temporary directories using the restricted arguments and the operator's signed-in sessions. Remote calls may consume quota. Each role receives its built-in practice, its own project guidance and the goal. The coordinator adds the context below. Keep sensitive data out of goals, guidance and selected files, including uncommitted changes. The CLI does not classify sensitive data.
+
+| Role in execution order | Additional input | Expected result |
+|---|---|---|
+| Product Engineer | None | Observable acceptance criterion or a stop for unclear scope |
+| Software Architect | Selected sources | Compatible design suggestion or a stop for missing context |
+| Software Engineer, required | Selected sources | Scoped file replacements |
+| QA Engineer | Tested diff | Proposed regression scenario with an input and expected output |
+| Security Engineer | Tested diff | Assessment of permissions, input validation and data exposure |
+| Code Reviewer, required | Tested diff | Exact `APPROVE` or stop |
+| Release Engineer | Tested diff | Release note with impact and rollback for human review |
+
+The existing suite must pass before any provider call. If the independent acceptance test already passes, the run stops with zero calls. Otherwise the selected roles run in order. The factory checks the engineer's proposal against the authorized files and reruns the suite and acceptance case before sharing a diff. The diff includes unchanged context lines. The test stays local. QA suggests a scenario for a human to assess. It cannot change or replace the acceptance test.
+
+Optional workers must return `APPROVE` followed by one line of actionable text of at most 1,000 UTF-8 bytes without control characters. An unavailable worker, rejection or invalid response stops execution without a review patch. Successful optional notes are untrusted local text in `<role>.txt` within the private run directory. The factory neither executes these notes nor forwards them to other services. A later refusal can leave earlier notes for diagnosis. Decisions appear separately from assignments in `report.txt`. A release note never triggers a commit, push or release. Role guidance influences model behavior. Code independently enforces the file boundaries, test gates and human handoff.
 
 ## Run the examples
 
 Build with `cargo build --frozen --release` from the repository root. Check `./target/release/factory agents list` first. The examples below can each invoke both services. The same CLI runs against either project. The positions of the flags are significant. Team and test paths are relative to the caller's working directory. Each `--file` is relative to the project root.
 
 ```sh
-./target/release/factory run --project . --team teams/development.team \
+./target/release/factory run --project . --preset default \
   --accept docs/examples/count.rs --file src/main.rs \
   "Add factory agents count with no extra arguments to print the number of registered adapters (bootstrap::agent_ids().count()) followed by a newline and return success. Document factory agents count in the usage string. Leave invalid forms rejected and all other behavior unchanged."
 
@@ -71,3 +100,9 @@ Both successful states exit with 0. To replay a proposal, use its `candidate/` d
 ## Observed V0.7 runs
 
 Codex proposed changes and Claude Code approved both diffs. The CLI case preserved 48 tests. The generated command printed `2` and rejected an extra argument with exit code 2. The catalog case preserved one test and counted two distinct nonempty names after trimming. Both acceptance cases failed before generation and passed on the proposed versions. Replaying the candidates with neither provider on PATH returned `already_satisfied`. Neither proposal was applied. Future remote output may vary.
+
+## Observed V0.8 runs
+
+The V0.7 factory generated the catalogue and team command routing in `src/main.rs`. Its independent CLI test failed on the base, passed on the candidate and became a regression test after inspection. The installed V0.8 binary listed all roles and both templates in an empty directory without providers on PATH.
+
+A separate V0.8 exercise selected product and engineering through Codex, then security and review through Claude Code. The proposed `agents count` command preserved the 57 existing tests and satisfied the independent case. Replaying the candidate offline returned `already_satisfied`. This exercise stays outside the shipped changes. The JavaScript example also passed with simulated providers using the two-role and seven-role presets. The full seven-role configuration has only been exercised with simulated providers.

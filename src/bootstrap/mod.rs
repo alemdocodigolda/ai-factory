@@ -5,6 +5,7 @@ mod project;
 mod registration;
 mod registry;
 mod review;
+pub mod roles;
 mod task;
 mod team;
 mod validate;
@@ -46,7 +47,10 @@ struct Job<'a> {
 }
 
 pub fn start(args: Vec<OsString>) -> ExitCode {
-    if args.get(2).is_some_and(|arg| arg == "--team") {
+    if args
+        .get(2)
+        .is_some_and(|arg| arg == "--team" || arg == "--preset")
+    {
         return team::start(&args);
     }
     let [project, path, agent, id, goal] = args.as_slice() else {

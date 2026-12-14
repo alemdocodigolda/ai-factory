@@ -1,6 +1,6 @@
 # AI Factory
 
-Local-first software engineering platform. The macOS CLI checks machine readiness and coordinates an engineer and a reviewer on a scoped request. It tests a proposal in separate copies and leaves the original source untouched. AI Factory itself and a small JavaScript project use the same workflow.
+Local-first software engineering platform. The macOS CLI checks machine readiness and coordinates a team of two to seven engineering roles on a scoped request. It tests a proposal in separate copies and leaves the original source untouched. AI Factory itself and a small JavaScript project use the same workflow.
 
 ## Build and run
 
@@ -37,12 +37,33 @@ cargo clippy --offline --all-targets -- -D warnings
 cargo build --offline --release
 ```
 
-## Give the team a task
+## Inspect the installed roles
 
-Choose two named workers in [development.team](teams/development.team). The first implements, the second reviews after the local tests pass. Select a goal, one or more editable files and one independent acceptance test. Read the [team guide](docs/teams.md) before running. The example uses signed-in remote clients and can consume quota. Confirm that the selected source and goal are safe to share.
+To try an isolated installation, check `command -v factory` first. The following commands create a fresh installation under the build directory without modifying PATH or replacing existing commands.
 
 ```sh
-./target/debug/factory run --project . --team teams/development.team \
+mkdir -p target
+prefix=$(mktemp -d "$PWD/target/install.XXXXXXXX") &&
+  cargo install --frozen --path . --root "$prefix" --no-track &&
+  "$prefix/bin/factory" roles list
+```
+
+The executable includes seven engineering roles and two team templates. These commands work offline in an empty directory, leave the project untouched and never start an agent.
+
+```sh
+factory roles list
+factory teams show default
+factory teams show full
+```
+
+Use the path to your built binary in place of `factory` if it is outside PATH. The default pairs an engineer with a reviewer. The full template also includes product, architecture, QA, security and release. A template lists the role, worker name and suggested adapter on each line. Only running a task can contact providers.
+
+## Give the team a task
+
+Choose `--preset default` for two workers, `--preset full` for seven, or `--team <path>` for your own selection. The existing [development.team](teams/development.team) matches the default. Select a goal, one or more editable files and one independent acceptance test. Read the [team guide](docs/teams.md) before running. The example uses signed-in remote clients and can consume quota. Confirm that the selected source and goal are safe to share.
+
+```sh
+./target/debug/factory run --project . --preset default \
   --accept docs/examples/count.rs --file src/main.rs \
   "Add factory agents count using bootstrap::agent_ids().count(). Print the number and a newline, reject extra arguments and update help."
 ```
