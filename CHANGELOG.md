@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Team runs can read an open GitHub issue with `--issue <number>` and record its repository, revision, selected files and goal digest in local evidence.
 - Pull requests now report formatting, test, Clippy and release build results on macOS through GitHub Actions.
 
 ## 0.8.0
