@@ -168,8 +168,18 @@ fn status(text: &str, modified: SystemTime, profile: &str, roles: Option<&[&str]
     let Some(roles) = roles else {
         return State::Unknown;
     };
-    if profile == "—" || !text.ends_with('\n') || text.lines().any(|line| !line.contains('=')) {
+    if profile == "—" || !text.ends_with('\n') {
         return State::Unknown;
+    }
+    for line in text.lines() {
+        let Some((key, _)) = line.split_once('=') else {
+            return State::Unknown;
+        };
+        if let Some(role) = key.strip_suffix("_decision")
+            && !roles.contains(&role)
+        {
+            return State::Unknown;
+        }
     }
     let started = !roles.is_empty();
     if !has(text, "state=") {
