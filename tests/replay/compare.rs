@@ -84,6 +84,7 @@ fn compare_reports_the_gain_and_regression_even_when_four_reviews_tie() {
     manifest(&w, "b.tsv", &right);
     let summary = w.invoke(&ARGS, 0);
     assert!(!summary.contains("unmatched="));
+    assert_eq!(summary.matches("model=unverified").count(), 2);
     assert_eq!(summary.matches("failed=0/4 timeouts=0/4").count(), 2);
     for marker in [
         "origin=simulated_declared",
@@ -273,4 +274,72 @@ fn compare_does_not_pool_workers_or_replays_and_reports_partial_pairing() {
         args[i + 1] = "--wrong";
         w.invoke(&args, 2);
     }
+}
+
+fn model_trial(w: &Workspace, case: &str, requested: &str, reported: &str, exit: i32) -> String {
+    let mut args = REVIEW.to_vec();
+    args[2] = case;
+    args[8] = "claude";
+    if !requested.is_empty() {
+        args.extend(["--model", requested]);
+    }
+    let output = format!(
+        r#"{{"type":"result","subtype":"success","result":"APPROVE","is_error":false,"modelUsage":{{"{reported}":{{"outputTokens":2}}}},"usage":{{"input_tokens":10,"output_tokens":2}}}}"#
+    );
+    fs::write(w.0.join("bin/claude.answer"), output).unwrap();
+    let preview = w.invoke_mode(&args, 0, "structured");
+    let id = field(&preview, "attempt");
+    w.invoke_mode(
+        &approve(&args, &id, &field(&preview, "approval_sha256")),
+        exit,
+        "structured",
+    );
+    entry(w, &id)
+}
+
+#[test]
+fn compare_requires_the_same_requested_and_verified_model_on_every_trial() {
+    let w = fixture();
+    let sonnet = "claude-sonnet-4-6";
+    let opus = "claude-opus-4-6";
+    let a = model_trial(&w, "review-a", sonnet, sonnet, 0);
+    let b = model_trial(&w, "review-a", opus, opus, 0);
+    manifest(&w, "a.tsv", &a);
+    manifest(&w, "b.tsv", &b);
+    let models = |text: &str| {
+        text.lines()
+            .filter_map(|line| line.split_once(" model=").map(|(_, m)| m.to_owned()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(models(&w.invoke(&ARGS, 0)), [sonnet, opus]);
+
+    let failed = model_trial(&w, "review-d", sonnet, opus, 1);
+    let matched = model_trial(&w, "review-d", opus, opus, 0);
+    manifest(&w, "a.tsv", &format!("{a}{failed}"));
+    assert_eq!(models(&w.invoke(&ARGS, 1)), ["unverified", opus]);
+    manifest(&w, "b.tsv", &format!("{b}{matched}"));
+    let summary = w.invoke(&ARGS, 0);
+    assert_eq!(models(&summary), ["unverified", opus]);
+    assert!(summary.contains("failed=1/2") && summary.contains("verified=1/2"));
+    assert_eq!(summary.matches("input_tokens=20(2/2)").count(), 2);
+    manifest(&w, "a.tsv", &format!("{failed}{a}"));
+    assert_eq!(w.invoke(&ARGS, 0), summary);
+
+    let undeclared = model_trial(&w, "review-a", "", sonnet, 0);
+    manifest(&w, "a.tsv", &undeclared);
+    manifest(&w, "b.tsv", &b);
+    assert_eq!(models(&w.invoke(&ARGS, 0)), ["unverified", opus]);
+    let id = b.split('\t').next().unwrap();
+    let path =
+        w.0.join("target/replays")
+            .join(id)
+            .join(format!("usage-{id}.tsv"));
+    let changed = fs::read_to_string(&path).unwrap().replace(opus, sonnet);
+    fs::write(path, changed).unwrap();
+    manifest(&w, "b.tsv", &entry(&w, id));
+    assert!(w.invoke(&ARGS, 1).contains("stale_usage"));
+    assert_eq!(
+        fs::read_to_string(w.0.join("bin/claude.calls")).unwrap(),
+        "called\n".repeat(5)
+    );
 }

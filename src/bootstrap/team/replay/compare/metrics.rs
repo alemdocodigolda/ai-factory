@@ -13,10 +13,27 @@ pub(super) fn parse(text: &str, role: &str, w: &Worker) -> Option<Usage> {
         return None;
     }
     let parts = line.split('\t').collect::<Vec<_>>();
-    let ["worker", who, agent, dest, _, i, o, r, c, price, currency] = parts.as_slice() else {
+    let row = parts.as_slice();
+    let [
+        "worker",
+        who,
+        agent,
+        dest,
+        model,
+        i,
+        o,
+        r,
+        c,
+        price,
+        currency,
+    ] = row
+    else {
         return None;
     };
     if (*who, *agent, *dest) != (role, &w.adapter, &w.provider) {
+        return None;
+    }
+    if *model != "-" && w.model.is_some_and(|id| id != *model) {
         return None;
     }
     let tokens = counts(agent, [*i, *o, *r, *c].map(number));
@@ -79,8 +96,11 @@ fn side(name: &str, w: &Worker, rows: Vec<&Trial>) {
     let verified = count(Trial::verified);
     let elapsed = rows.iter().filter_map(|t| t.elapsed).collect::<Vec<_>>();
     println!(
-        "side={name} worker_sha256={} adapter={} provider={} model=unverified",
-        w.digest, w.adapter, w.provider
+        "side={name} worker_sha256={} adapter={} provider={} model={}",
+        w.digest,
+        w.adapter,
+        w.provider,
+        w.model.unwrap_or("unverified")
     );
     println!(
         "verified={verified}/{n} outcome_pass={}/{n} outcome_fail={}/{n} inconclusive={}/{n} violations={}/{n} process_inconclusive={}/{n} failed={}/{n} timeouts={}/{n}",
@@ -235,6 +255,7 @@ mod tests {
             digest: String::new(),
             adapter: "claude".into(),
             provider: "Anthropic".into(),
+            model: None,
         };
         let raw = "worker\treviewer\tclaude\tAnthropic\t-\t2\t-\t0\t4\t1.000007\tUSD\n";
         let read = |s: &str| parse(s, "reviewer", &w);

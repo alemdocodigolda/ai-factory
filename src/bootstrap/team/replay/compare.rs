@@ -26,11 +26,11 @@ struct Key {
     environment: String,
 }
 
-#[derive(PartialEq)]
 struct Worker {
     digest: String,
     adapter: String,
     provider: String,
+    model: Option<&'static str>,
 }
 
 struct Trial {

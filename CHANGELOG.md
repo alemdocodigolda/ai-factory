@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Added `factory feedback --review … --qualify` for separately approved offline regression checks and read-only reuse of evidence from the exact reviewed case.
+- Added optional `factory trial --model <id>` for three pinned Claude models in structured mode. Consent includes the requested model and a missing or mismatched identity stops the trial.
+
 - Added a read-only `factory compare` command for matched trials of one role, showing changes by case, process violations, duration and usage coverage by currency.
 
 - Added `factory evaluate outcome` to check the quality of a recorded attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.

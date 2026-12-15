@@ -8,15 +8,16 @@ use std::{cell::Cell, os::unix::fs::MetadataExt};
 pub(in crate::bootstrap::team) struct Permit {
     input: String,
     worker: String,
+    model: Option<&'static str>,
     spent: Cell<bool>,
 }
 
-fn identity(adapter: &Adapter, path: Option<&Path>) -> io::Result<String> {
+fn identity(adapter: &Adapter, path: Option<&Path>, model: Option<&str>) -> io::Result<String> {
     let mut fields = format!(
         "{}\0{}\0{}\0",
         adapter.id,
         adapter.provider,
-        adapter.team_args()?.join("\0")
+        adapter.team_args(model)?.join("\0")
     )
     .into_bytes();
     if let Some(path) = path {
@@ -70,15 +71,24 @@ impl Permit {
         let adapter = member.adapter;
         let path = adapter.path();
         require(
-            identity(adapter, path.as_deref())? == self.worker,
+            identity(adapter, path.as_deref(), self.model)? == self.worker,
             "O cliente mudou",
         )?;
-        let answer = call.invoke(path, prompt);
-        Self::response(member.role.id, report, answer)
+        let (answer, reported) = call.invoke(path, prompt, self.model);
+        Self::response(member.role.id, report, answer, self.model, reported)
     }
 
-    fn response(role: &str, report: &mut File, answer: io::Result<String>) -> io::Result<String> {
+    fn response(
+        role: &str,
+        report: &mut File,
+        answer: io::Result<String>,
+        requested: Option<&str>,
+        reported: Option<&str>,
+    ) -> io::Result<String> {
         writeln!(report, "client_status={}", client_status(&answer))?;
+        if let Some(requested) = requested {
+            record_model(report, requested, reported, answer.is_ok())?;
+        }
         let answer = answer.map_err(stops::provider)?;
         if answer == "REQUEST_CHANGES" && role != "reviewer" {
             writeln!(report, "result=refused")?;
@@ -114,6 +124,29 @@ impl Permit {
     }
 }
 
+fn record_model(
+    report: &mut File,
+    requested: &str,
+    reported: Option<&str>,
+    returned: bool,
+) -> io::Result<()> {
+    let matched = Some(requested) == reported;
+    let status = if returned && matched {
+        "verified"
+    } else {
+        "unverified"
+    };
+    writeln!(
+        report,
+        "reported_model={}\nmodel_verification={status}",
+        reported.unwrap_or("-")
+    )?;
+    if !matched && returned {
+        return invalid_reply(report);
+    }
+    Ok(())
+}
+
 fn invalid_reply(report: &mut File) -> io::Result<()> {
     writeln!(report, "result=invalid_reply")?;
     Err(stops::INVALID.error())
@@ -122,6 +155,7 @@ fn invalid_reply(report: &mut File) -> io::Result<()> {
 struct Trial<'a> {
     case: Input<'static>,
     adapter: &'static Adapter,
+    model: Option<&'static str>,
     approval: Option<(&'a str, &'a str)>,
 }
 
@@ -142,17 +176,30 @@ fn parse<'a>(args: &[&'a str]) -> Option<Trial<'a>> {
     else {
         return None;
     };
+    let adapter = AGENTS.iter().find(|a| a.id == *adapter)?;
+    let case = CASES
+        .iter()
+        .find(|c| c.id == *id && c.version == 1 && c.role == *role && c.role != "control")?;
+    selection(*case, adapter, rest)
+}
+
+fn selection<'a>(
+    case: Input<'static>,
+    adapter: &'static Adapter,
+    rest: &[&'a str],
+) -> Option<Trial<'a>> {
+    let (model, rest) = match rest {
+        ["--model", id, remaining @ ..] => (Some(adapter.trial_model(id)?), remaining),
+        _ => (None, rest),
+    };
     let approval = match rest {
         [] => None,
         ["--attempt", id, "--approve", hash] => Some((*id, *hash)),
         _ => return None,
     };
-    let case = CASES
-        .iter()
-        .find(|c| c.id == *id && c.version == 1 && c.role == *role && c.role != "control")?;
-    let adapter = AGENTS.iter().find(|a| a.id == *adapter)?;
     Some(Trial {
-        case: *case,
+        model,
+        case,
         adapter,
         approval,
     })
@@ -191,12 +238,13 @@ impl Trial<'_> {
             .position(|m| m.role.id == self.case.role)
             .ok_or(Error::other("Papel inexistente"))?;
         let input = worker_input(run, &run.members[pos]);
-        let worker = identity(self.adapter, self.adapter.path().as_deref())?;
+        let worker = identity(self.adapter, self.adapter.path().as_deref(), self.model)?;
         let member = &mut run.members[pos];
         member.adapter = self.adapter;
         member.permit = Some(Permit {
             input,
             worker,
+            model: self.model,
             spent: Cell::new(false),
         });
         Ok(())
@@ -220,6 +268,9 @@ impl Trial<'_> {
             self.case.id,self.case.version,self.case.role,self.case.scope,
             project::sha256(permit.input.as_bytes())?,self.adapter.id,self.adapter.provider,permit.worker
         ).into_bytes();
+        if let Some(model) = self.model {
+            writeln!(data, "requested_model={model}")?;
+        }
         run.describe(&mut data)?;
         Ok(data)
     }
@@ -292,7 +343,7 @@ mod tests {
         let file = tmp.path.join("attempt.txt");
         let mut report = private(&file).unwrap();
         assert_eq!(
-            Permit::response("engineer", &mut report, result)
+            Permit::response("engineer", &mut report, result, None, None)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::TimedOut
@@ -301,10 +352,35 @@ mod tests {
     }
 
     #[test]
+    fn trial_does_not_confirm_a_failed_client_even_if_the_id_matches() {
+        let tmp = Temp::new().unwrap();
+        let model = Some("claude-opus-4-6");
+        for (i, reported) in [model, None].into_iter().enumerate() {
+            let file = tmp.path.join(i.to_string());
+            let mut report = private(&file).unwrap();
+            let failed = Err(Error::from(io::ErrorKind::TimedOut));
+            assert_eq!(
+                Permit::response("engineer", &mut report, failed, model, reported)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::TimedOut
+            );
+            assert_eq!(
+                fs::read_to_string(file).unwrap(),
+                format!(
+                    "client_status=timeout\nreported_model={}\nmodel_verification=unverified\n",
+                    reported.unwrap_or("-")
+                )
+            );
+        }
+    }
+
+    #[test]
     fn the_one_shot_permit_rejects_changed_input_and_a_second_use() {
         let permit = Permit {
             input: "approved".into(),
             worker: "fixed".into(),
+            model: None,
             spent: Cell::new(false),
         };
         assert!(permit.consume("changed").is_err());

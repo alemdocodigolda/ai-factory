@@ -19,13 +19,18 @@ impl Call<'_> {
         if let Some(simulate) = simulate {
             return self.complete(simulate(adapter, prompt), &[]);
         }
-        self.invoke(adapter.path(), prompt)
+        self.invoke(adapter.path(), prompt, None).0
     }
 
-    pub fn invoke(self, program: Option<PathBuf>, prompt: &str) -> io::Result<String> {
+    pub fn invoke(
+        self,
+        program: Option<PathBuf>,
+        prompt: &str,
+        model: Option<&str>,
+    ) -> (io::Result<String>, Option<&'static str>) {
         let reply = program
             .ok_or(io::Error::from(io::ErrorKind::NotFound))
-            .and_then(|path| self.member.adapter.team_reply(path, prompt));
+            .and_then(|path| self.member.adapter.team_reply(path, prompt, model));
         match reply {
             Ok(reply) => {
                 let facts = reply
@@ -33,9 +38,10 @@ impl Call<'_> {
                     .lines()
                     .filter_map(|s| s.split_once('='))
                     .collect::<Vec<_>>();
-                self.complete(reply.answer, &facts)
+                let reported = self.member.adapter.trial_model(reported_model(&facts));
+                (self.complete(reply.answer, &facts), reported)
             }
-            Err(error) => self.complete(Err(error), &[]),
+            Err(error) => (self.complete(Err(error), &[]), None),
         }
     }
 
@@ -43,10 +49,7 @@ impl Call<'_> {
         let Some(file) = self.file else { return answer };
         let adapter = self.member.adapter;
         let counts = tokens(adapter.id, facts);
-        let model = facts
-            .iter()
-            .find(|f| f.0 == "model_id")
-            .map_or("-", |f| f.1);
+        let model = reported_model(facts);
         // Neither current protocol supplies a verified monetary charge.
         writeln!(
             file,
@@ -58,6 +61,13 @@ impl Call<'_> {
         )?;
         answer
     }
+}
+
+fn reported_model<'a>(facts: &[(&str, &'a str)]) -> &'a str {
+    facts
+        .iter()
+        .find(|f| f.0 == "model_id")
+        .map_or("-", |f| f.1)
 }
 
 // Input is an adapter's separate usage fields for this invocation. Keep

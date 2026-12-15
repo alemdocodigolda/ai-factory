@@ -47,6 +47,19 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 ./target/usage-host --exact same_engineering_proposal_and_review_with_both_transports
 ```
 
+## Model-specific trials
+
+Only [supervised trials](reference-cases.md#preview-a-supervised-trial) accept `--model <id>`. Omitting it preserves the original client arguments and approval format. An unrequested model in usage data alone never establishes a verified choice.
+
+| Adapter | Can request a model | Can confirm the choice in this protocol |
+|---|---|---|
+| Codex | [The CLI accepts `--model`](https://developers.openai.com/codex/cli/reference/) | The [0.177.3 JSONL event definitions](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/exec/src/exec_events.rs#L38-L64) lack a reported model ID. The factory refuses explicit selection before dispatch. |
+| Claude Code | [Print mode accepts a full ID](https://code.claude.com/docs/en/cli-reference) | Structured mode checks the sole model key in the fresh invocation's [`modelUsage`](https://code.claude.com/docs/en/agent-sdk/cost-tracking). Text mode cannot verify it. |
+
+The supported [pinned Claude IDs](https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions) are `claude-sonnet-4-6`, `claude-opus-4-6` and `claude-haiku-4-5-20251001`. Version 4.6 uses fixed IDs without dates. Haiku 4.5 needs its date. Aliases such as `sonnet` and `claude-haiku-4-5`, other IDs, suffixes and arbitrary options are rejected. The factory inserts exactly `--model` and the selected ID after `--output-format json`, preserving `--permission-mode dontAsk --tools ""`, the other restrictions and the original stdin bytes.
+
+The check establishes what a trusted CLI reports. An installation or account might lack access to a model. [Client settings](https://code.claude.com/docs/en/model-config#fallback-model-chains) can affect actual routing. The factory requests no fallback, makes at most one CLI invocation and rejects an unconfirmed response before using its contents. It cannot guarantee the client's internal request count, cost or remote routing. Local tests use doubles only.
+
 ## Extending the registry
 
 For a compatible text CLI, add one `Adapter` to [the registry](../src/bootstrap/registry.rs). Review flags against the installed version, constrain tools, and add tests for actual argument boundaries, no fallback and provider identity. A different transport or response encoding requires additional reviewed code. No repository-supplied executable definitions are loaded at runtime.
