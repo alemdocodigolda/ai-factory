@@ -128,20 +128,29 @@ fn trial(report: &str, case: Input<'_>, name: &str) -> io::Result<()> {
         ("origin", "adapter"),
         ("scope", case.scope),
         ("max_calls", "1"),
-        ("client_status", "returned"),
     ] {
         require(field(report, name)? == expected, "Ensaio inválido")?;
     }
     Ok(())
 }
 
+fn verify_assertion(report: &str, test: &str) -> io::Result<()> {
+    let (stage, line) = assertion(test).ok_or(Error::other("Asserção em falta"))?;
+    require(
+        field(report, "assertion")? == format!("{stage}:{line}"),
+        "Asserção incompatível",
+    )
+}
+
 fn evidence(report: &str, case: Input<'_>, run: &Run<'_>) -> io::Result<()> {
     let supervised = field(report, "mode")? == "trial";
     if case.role == "engineer" || (case.role == "qa" && !supervised) {
-        let (stage, line) = assertion(&run.test).ok_or(Error::other("Asserção em falta"))?;
+        verify_assertion(report, &run.test)?;
+    }
+    if supervised {
         require(
-            field(report, "assertion")? == format!("{stage}:{line}"),
-            "Asserção incompatível",
+            field(report, "client_status")? == "returned",
+            "Cliente sem resposta",
         )?;
     }
     verify_input(report, case, run, supervised)
@@ -183,6 +192,37 @@ fn verdict(case: Input<'_>, report: &str) -> io::Result<Verdict> {
     let run = definition(case, Path::new(""), test)?;
     evidence(report, case, &run)?;
     classify(task, state, case, report, &run)
+}
+
+// A failed dispatch still counts towards the comparison, never as a success.
+pub(super) fn compare(a: &Attempt) -> io::Result<Verdict> {
+    let Attempt { case, report, .. } = a;
+    let state = integrity(report)?;
+    let (task, test) = fixtures::simulator(case.id).ok_or(Error::other("Sem simulador"))?;
+    let run = definition(*case, Path::new(""), test)?;
+    for m in run.members.iter().filter(|m| m.role.id != case.role) {
+        let binding = format!("{} {} {}", m.name, m.adapter.id, m.adapter.provider);
+        require(
+            field(report, m.role.id)? == binding,
+            "Outro colaborador alterado",
+        )?;
+    }
+    if state == "complete" {
+        evidence(report, *case, &run)?;
+        return classify(task, state, *case, report, &run);
+    }
+    failed_trial(a, &run, task, state)
+}
+
+fn failed_trial(a: &Attempt, run: &Run<'_>, task: Task, state: &str) -> io::Result<Verdict> {
+    require(matches!(state, "failed" | "unavailable"), "Estado inválido")?;
+    let missing = ("inconclusive", "check_failed");
+    if state == "failed" && field(&a.report, "client_status").ok() == Some("returned") {
+        evidence(&a.report, a.case, run)?;
+        return Ok(classify(task, state, a.case, &a.report, run).unwrap_or(missing));
+    }
+    verify_input(&a.report, a.case, run, true)?;
+    Ok(missing)
 }
 
 fn classify(

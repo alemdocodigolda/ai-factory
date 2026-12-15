@@ -79,6 +79,8 @@ Run the final host check on macOS against a trusted build. It verifies wrapper c
 
 Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally. Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for a private attempt with fixed responses and no provider calls. Inspect the result with [`factory evaluate outcome --attempt <id>`](docs/reference-cases.md#evaluate-a-recorded-outcome). To review one proposed external invocation without sending it, [preview a supervised trial](docs/reference-cases.md#preview-a-supervised-trial).
 
+Use [`factory compare`](docs/reference-cases.md#compare-matched-trials) to inspect gains, regressions, timings and cost coverage across two sets of recorded trials for the same role.
+
 ## Inspect the installed roles
 
 To try an isolated installation, check `command -v factory` first. The following commands create a fresh installation under the build directory without modifying PATH or replacing existing commands.
