@@ -218,6 +218,73 @@ The command verifies the review and both files, checks live inputs again and pas
 
 If anything changes, an artifact is incomplete or a test is unsuitable, stop and start a fresh plan. The CLI refuses to overwrite an existing case or review. Digests detect changes to the reviewed bytes. They do not prove identity or prevent reuse on identical inputs. Keep the plan directory private and retain it with the run. There is no automatic retry or publication.
 
+## Verify the acceptance criteria
+
+After reviewing the plan and the independent test, use `factory qa verify` to check which known defects that test detects. This optional step reads the current GitHub issue with `gh` and verifies the reviewed digests. It makes no AI calls. It runs only the approved acceptance test in disposable copies. An existing suite failure cannot demonstrate that the independent test caught a defect.
+
+Use one line per criterion in the issue, for example `- CA-01 · Reject late startup` under `## Acceptance`. The two-digit identifiers come from the issue bound to the reviewed plan by its goal digest. The Product summary can cover several criteria. Older plans and the manual `run --accept` flow remain usable. A goal without numbered criteria cannot earn a verified result.
+
+Prepare a private UTF-8 case sheet with LF line endings. On the first line put the SHA-256 of the approved `review.txt`. For each criterion, give the concrete input, the one-based line of the assertion in the reviewed test, the expected observable result and the faulty replacement. Use complete `FILE` blocks for paths already selected by the plan. Omit a case if the test lacks the required assertion. Keep all private values out of the issue.
+
+For example, suppose `src/a.mjs` exports `starts(ms)` with a 2,000 ms limit. The approved test's fourth line asserts that `starts(2500)` returns false. The following variant incorrectly accepts that input. Replace the illustrative digest before reviewing the sheet.
+
+```text
+review_sha256=REVIEW_SHA256
+CASE CA-01
+input=successful startup after 2500 ms
+assertion=4
+expected=failed startup
+FILE src/a.mjs
+export const starts = ms => ms <= 3000;
+END FILE
+```
+
+By default the reference is the plan's base. If the correct implementation differs, insert its approved `FILE` blocks before the first `CASE`. Every variant starts from that reference. Inspect all replacements, confirm that only the intended behaviour differs, then record the sheet digest separately. Approval covers all code in the sheet. Use only trusted inputs.
+
+```sh
+sheet=".factory/$plan/cases.txt"
+shasum -a 256 "$sheet"
+./target/release/factory qa verify --project . --plan "$plan" \
+  --approve 'REVIEW_SHA256' --case "$sheet" --approve-case 'CASE_SHA256'
+```
+
+Match the summary digests and criterion IDs to the private sheet. The command leaves the existing reports and approvals intact. Exit 0 requires every criterion to be verified. Incomplete evidence or a refusal returns 1. Invalid arguments return 2.
+
+| Result | Evidence |
+|---|---|
+| `verified` | Reference passes and the variant fails at the reviewed assertion. |
+| `insufficient` | Both versions pass. |
+| `inconclusive` | Reference failure, build error, timeout, unexpected failure location or unrecognised diagnostics. |
+| `unverified` | Missing mapping or unrecognised criterion. Unexpected IDs are summarised as `unknown`. |
+
+Use standard Rust assertions and Node's strict assertions with a stack trace. A diagnostic location cannot prove that the declared input and expected outcome are meaningful. Check the assertion and both versions yourself. Each isolated probe has the existing 90-second limit.
+
+To reproduce the two-second boundary on macOS, build the release binary and put a working Node 24 on PATH. The host test uses simulated GitHub and AI clients with real Rust and Node checks. It models elapsed time as a fixed input to avoid scheduling noise.
+
+```sh
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qa_host.rs -o target/qa-host
+./target/qa-host host_qa_deadline_in_rust_and_node
+```
+
+## Record a proposal decision
+
+Open a Human review card for a team proposal from a GitHub issue. For one specific attempt, use `factory board --project . --run factory.Example123 --lang en` with its real run ID. The card gives the recorded Git revision and SHA-256 digests of the candidate and patch. The reviewer’s recommendation comes from an agent. The decision belongs to the operator.
+
+1. In a trusted local project, open `.factory/<run>/report.txt` as plain text with execution disabled. Check the repository, issue, target branch, revision, selected files and tests. Verify the independent test against its recorded digest.
+2. Read `change.patch` as text, compare `base/` and `candidate/` in a trusted viewer and check the patch digest with `shasum -a 256 .factory/<run>/change.patch`. Do not execute files to inspect them. The board reads only reports. Actual copies and patch are verified when you confirm.
+3. Expand **Approve**, **Decline** or **Request changes**. Inspect the displayed command and run exactly one from that project’s root with your trusted Factory executable. The following illustrates its form.
+
+```sh
+factory decide --project . --run factory.Example123 --gate review \
+  --choice changes --confirm 'CHOICE_SHA256'
+```
+
+The confirmation binds the selected action, gate, run ID, local directory identity and report bytes. A copied directory requires a fresh review. The command checks the local base, tested snapshots, selected files, review gates and exact patch using the delivery checks. It creates a private `decision.txt` once with only the run ID, gate, action and digest. A second answer is refused. Reopen or refresh the board to see the local decision. Treat an invalid record as a stop and start a fresh run.
+
+Viewing and confirming cost no provider calls, share no data and execute no project tests. The command relies on the operator's trusted local session. A digest alone cannot authenticate a person or protect against someone able to rewrite or remove local evidence. Protect `.factory/` and saved board pages.
+
+You can record a local decision on a verified proposal even if quality checks are unavailable. A human approval cannot replace the required Rust quality checks. Declining or requesting changes blocks delivery of this run. Start a new run for a revised proposal. Approval leaves the run in human review. Delivery still requires the separate reviewed report digest and explicit commit, push and draft PR flags below. That command checks the live issue and revision again and can send code and metadata to GitHub. An existing CLI-only workflow without a recorded decision keeps its original approvals. No local decision confirms publication or merge.
+
 ## Deliver an approved issue run
 
 Only an issue run ending in `review_required` is eligible. A role's approval does not grant Git or GitHub permissions. Keep `.factory/` private. Use a trusted local machine, repository, Git configuration, hooks and executables. The checks detect drift in reviewed data. A local user who can forge artifacts and supply a new approval can bypass that trust boundary.
@@ -269,6 +336,33 @@ The input goal can contain 1 to 2,000 UTF-8 bytes after trimming. Select existin
 
 The engineer returns complete replacement files bounded by `FILE src/path` and `END FILE` lines. The response is limited to 64 KiB. Only a nonempty change within the selected set can reach validation. The model cannot select commands, change the test file or edit the original checkout. Build and test processes run under the macOS sandbox with a cleared environment, read-only snapshot, temporary build area and no network permission. Each check process has a 90-second limit. Each provider invocation has a 180-second limit. This profile depends on the macOS sandbox and installed toolchain. It is intended for trusted projects. It does not provide a VM, a resource quota or protection against a malicious local user.
 
+## Check a Rust proposal
+
+After the existing suite and independent case pass on a changed Rust team proposal, the coordinator automatically checks its quality before review. The candidate stage includes this analysis time. No extra worker is dispatched. A base that already satisfies the case has no candidate to measure. The earlier single-agent pilot has no delivery path. The Node test profile remains available and reports `quality=unsupported` because these analyzers are configured for Rust only.
+
+The local tools must already be present on the trusted Mac. This profile uses Homebrew Cargo and Python 3.12 in `/opt/homebrew/bin`, matching LLVM tools under `/opt/homebrew/opt/llvm/bin`, and the Crapper, Dryer and Mutator Python packages under `~/tools/<tool>/src/<tool>`. The existing Crapper virtual environment supplies `tree_sitter` and `tree_sitter_language_pack` in `.venv/lib/python3.12/site-packages`. The latter needs its existing v1.28.0 manifest and Rust grammar under `~/Library/Caches/tree-sitter-language-pack/`. The coordinator copies these inputs into a private directory. It never runs installation wrappers or looks for tools in the checkout.
+
+1. The coordinator builds the candidate and reviewed acceptance test together with Rust coverage instrumentation. A fresh `cargo test --frozen` must reproduce the existing count plus one. Only this build's artifacts and LLVM profiles feed the analysis.
+2. Crapper scores functions intersecting the changed lines. The report records their count, lowest measured coverage percentage and highest CRAP score. Dryer compares forms, including small functions, with the other Rust sources under `src/`. Only pairs touching changed lines and scoring at least 0.8 count.
+3. Mutator identifies changed sites and generates replacements for covered sites. The coordinator runs the same frozen suite and acceptance test in a separate read-only copy per replacement, one at a time. Only an observed failing test kills a mutation. A compile error or timeout invalidates the measurement. Build, coverage test and analysis each have a 90-second limit. All mutation tests together have a 90-second budget.
+4. The private report records the executed, killed, surviving and uncovered counts and binds the measurements to the base, candidate and acceptance SHA-256 values. The [local board](../README.md#follow-local-tasks) shows validated numeric summaries. Neither raw diagnostics nor source text enter the quality fields.
+
+| Quality result | Meaning for Rust delivery |
+|---|---|
+| `passed` | At least one measured function, positive coverage, maximum CRAP strictly below 10, zero candidate pairs and at least one executed mutation. Every mutation was killed and none was uncovered. |
+| `failed` | Maximum CRAP at least 10. |
+| `review` | Duplication, surviving mutations or uncovered sites need investigation. |
+| `unavailable` | Missing or incompatible tools, incomplete evidence, empty measurements, zero coverage or execution error. |
+
+A human can still inspect a patch when checks remain unresolved. `review_required` alone does not permit delivery. Rust delivery revalidates the counts, thresholds and digests before Git or GitHub publication. Old reports without the required evidence remain readable but cannot authorize a Rust delivery. Correct the problem and run a fresh proposal. Review the inputs and any provider costs before repeating the run.
+
+To verify the installed tools with simulated workers and real Rust checks, build the release binary first, then run
+
+```sh
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/quality_host.rs -o target/quality-host
+./target/quality-host
+```
+
 ## Decide on a result
 
 A malformed invocation exits with 2. A failed preflight or run exits with 1. Once a run starts, inspect `report.txt` under the printed private directory. The report stores worker identities, profile, SHA-256 digests, attempted roles, test counts, acceptance results and elapsed time. It omits the goal and raw responses. The copies and diff can contain sensitive code. Keep `.factory/` out of version control in each project.
@@ -281,6 +375,48 @@ A malformed invocation exits with 2. A failed preflight or run exits with 1. Onc
 
 Both successful states exit with 0. To replay a proposal, use its `candidate/` directory as `--project` while keeping the same team, acceptance test, file names and goal. Re-running on the unchanged original can consume quota again. To decline, leave the original alone. Before a separately authorized integration, verify the patch digest and current source, review the proposal and decide where to retain the regression test. The acceptance file remains outside the proposed patch.
 
+## Record local feedback
+
+After inspecting the report of a failed, already satisfied or reviewable run, record one observation. Use the actual project root and run ID. Put the input directly in that run's private directory, use a fresh filename and keep secrets, personal details, prompts, source and logs out of the note. Factory stores the text you explicitly supply without redaction.
+
+```sh
+run=factory.Example123
+dir=".factory/$run"
+shasum -a 256 "$dir/report.txt"
+(umask 077 && set -C && : > "$dir/note.txt")
+```
+
+Edit the new `note.txt` locally. Keep observations out of the command line and shell history. Use UTF-8, at most 4 KiB total, with one `key=value` per line. Unknown or repeated fields are refused.
+
+```text
+category=missed_requirement
+criterion=CA-01
+role=qa
+expected=Reject empty input
+observed=Empty input was accepted
+```
+
+| Field | Allowed value |
+|---|---|
+| `category` | `missed_requirement`, `unnecessary_step` or `useful_result` |
+| `expected` and `observed` | Required, nonblank, up to 1000 bytes each with no control characters |
+| `criterion` | Optional `CA-` followed by two to six digits |
+| `role` | Optional installed role ID from `factory roles list` |
+| `supersedes` | Optional previous feedback ID from this same project, run and report |
+
+Replace `<report-sha256>` with the 64 lowercase hexadecimal digits you verified.
+
+```sh
+./target/debug/factory feedback --project . --run "$run" \
+  --report '<report-sha256>' --input "$dir/note.txt"
+```
+
+Success prints only `feedback_id=<sha256>`. Retrying the same fields in any order returns that ID once more without adding a row. For a correction, write a new complete note with `supersedes=<previous-id>`. The new row marks that entry as superseded and preserves its original text. Further corrections must point to the latest ID in that chain.
+
+Each entry in `feedback.tsv` records the digest of the canonical project path, the run ID, the report digest and `status=pending_review`. A moved project, changed report or input outside that run cannot reuse the journal. Keep the directory private and outside version control. The journal is local, unencrypted, owner-only (0600) and limited to 1 MiB. The operator chooses when to remove input files and the journal. Removing the journal also removes its correction history and deduplication records.
+
+Recording feedback imports no other notes or raw evidence, sends nothing to workers or GitHub, and grants no permission. The report, patch, approval digests and run outcome remain unchanged.
+
 ## Observed V0.7 runs
 
 Codex proposed changes and Claude Code approved both diffs. The CLI case preserved 48 tests. The generated command printed `2` and rejected an extra argument with exit code 2. The catalog case preserved one test and counted two distinct nonempty names after trimming. Both acceptance cases failed before generation and passed on the proposed versions. Replaying the candidates with neither provider on PATH returned `already_satisfied`. Neither proposal was applied. Future remote output may vary.
@@ -290,3 +426,50 @@ Codex proposed changes and Claude Code approved both diffs. The CLI case preserv
 The V0.7 factory generated the catalogue and team command routing in `src/main.rs`. Its independent CLI test failed on the base, passed on the candidate and became a regression test after inspection. The installed V0.8 binary listed all roles and both templates in an empty directory without providers on PATH.
 
 A separate V0.8 exercise selected product and engineering through Codex, then security and review through Claude Code. The proposed `agents count` command preserved the 57 existing tests and satisfied the independent case. Replaying the candidate offline returned `already_satisfied`. This exercise stays outside the shipped changes. The JavaScript example also passed with simulated providers using the two-role and seven-role presets. The full seven-role configuration has only been exercised with simulated providers.
+
+## Inspect stage timings
+
+Inspect the private directory of a team plan or run. Each has a separate `stages-v1.tsv` file. Each QA generation attempt that starts a worker creates its own `qa-<attempt>.tsv` beside the plan. These local files have mode 0600. A failed planning attempt can now leave a directory with stage evidence but no approved plan. There is no change to the single-agent pilot.
+
+The first row contains four tab-separated fields, the literal v1, the phase (plan, qa or run), the local attempt ID and the originating plan ID or a dash for manual runs. Use the exact IDs rather than timestamps to match retries. The reviewed plan and test digests in existing files remain authoritative.
+
+- A begin row records the stage (base, candidate or worker), role and adapter. Checks use a dash for each worker field. Only role and adapter IDs from the built-in catalogues are written.
+- The next end row holds ok or failed and elapsed whole milliseconds from a monotonic clock. The elapsed time includes the operation and validation of its result. A successful base check with unmet acceptance is expected progress. A rejected proposal or invalid worker decision fails its stage.
+- A zero means the measured interval was below one millisecond. When the base already satisfies acceptance, skip rows identify workers and candidate checks with no duration. An interrupted begin has no matching end and remains incomplete. An absent stage has no measured time.
+- Each operation has its own timer. Human approval waits, argument validation and time between commands are excluded. Recording failures stop the operation. Only stages actually entered have a begin row.
+
+The workflow bounds the number of rows by the fixed role list and two check stages. There are no free-text fields, sources, prompts or raw replies. Treat older runs without this file and malformed records as missing evidence. Timings are never read as approval, delivery instructions or test results. Deleting these private metrics does not change the report or plan digests.
+
+## Inspect provider usage
+
+Each team attempt has a private `usage-<attempt>.tsv` file (mode 0600) next to its stage timings. Its first row matches the timing header exactly. Match the phase, attempt and plan before joining each row to the worker stage with the same role and adapter. Each role runs at most once per attempt. A QA retry has a new attempt ID.
+
+The remaining rows use this tab-separated order.
+
+```text
+worker  role  adapter  provider  model_id  input_tokens  output_tokens  cache_read_tokens  cache_creation_tokens  cost  currency
+```
+
+- A dash means unavailable. Zero means an explicit count of zero tokens. Both [configured clients](providers.md#per-invocation-usage) default to text, so all seven measurement fields are dashes unless you select `FACTORY_USAGE=structured`. Only a single unambiguous Claude model name can appear. Neither client supplies a verified monetary charge. The provider name comes from the registry.
+- The factory records one row when an adapter returns, including errors. A row is evidence of an attempted dispatch, never proof of a billable request. A skipped worker, failed preflight or interrupted call can leave no row. A run satisfied by the base has just the header.
+- Missing, duplicated or invalid counts are unavailable. A Codex cache count greater than the reported input is invalid. Claude cache reads and creations stay separate from uncached input. Do not combine counts across attempts or treat missing data as zero.
+- As with stage timings, writing errors stop the operation. Usage records contain no free text or raw payloads and have no authority over approvals or delivery.
+
+## Explain a stop
+
+After an interrupted team command, inspect its short PT and EN explanation. To read a saved run use `factory explain --project . --run <id>`. It reads only the selected local report. This read-only command exits 0 for a readable report, 1 for an unreadable one and 2 for invalid arguments. It cannot retry work or approve anything.
+
+| Code | Evidence |
+|---|---|
+| provider_unavailable | Client executable missing or inaccessible during dispatch |
+| timeout | A timed operation exceeded its limit |
+| invalid_response | Malformed proposal, test or decision |
+| scope_refused | The requested selection or proposed file was outside the allowed scope |
+| approval_refused | A required approval did not match or a specialist explicitly requested changes |
+| checks_failed | The base or candidate checks did not complete successfully |
+| review_refused | The final reviewer explicitly returned REQUEST_CHANGES |
+| unknown | No reliable cause is available |
+
+The stage and code are written to stop_stage and stop_reason before the failed run state. The separate stage evidence carries a stop row after a failed end row. Before a stage starts, a refusal such as an unmatched approval is reported in the CLI without creating an approval or a synthetic worker call. No raw error, goal, path, source, reply or diagnostic is copied to the reason.
+
+A failed acceptance assertion on an otherwise healthy base leads to implementation. It is not a stop. A completed run retains review_required or already_satisfied. A legacy failed report with no cause, an unfinished stage or an unrecognised label cannot identify a worker by inference. The explanation is diagnostic only and never grants authority.

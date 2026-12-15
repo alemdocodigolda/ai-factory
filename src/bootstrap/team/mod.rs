@@ -4,9 +4,14 @@ pub(super) mod delivery;
 mod dispatch;
 pub(super) mod eligibility;
 mod evidence;
+pub mod feedback;
 mod github;
 pub(super) mod plan;
+mod quality;
 mod scope;
+mod stages;
+pub(super) mod stops;
+use stages::{Call, Trace};
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
 use checks::Profile;
@@ -134,10 +139,10 @@ pub(super) fn start(mut args: Vec<OsString>) -> ExitCode {
     let Some(request) = parse(&args) else {
         return ExitCode::from(2);
     };
-    match run(request, protected, Adapter::propose, Profile::check) {
+    match run(request, protected, None, Profile::check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Execução interrompida. {e}");
+            eprintln!("Execução interrompida. {}", stops::describe(&e));
             ExitCode::FAILURE
         }
     }
@@ -154,15 +159,20 @@ struct Run<'a> {
     members: Vec<Member>,
     base: Files,
     selected: Files,
-    ask: Propose,
+    simulate: Option<Propose>,
     check: Check,
 }
 
-fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io::Result<()> {
+fn run(
+    request: Request<'_>,
+    protected: bool,
+    simulate: Option<Propose>,
+    check: Check,
+) -> io::Result<()> {
     let members = request.config.members()?;
     let test = project::regular(request.test)?;
     let base = request.profile.snapshot(request.root)?;
-    let selected = scope::select(&base, &request.files)?;
+    let selected = scope::select(&base, &request.files).map_err(|_| stops::SCOPE.error())?;
     let (goal, evidence) = request.goal.resolve(request.root)?;
     Run {
         root: request.root,
@@ -173,14 +183,14 @@ fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io:
         members,
         base,
         selected,
-        ask,
+        simulate,
         check,
     }
-    .start(protected)
+    .start(None, protected)
 }
 
 impl Run<'_> {
-    fn start(&self, protected: bool) -> io::Result<()> {
+    fn start(&self, plan: Option<&str>, protected: bool) -> io::Result<()> {
         let dir = project::create_run(self.root)?;
         println!("Execução: {}", dir.display());
         let mut report = fs::File::create_new(dir.join("report.txt"))?;
@@ -188,7 +198,11 @@ impl Run<'_> {
         self.describe(&mut report)?;
         let result = self
             .check_security(protected, &mut report)
-            .and_then(|()| self.execute(&dir, &mut report, protected));
+            .and_then(|_| Trace::run(&dir, plan))
+            .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected));
+        if let Err(error) = &result {
+            stops::record(&mut report, error)?;
+        }
         super::outcome(&mut report, started, result)
     }
 
@@ -258,21 +272,40 @@ impl Run<'_> {
         &self,
         dir: &Path,
         report: &mut fs::File,
+        trace: &mut Trace,
         protected: bool,
     ) -> io::Result<&'static str> {
-        let before = self.assess(dir, "base", &self.base, report)?;
-        self.verify(self.root, &self.base)?;
+        let before = trace.checks("base", || {
+            let result = self.assess(dir, "base", &self.base, report)?;
+            self.verify(self.root, &self.base)?;
+            Ok(result)
+        })?;
         if before.satisfied {
+            trace.satisfied()?;
             return Ok("already_satisfied");
         }
         let mut members = self.members.iter();
-        let files = self.implement(dir, &mut members, report)?;
-        let after = self.assess(dir, "candidate", &files, report)?;
-        if !after.satisfied || after.passed != before.passed {
-            return Err(Error::other("Critérios da proposta não cumpridos"));
-        }
-        self.review(dir, &files, members, report, protected)?;
+        let files = self.implement(dir, &mut members, report, trace, protected)?;
+        trace.checks("candidate", || {
+            self.validate_candidate(dir, &files, report, before.passed)
+        })?;
+        self.review(dir, &files, members, report, trace, protected)?;
         Ok("review_required")
+    }
+
+    fn validate_candidate(
+        &self,
+        dir: &Path,
+        files: &Files,
+        report: &mut fs::File,
+        baseline: usize,
+    ) -> io::Result<()> {
+        let after = self.assess(dir, "candidate", files, report)?;
+        evidence::require(
+            after.satisfied && after.passed == baseline,
+            "Critérios da proposta não cumpridos",
+        )?;
+        self.quality(files, after.passed, report)
     }
 
     fn implement(
@@ -280,6 +313,8 @@ impl Run<'_> {
         dir: &Path,
         members: &mut std::slice::Iter<Member>,
         report: &mut fs::File,
+        trace: &mut Trace,
+        protected: bool,
     ) -> io::Result<Files> {
         let context = scope::context(&self.selected);
         for member in members {
@@ -288,13 +323,30 @@ impl Run<'_> {
             } else {
                 &context
             };
-            let answer = self.dispatch(member, data, report)?;
             if member.role.id == "engineer" {
-                return scope::candidate(&self.base, &self.selected, &answer);
+                return trace.worker(member, |call| {
+                    let answer = self.dispatch(call, data, report)?;
+                    scope::candidate(&self.base, &self.selected, &answer).map_err(stops::invalid)
+                });
             }
-            dispatch::decision(member, &answer, dir, report)?;
+            self.decide(dir, member, data, report, trace, protected)?;
         }
         Err(Error::other("Engenheiro em falta"))
+    }
+
+    fn decide(
+        &self,
+        dir: &Path,
+        member: &Member,
+        context: &str,
+        report: &mut fs::File,
+        trace: &mut Trace,
+        protected: bool,
+    ) -> io::Result<()> {
+        trace.worker(member, |call| {
+            let answer = self.request_review(call, context, report, protected)?;
+            dispatch::decision(member, &answer, dir, report)
+        })
     }
 
     fn review(
@@ -303,13 +355,13 @@ impl Run<'_> {
         files: &Files,
         members: std::slice::Iter<Member>,
         report: &mut fs::File,
+        trace: &mut Trace,
         protected: bool,
     ) -> io::Result<()> {
         self.verify(&dir.join("base"), &self.base)?;
         let patch = review::diff(dir, &self.base, files)?;
         for member in members {
-            let answer = self.request_review(member, &patch, report, protected)?;
-            dispatch::decision(member, &answer, dir, report)?;
+            self.decide(dir, member, &patch, report, trace, protected)?;
         }
         self.verify(self.root, &self.base)?;
         self.verify(&dir.join("candidate"), files)?;
