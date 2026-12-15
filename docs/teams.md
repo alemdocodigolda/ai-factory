@@ -429,6 +429,27 @@ The V0.7 factory generated the catalogue and team command routing in `src/main.r
 
 A separate V0.8 exercise selected product and engineering through Codex, then security and review through Claude Code. The proposed `agents count` command preserved the 57 existing tests and satisfied the independent case. Replaying the candidate offline returned `already_satisfied`. This exercise stays outside the shipped changes. The JavaScript example also passed with simulated providers using the two-role and seven-role presets. The full seven-role configuration has only been exercised with simulated providers.
 
+## Trace one observation
+
+Select the actual project, run ID, report digest and current feedback ID. Replace the three placeholders with the values you inspected when recording feedback.
+
+```sh
+./target/debug/factory feedback --project . --run '<run-id>' \
+  --report '<report-sha256>' --history '<feedback-id>'
+```
+
+The command prints a read-only summary. A different project, changed report, superseded note, missing journal or mismatched feedback digest fails the lookup. It never searches by timestamp or falls back to another run on the same issue.
+
+| Output | How to interpret it |
+|---|---|
+| `issue`, `repository_sha256`, `revision` | The recorded issue number, SHA-256 of the lowercase repository slug and recorded commit. Manual runs can lack these fields. |
+| `scope_sha256`, `candidate_sha256`, `patch_sha256` | A digest of the selected paths in sorted order, joined by one NUL byte, and the proposal and patch references from the report. The selected scope can include unchanged files. The lookup never opens the patch or project sources. |
+| `plan=verified`, `plan_id` | The run stage header identifies a plan whose plan, review and test digests match the report. Identity fields and selected paths must agree. Two runs may share this plan. The manifest does not identify a QA generation attempt, so the lookup associates no QA retry by time. |
+| `phase`, `attempt`, `stage`, `outcome`, `elapsed_ms` | A validated plan or run stage. Skipped and interrupted stages have no duration. A measured zero is distinct from missing evidence. Read the separate base and candidate test counts and acceptance flags for check results. |
+| `worker_review` and `human_decision` | Separate recommendations and local decisions. A valid decision belongs to this run directory and exact report. No displayed digest or decision grants execution or delivery rights, and the history never infers a merge. |
+
+`missing` indicates absent or unavailable evidence. `stale` marks an optional link that failed validation, including a copied decision, mismatched plan or unsafe file. Untrusted free text, note contents, credentials, raw paths and confirmation tokens stay out of the summary. The reader accepts only bounded local files, up to 64 KiB each or 1 MiB for the feedback journal. It does not write evidence, contact GitHub or call a provider.
+
 ## Inspect stage timings
 
 Inspect the private directory of a team plan or run. Each has a separate `stages-v1.tsv` file. Each QA generation attempt that starts a worker creates its own `qa-<attempt>.tsv` beside the plan. These local files have mode 0600. A failed planning attempt can now leave a directory with stage evidence but no approved plan. There is no change to the single-agent pilot.

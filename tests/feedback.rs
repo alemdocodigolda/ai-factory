@@ -1,5 +1,7 @@
 #[path = "feedback/cases.rs"]
 mod cases;
+#[path = "feedback/history.rs"]
+mod history;
 
 use std::{
     fs,
