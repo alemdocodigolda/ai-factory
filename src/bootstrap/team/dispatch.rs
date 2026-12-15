@@ -1,4 +1,4 @@
-use super::{Member, Run};
+use super::{Call, Member, Run};
 use std::{
     fs,
     io::{self, Error, Write},
@@ -8,11 +8,12 @@ use std::{
 impl Run<'_> {
     pub(super) fn dispatch(
         &self,
-        member: &Member,
+        call: Call<'_>,
         context: &str,
         report: &mut fs::File,
     ) -> io::Result<String> {
         self.verify(self.root, &self.base)?;
+        let member = call.member;
         let role = member.role;
         let format = match role.id {
             "engineer" => {
@@ -27,7 +28,7 @@ impl Run<'_> {
         };
         let prompt = member.prompt(&self.goal, format, context);
         writeln!(report, "dispatch={}", role.id)?;
-        (self.ask)(member.adapter, &prompt)
+        call.ask(self.ask, &prompt)
     }
 }
 

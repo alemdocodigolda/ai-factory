@@ -7,7 +7,7 @@ mod github;
 pub(super) mod plan;
 mod scope;
 mod stages;
-use stages::Trace;
+use stages::{Call, Trace};
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
 use checks::Profile;
@@ -290,8 +290,8 @@ impl Run<'_> {
                 &context
             };
             if member.role.id == "engineer" {
-                return trace.worker(member, || {
-                    let answer = self.dispatch(member, data, report)?;
+                return trace.worker(member, |call| {
+                    let answer = self.dispatch(call, data, report)?;
                     scope::candidate(&self.base, &self.selected, &answer)
                 });
             }
@@ -308,8 +308,8 @@ impl Run<'_> {
         report: &mut fs::File,
         trace: &mut Trace,
     ) -> io::Result<()> {
-        trace.worker(member, || {
-            let answer = self.dispatch(member, context, report)?;
+        trace.worker(member, |call| {
+            let answer = self.dispatch(call, context, report)?;
             dispatch::decision(member, &answer, dir, report)
         })
     }
