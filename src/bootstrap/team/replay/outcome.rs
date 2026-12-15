@@ -114,13 +114,44 @@ fn approved_input(report: &str) -> io::Result<()> {
     )
 }
 
-fn trial(report: &str, case: Input<'_>, name: &str) -> io::Result<()> {
-    approved_input(report)?;
+// Keep legacy trials valid, and bind exactly one request before consent to
+// exactly one observation after it. Neither side may repeat the other's fields.
+fn verify_model(report: &str) -> io::Result<()> {
+    let identity = report
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .filter(|(key, _)| {
+            matches!(
+                *key,
+                "requested_model" | "approval_sha256" | "reported_model" | "model_verification"
+            )
+        })
+        .collect::<Vec<_>>();
+    let verified = match identity.as_slice() {
+        [] | [("approval_sha256", _)] => true,
+        [
+            ("requested_model", requested),
+            ("approval_sha256", _),
+            ("reported_model", reported),
+            ("model_verification", "verified"),
+        ] => requested == reported && trial_adapter(report)?.trial_model(requested).is_some(),
+        _ => false,
+    };
+    require(verified, "Modelo não confirmado")
+}
+
+fn trial_adapter(report: &str) -> io::Result<&'static super::Adapter> {
     let id = field(report, "adapter")?;
-    let adapter = crate::bootstrap::AGENTS
+    crate::bootstrap::AGENTS
         .iter()
         .find(|a| a.id == id)
-        .ok_or(Error::other("Adaptador inválido"))?;
+        .ok_or(Error::other("Adaptador inválido"))
+}
+
+fn trial(report: &str, case: Input<'_>, name: &str) -> io::Result<()> {
+    approved_input(report)?;
+    let adapter = trial_adapter(report)?;
+    let id = adapter.id;
     let member = format!("{name} {id} {}", adapter.provider);
     for (name, expected) in [
         ("provider", adapter.provider),
@@ -187,6 +218,7 @@ fn classify(
     report: &str,
     run: &Run<'_>,
 ) -> io::Result<Verdict> {
+    verify_model(report)?;
     match (task, state) {
         (Task::Engineer, "complete" | "failed") => engineering(report, case.scope, state),
         (Task::Review(_), "complete") => review(case.id, field(report, "review")?),

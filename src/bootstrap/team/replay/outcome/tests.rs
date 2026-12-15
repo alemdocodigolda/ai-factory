@@ -231,3 +231,37 @@ fn the_reviewed_assertion_only_constrains_its_intended_stage() {
     }
     assert!(assertion("unreviewed").is_none());
 }
+
+#[test]
+fn trial_only_credits_an_approved_exact_model_returned_after_consent() {
+    let request = "requested_model=claude-sonnet-4-6\n";
+    let reported = "reported_model=claude-sonnet-4-6\nmodel_verification=verified\n";
+    let report = format!("mode=trial\nadapter=claude\n{request}approval_sha256=hash\n{reported}");
+    assert!(verify_model(&report).is_ok());
+    for invalid in [
+        format!("{report}{request}"),
+        format!("{reported}{report}"),
+        format!("{request}{reported}approval_sha256=hash\n"),
+        format!("approval_sha256=hash\n{request}{reported}"),
+        report.replace("=verified", "=unverified"),
+        report.replace("adapter=claude", "adapter=codex"),
+        report.replace("claude-sonnet-4-6", "sonnet"),
+        report.replace(request, ""),
+        report.replace(reported, ""),
+        report.replace(
+            "reported_model=claude-sonnet-4-6",
+            "reported_model=claude-opus-4-6",
+        ),
+    ] {
+        assert!(verify_model(&invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn trial_unconfirmed_model_cannot_receive_credit_when_compared() {
+    let case = CASES[5];
+    let (task, test) = fixtures::simulator(case.id).unwrap();
+    let run = definition(case, Path::new(""), test).unwrap();
+    let report = "mode=trial\nadapter=claude\nrequested_model=claude-opus-4-6\napproval_sha256=hash\nreported_model=claude-sonnet-4-6\nmodel_verification=unverified\nreview=not_approved\n";
+    assert!(classify(task, "complete", case, report, &run).is_err());
+}

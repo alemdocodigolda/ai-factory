@@ -414,3 +414,6 @@ fn confirmation_rejects_an_exposed_directory_or_linked_preview() {
     w.invoke(&args, 1);
     assert!(!dir.join("attempt.txt").exists());
 }
+
+#[path = "trial/model.rs"]
+mod model;

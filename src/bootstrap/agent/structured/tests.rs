@@ -114,6 +114,17 @@ fn structured_usage_does_not_add_flags_to_unsupported_clients() {
             provider: "test",
             args: &["--input-format", "text"],
         };
-        assert!(arguments(&agent).is_err());
+        assert!(arguments(&agent, None).is_err());
+    }
+}
+
+#[test]
+fn trial_model_arguments_refuse_noncanonical_choices_at_the_client_boundary() {
+    for adapter in crate::bootstrap::AGENTS {
+        assert!(arguments(adapter, Some("--tools")).is_err());
+        assert_eq!(
+            arguments(adapter, Some("claude-opus-4-6")).is_ok(),
+            adapter.id == "claude"
+        );
     }
 }

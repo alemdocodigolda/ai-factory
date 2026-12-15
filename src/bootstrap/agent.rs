@@ -37,17 +37,36 @@ impl Adapter {
         Self::answer(status.success(), &out)
     }
 
-    pub(super) fn team_args(&self) -> io::Result<Vec<&'static str>> {
-        match std::env::var("FACTORY_USAGE") {
-            Err(std::env::VarError::NotPresent) => Ok(self.args.to_vec()),
-            Ok(mode) if mode == "text" => Ok(self.args.to_vec()),
-            Ok(mode) if mode == "structured" => structured::arguments(self),
+    pub(super) fn trial_model(&self, name: &str) -> Option<&'static str> {
+        if self.id != "claude" {
+            return None;
+        }
+        [
+            "claude-sonnet-4-6",
+            "claude-opus-4-6",
+            "claude-haiku-4-5-20251001",
+        ]
+        .into_iter()
+        .find(|id| *id == name)
+    }
+
+    pub(super) fn team_args(&self, model: Option<&str>) -> io::Result<Vec<&'static str>> {
+        match std::env::var("FACTORY_USAGE").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("text") if model.is_none() => {
+                Ok(self.args.to_vec())
+            }
+            Ok("structured") => structured::arguments(self, model),
             _ => Err(Error::other("Modo de utilização inválido")),
         }
     }
 
-    pub(super) fn team_reply(&self, program: PathBuf, prompt: &str) -> io::Result<Reply> {
-        let args = self.team_args()?;
+    pub(super) fn team_reply(
+        &self,
+        program: PathBuf,
+        prompt: &str,
+        model: Option<&str>,
+    ) -> io::Result<Reply> {
+        let args = self.team_args(model)?;
         let (status, out) = self.execute(program, prompt, &args)?;
         if args == self.args {
             return Ok(Reply {
