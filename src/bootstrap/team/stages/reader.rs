@@ -1,6 +1,18 @@
-use super::super::roles::ROLES;
+use super::super::{
+    evidence::{read_local, require, validate_id},
+    roles::ROLES,
+};
 use crate::bootstrap::agent_ids;
-use std::io::{self, Error};
+use std::{
+    io::{self, Error},
+    path::Path,
+};
+
+pub struct Record {
+    pub plan: Option<String>,
+    pub rows: Vec<Stage>,
+    pub stop: Option<super::super::stops::Reason>,
+}
 
 pub struct Stage {
     pub name: &'static str,
@@ -8,6 +20,22 @@ pub struct Stage {
     pub adapter: &'static str,
     pub outcome: &'static str,
     pub elapsed_ms: Option<u64>,
+}
+
+fn header(line: &str, phase: &str, attempt: &str) -> io::Result<Option<String>> {
+    validate_id(attempt)?;
+    require(matches!(phase, "run" | "plan" | "qa"), "Fase inválida")?;
+    let parts = line.split('\t').collect::<Vec<_>>();
+    let ["v1", kind, id, plan] = parts.as_slice() else {
+        return Err(Error::other("Cabeçalho inválido"));
+    };
+    require((*kind, *id) == (phase, attempt), "Tentativa diferente")?;
+    if *plan == "-" && phase == "run" {
+        return Ok(None);
+    }
+    validate_id(plan)?;
+    require(phase != "plan" || *plan == attempt, "Plano diferente")?;
+    Ok(Some((*plan).into()))
 }
 
 fn operation(line: &str) -> io::Result<(&'static str, &'static str, &'static str)> {
@@ -68,4 +96,44 @@ pub(in super::super) fn row(line: &str, lines: &mut std::str::Lines<'_>) -> io::
         outcome,
         elapsed_ms,
     })
+}
+
+fn terminal(
+    rows: &[Stage],
+    code: &str,
+    tail: Option<&str>,
+) -> io::Result<super::super::stops::Reason> {
+    require(
+        rows.last().is_some_and(|s| s.outcome == "failed") && tail.is_none(),
+        "Paragem incoerente",
+    )?;
+    super::super::stops::reason(code).ok_or(Error::other("Causa inválida"))
+}
+
+pub fn parse(text: &str, phase: &str, attempt: &str) -> io::Result<Record> {
+    require(text.ends_with('\n'), "Etapas truncadas")?;
+    let mut lines = text.lines();
+    let plan = header(lines.next().unwrap_or_default(), phase, attempt)?;
+    let mut rows: Vec<Stage> = Vec::new();
+    let mut stop = None;
+    while let Some(line) = lines.next() {
+        if let Some(code) = line.strip_prefix("stop\t") {
+            stop = Some(terminal(&rows, code, lines.next())?);
+            break;
+        }
+        let stage = row(line, &mut lines)?;
+        require(
+            !rows
+                .iter()
+                .any(|r| (r.name, r.role) == (stage.name, stage.role)),
+            "Etapa repetida",
+        )?;
+        rows.push(stage);
+    }
+    Ok(Record { plan, rows, stop })
+}
+
+pub fn read(root: &Path, run: &str) -> io::Result<Record> {
+    let (text, _) = read_local(root, run, "stages-v1.tsv")?;
+    parse(&text, "run", run)
 }
