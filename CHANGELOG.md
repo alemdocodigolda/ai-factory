@@ -10,6 +10,8 @@
 
 - Added `factory feedback` to record private observations and corrections against a specific local run and report, with no change to approvals or worker inputs.
 
+- Added `factory feedback --history` to inspect one current observation, verified plan references, stage outcomes and the associated local review decision without changing evidence.
+
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
 
 ## 1.0.0

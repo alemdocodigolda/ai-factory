@@ -3,8 +3,8 @@ mod report;
 mod view;
 
 use super::{super::process::Temp, evidence::validate_id};
-pub(super) use decision::allows_delivery;
 pub(in super::super) use decision::decide;
+pub(super) use decision::{allows_delivery, issue_revision, recorded, reviewed_revision};
 use std::{
     ffi::OsString,
     fs,

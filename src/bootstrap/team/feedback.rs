@@ -1,3 +1,5 @@
+mod history;
+
 use super::{
     evidence::{bounded, field, open_regular, read_report, require, run_dir, valid_digest},
     project::sha256,
@@ -9,12 +11,11 @@ use std::{
     fs::File,
     io::{self, Error, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
-pub const USAGE: &str =
-    "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>";
+pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>";
 const MAX_LOG: u64 = 1_048_576;
 
 pub fn start(args: &[OsString]) -> ExitCode {
@@ -22,17 +23,28 @@ pub fn start(args: &[OsString]) -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
-    if [project, run, report, input].map(|s| s.to_str().unwrap_or_default())
-        != ["--project", "--run", "--report", "--input"]
+    if [project, run, report].map(|s| s.to_str().unwrap_or_default())
+        != ["--project", "--run", "--report"]
+        || !matches!(input.to_str(), Some("--input" | "--history"))
     {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     }
     let id = name.to_str().unwrap_or_default();
     let hash = digest.to_str().unwrap_or_default();
-    match record(Path::new(root), id, hash, Path::new(path)) {
+    let root = Path::new(root).components().as_path();
+    let result = select(root, id, hash).and_then(|(dir, scope, report)| {
+        if input == "--history" {
+            let feedback = path.to_str().unwrap_or_default();
+            let note = observation(&dir, &scope, feedback)?;
+            return history::summary(root, id, &report, hash, feedback, &note);
+        }
+        let text = read_input(&dir, Path::new(path))?;
+        save(&dir, &scope, &text).map(|id| format!("feedback_id={id}"))
+    });
+    match result {
         Ok(entry) => {
-            println!("feedback_id={entry}");
+            println!("{entry}");
             ExitCode::SUCCESS
         }
         Err(_) => {
@@ -90,7 +102,7 @@ fn read_input(dir: &Path, path: &Path) -> io::Result<String> {
     bounded(&file, 4096)
 }
 
-fn check_report(root: &Path, run: &str, hash: &str) -> io::Result<()> {
+fn check_report(root: &Path, run: &str, hash: &str) -> io::Result<String> {
     let (report, _) = read_report(root, run)?;
     require(sha256(report.as_bytes())? == hash, "O relatório mudou")?;
     require(
@@ -105,7 +117,8 @@ fn check_report(root: &Path, run: &str, hash: &str) -> io::Result<()> {
     require(
         report.ends_with(&format!("state={state}\n")),
         "Relatório incompleto",
-    )
+    )?;
+    Ok(report)
 }
 
 fn journal(path: &Path, create: bool) -> io::Result<File> {
@@ -140,7 +153,7 @@ fn read_log(file: &File, scope: &str) -> io::Result<String> {
     Ok(log)
 }
 
-fn check_previous(log: &str, previous: &str) -> io::Result<()> {
+fn check_previous<'a>(log: &'a str, previous: &str) -> io::Result<&'a str> {
     let prefix = format!("id={previous}\t");
     let body = log
         .lines()
@@ -151,7 +164,30 @@ fn check_previous(log: &str, previous: &str) -> io::Result<()> {
     require(
         !log.lines().any(|line| line.ends_with(&correction)),
         "Observação substituída",
-    )
+    )?;
+    Ok(body)
+}
+
+pub(super) struct Observation {
+    pub category: String,
+    pub role: Option<String>,
+    pub criterion: Option<String>,
+}
+
+pub(super) fn observation(dir: &Path, scope: &str, id: &str) -> io::Result<Observation> {
+    let file = open_regular(&dir.join("feedback.tsv"), File::options().read(true))?;
+    let log = read_log(&file, scope)?;
+    let body = check_previous(&log, id)?;
+    let data = body
+        .strip_prefix(&format!("{scope}\t"))
+        .ok_or(Error::other("Observação inválida"))?
+        .replace('\t', "\n");
+    parse(&data)?;
+    Ok(Observation {
+        category: field(&data, "category")?.into(),
+        role: field(&data, "role").ok().map(str::to_owned),
+        criterion: field(&data, "criterion").ok().map(str::to_owned),
+    })
 }
 
 fn append(path: &Path, scope: &str, line: &str, previous: Option<&str>) -> io::Result<()> {
@@ -176,14 +212,12 @@ fn save(dir: &Path, scope: &str, text: &str) -> io::Result<String> {
     Ok(id)
 }
 
-fn record(root: &Path, run: &str, hash: &str, path: &Path) -> io::Result<String> {
-    let root = root.components().as_path();
+pub(super) fn select(root: &Path, run: &str, hash: &str) -> io::Result<(PathBuf, String, String)> {
     require(root.symlink_metadata()?.is_dir(), "Projeto inválido")?;
     let dir = run_dir(root, run)?;
-    let text = read_input(&dir, path)?;
     let project = sha256(root.canonicalize()?.as_os_str().as_encoded_bytes())?;
     let scope =
         format!("project_sha256={project}\trun={run}\treport_sha256={hash}\tstatus=pending_review");
-    check_report(root, run, hash)?;
-    save(&dir, &scope, &text)
+    let report = check_report(root, run, hash)?;
+    Ok((dir, scope, report))
 }
