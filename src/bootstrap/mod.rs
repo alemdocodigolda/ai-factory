@@ -1,4 +1,5 @@
 mod agent;
+mod catalogue;
 mod change;
 mod process;
 mod project;
@@ -49,7 +50,10 @@ struct Job<'a> {
     adapter: &'static Adapter,
 }
 
-pub fn start(args: Vec<OsString>) -> ExitCode {
+pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
+    if command == "replay" {
+        return team::replay::start(&args);
+    }
     if args
         .get(2)
         .is_some_and(|arg| arg == "--team" || arg == "--preset")

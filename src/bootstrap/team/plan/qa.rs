@@ -219,7 +219,7 @@ impl Plan {
     }
 }
 
-fn case(answer: &str) -> io::Result<&str> {
+pub(in super::super) fn case(answer: &str) -> io::Result<&str> {
     let source = answer
         .strip_prefix("ACCEPTANCE\n")
         .ok_or(Error::other("Teste recusado"))?;

@@ -1,12 +1,9 @@
-#[path = "catalogue/answers.rs"]
-mod answers;
-#[path = "catalogue/inputs.rs"]
-mod inputs;
-#[path = "catalogue/variants.rs"]
-mod variants;
-
-use answers::{Answer, KEY};
-use inputs::{CASES, Input};
+#[path = "../src/bootstrap/catalogue.rs"]
+mod catalogue;
+use catalogue::{
+    answers::{Answer, KEY},
+    inputs::{CASES, Input},
+};
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -18,17 +15,7 @@ fn digest(case: Input) -> String {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let data = [
-        case.id,
-        &case.version.to_string(),
-        case.origin,
-        case.role,
-        case.profile,
-        case.scope,
-        case.goal,
-        case.source,
-    ]
-    .join("\0");
+    let data = catalogue::canonical_input(case);
     sha.stdin
         .take()
         .unwrap()
@@ -40,31 +27,11 @@ fn digest(case: Input) -> String {
 }
 
 fn verify(case: Input, key: Answer) -> Result<(), &'static str> {
-    if [key.steps, key.result, key.evidence]
-        .iter()
-        .any(|s| s.trim().is_empty())
-    {
-        return Err("missing expectation");
-    }
-    if !matches!(
-        (case.profile, case.scope),
-        ("Rust", "src/main.rs" | "src/doctor/tools.rs") | ("Node", "src/catalog.mjs")
-    ) {
-        return Err("outside fixture scope");
-    }
-    let leaked = ["PRIVATE", ".factory/"]
-        .into_iter()
-        .chain(KEY.iter().flat_map(|a| [a.evidence, a.steps, a.result]))
-        .any(|secret| case.goal.contains(secret) || case.source.contains(secret));
-    if leaked {
-        return Err("withheld content");
-    }
     let actual = digest(case);
     if actual != key.sha256 {
         eprintln!("{} v{} input digest: {actual}", case.id, case.version);
-        return Err("changed input");
     }
-    Ok(())
+    catalogue::verify(case, key, &actual)
 }
 
 fn validate(cases: &[Input], answers: &[Answer]) -> Result<(), &'static str> {
@@ -122,6 +89,7 @@ fn duplicate_ids_and_incomplete_answers_are_refused() {
     assert_eq!(validate(&[case; 2], KEY), Err("duplicate case"));
     assert_eq!(validate(&[case], &[]), Err("missing answer"));
     assert_eq!(validate(&[case], &[answer; 2]), Err("unexpected answer"));
+    assert_eq!(verify(case, KEY[1]), Err("unrelated answer"));
     for partial in [
         Answer {
             steps: "",

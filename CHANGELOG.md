@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
+
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
 
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.

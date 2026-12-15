@@ -32,6 +32,35 @@ rustc --edition 2024 --test -D warnings checks/catalogue_examples.rs -o target/c
 
 The [host check](../checks/catalogue_examples.rs) compiles and executes the fixed examples in temporary directories, using the existing [Rust](examples/count.rs) and [Node](examples/count.test.mjs) acceptance tests. It expects two passes and two specific rejections. An extra argument must fail with exit 2. Trimming `a` and `A` must leave two distinct names. Host checks also include the shared process timeout test. The isolated Rust copy omits the examples and cannot run this host check.
 
+## Replay one case offline
+
+Review the [simulators and tests](../src/bootstrap/team/replay/fixtures.rs), [inputs](../tests/catalogue/inputs.rs) and [proposals](../tests/catalogue/variants.rs) before running them. Build in a trusted Factory checkout on macOS. Engineering and QA use the existing sandbox, Homebrew Cargo for Rust and the first Node executable on a trusted PATH for Node. Review cases and the missing Security control need neither project runtime. No client credentials are needed.
+
+```sh
+cargo build --frozen --release
+./target/release/factory replay --case qa-deadline --version 1
+```
+
+Choose one of the ten IDs above. Version 1 accepts only the compiled, reviewed cases. The command accepts no source, test, command, team file or provider. It validates the case digest and a pinned SHA-256 for the simulator definitions, synthetic inputs, proposals and Rust manifests. Keep the approved digest in [the runner](../src/bootstrap/team/replay.rs) unchanged until a human has reviewed every changed fixture. A changed revision requires a new review. The answer key stays outside the worker input.
+
+| Role | Simulation and observations |
+|---|---|
+| Engineer | The ordinary base checks must fail acceptance before the fixed proposal. Candidate tests and a simulated review follow. A `review_required` observation describes what the normal workflow would request. The patch is discarded. |
+| QA | The fixed response passes the QA parser and an exact byte comparison with the reviewed test. Base means the correct implementation. Candidate means the known defect. Look for acceptance on the base and rejection on the candidate. |
+| Reviewer | Only the selected goal, proposed file and role instructions enter the simulation. The normal review parser records the fixed decision. No proposal is executed. The empty acceptance digest represents no test. |
+| Control | The passing base skips both workers and the candidate. A missing required Security worker stops before any checks. Neither control dispatches a worker. |
+
+The CLI prints a private attempt directory under `target/replays/`. Run from the checkout root with the standard `target` directory. Linked output parents are refused. Each attempt keeps only `attempt.txt` and [stage records](teams.md#inspect-stage-timings) in `stages-v1.tsv`. The report binds the ID, version, case, configuration, baseline, role, offline mode and stage digest. Team names describe simulated bindings. Every dispatch is in memory. Temporary source copies are discarded. No evaluation enters `.factory/`, appears on the board or qualifies for delivery. Clean builds may remove replay evidence.
+
+Exit 0 and a final `state=complete` indicate a completed replay, including a simulated refusal. They award no score. Missing prerequisites produce `unavailable`. Execution errors produce `failed` when the report remains writable. Treat missing final state, truncated stages and a mismatched stage digest as incomplete. Invalid requests exit 2 and a failed replay exits 1.
+
+Run the host checks below to compare two executions of each case. The tests verify stage order, decisions, original file digests and zero launches of sentinel clients. They compare reports after removing attempt IDs, timings and the resulting stage digest. The host checks need a working Node runtime and run outside the isolated Rust suite because each replay starts its own sandbox.
+
+```sh
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/replay.rs -o target/replay-host
+./target/replay-host
+```
+
 ## Review a revision
 
 1. Recreate a minimal public example. Avoid copying run directories, prompts, credentials, private replies or project data. Record its origin and a single permitted source path. Keep a stable ID for the same task and increment its version when inputs or expected behaviour change. Give a genuinely different task a new ID.
