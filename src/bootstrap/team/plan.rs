@@ -25,7 +25,7 @@ pub fn plan(cmd: &str, args: &[OsString]) -> ExitCode {
     }
 }
 
-fn options(args: &[OsString]) -> Option<(&Path, Profile, Config<'_>, i32)> {
+pub(super) fn options(args: &[OsString]) -> Option<(&Path, Profile, Config<'_>, i32)> {
     let [project, root, kind, profile, flag, config, issue, number] = args else {
         return None;
     };
@@ -47,10 +47,10 @@ fn options(args: &[OsString]) -> Option<(&Path, Profile, Config<'_>, i32)> {
     ))
 }
 
-struct Inputs {
-    profile: Profile,
-    base: Files,
-    issue: github::Issue,
+pub(super) struct Inputs {
+    pub(super) profile: Profile,
+    pub(super) base: Files,
+    pub(super) issue: github::Issue,
 }
 
 impl Inputs {
@@ -62,7 +62,7 @@ impl Inputs {
         })
     }
 
-    fn header(&self) -> io::Result<String> {
+    pub(super) fn header(&self) -> io::Result<String> {
         Ok(format!(
             "profile={:?}\n{}base_sha256={}\n",
             self.profile,

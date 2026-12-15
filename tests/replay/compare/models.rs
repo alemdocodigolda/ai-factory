@@ -319,3 +319,27 @@ fn model_selection_counts_a_failed_confirmation_and_never_uses_an_alias() {
     }
     assert!(!out.contains("hypothetical="));
 }
+
+#[test]
+fn preview_keeps_simulated_model_evidence_out_of_executable_choices() {
+    let w = prepare();
+    fs::create_dir(w.0.join("src")).unwrap();
+    fs::create_dir(w.0.join("tests")).unwrap();
+    fs::write(w.0.join("src/lib.rs"), "pub fn run() {}").unwrap();
+    fs::write(w.0.join("Cargo.lock"), "").unwrap();
+    fs::write(w.0.join("case.rs"), "PRIVATE_MARKER").unwrap();
+    let command = "preview run --lang en --baseline full --max-calls 2 --allow codex@OpenAI,claude@Anthropic --limit codex@OpenAI,claude@Anthropic --defaults --recommend reviewer agents-count --left a.tsv --right b.tsv --prefer cost -- --project . --preset default --accept case.rs --file src/lib.rs Goal";
+    let args: Vec<_> = command.split_ascii_whitespace().collect();
+    let result = w.invoke_mode(&args, 1, "structured");
+    for expected in [
+        "historical",
+        "hypothetical=claude-sonnet-4-6",
+        "reason=simulated_only",
+        "model=unresolved",
+        "status=incomplete",
+    ] {
+        assert!(result.contains(expected), "{result}");
+    }
+    assert!(!result.contains("selection_sha256="));
+    assert_eq!(read(&w, "bin/claude.calls"), "called\n".repeat(8));
+}

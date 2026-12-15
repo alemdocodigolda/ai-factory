@@ -25,24 +25,10 @@ pub fn start(args: &[OsString], step: Step) -> ExitCode {
     {
         return verify::start(rest);
     }
-    let [project, root, flag, config, plan, id, approve, hash] = args else {
+    let Some((root, team, id, hash)) = options(args) else {
         return ExitCode::from(2);
     };
-    if [project, plan, approve].map(|s| s.to_str().unwrap_or_default())
-        != ["--project", "--plan", "--approve"]
-    {
-        return ExitCode::from(2);
-    }
-    let Some(team) = Config::parse(flag, config) else {
-        return ExitCode::from(2);
-    };
-    match resume(
-        Path::new(root),
-        team,
-        id.to_str().unwrap_or_default(),
-        hash.to_str().unwrap_or_default(),
-        step,
-    ) {
+    match resume(root, team, id, hash, step) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("Plano interrompido. {}", stops::describe(&err));
@@ -51,22 +37,41 @@ pub fn start(args: &[OsString], step: Step) -> ExitCode {
     }
 }
 
-struct Plan {
-    inputs: Inputs,
-    goal: String,
-    selected: Files,
-    digest: String,
+pub(in crate::bootstrap::team) fn options(
+    args: &[OsString],
+) -> Option<(&Path, Config<'_>, &str, &str)> {
+    let [project, root, flag, config, plan, id, approve, hash] = args else {
+        return None;
+    };
+    if [project, plan, approve].map(|s| s.to_str().unwrap_or_default())
+        != ["--project", "--plan", "--approve"]
+    {
+        return None;
+    }
+    Some((
+        Path::new(root),
+        Config::parse(flag, config)?,
+        id.to_str()?,
+        hash.to_str()?,
+    ))
 }
 
-struct Record {
+pub(in crate::bootstrap::team) struct Plan {
+    pub(in crate::bootstrap::team) inputs: Inputs,
+    goal: String,
+    selected: Files,
+    pub(in crate::bootstrap::team) digest: String,
+}
+
+pub(in crate::bootstrap::team) struct Record {
     text: String,
     digest: String,
-    profile: Profile,
-    path: PathBuf,
+    pub(in crate::bootstrap::team) profile: Profile,
+    pub(in crate::bootstrap::team) path: PathBuf,
 }
 
 impl Record {
-    fn open(root: &Path, id: &str) -> io::Result<Self> {
+    pub(in crate::bootstrap::team) fn open(root: &Path, id: &str) -> io::Result<Self> {
         let dir = run_dir(root, id)?;
         let text = project::regular(&dir.join("plan.txt"))?;
         let digest = project::sha256(text.as_bytes())?;
@@ -84,14 +89,29 @@ impl Record {
     }
 
     fn validate(&self, root: &Path) -> io::Result<Plan> {
-        let number =
-            github::number(field(&self.text, "issue")?).ok_or(Error::other("Issue inválida"))?;
-        let inputs = Inputs::read(root, self.profile, number)?;
+        self.bind(Inputs::read(root, self.profile, self.number()?)?)
+    }
+
+    pub(in crate::bootstrap::team) fn number(&self) -> io::Result<i32> {
+        github::number(field(&self.text, "issue")?).ok_or(Error::other("Issue inválida"))
+    }
+
+    pub(in crate::bootstrap::team) fn bind(&self, inputs: Inputs) -> io::Result<Plan> {
         let body = self
             .text
             .strip_prefix(&inputs.header()?)
             .ok_or(Error::other("A issue ou a base do plano mudou"))?;
         Plan::parse(inputs, body, self.digest.clone())
+    }
+
+    pub(in crate::bootstrap::team) fn approve(&self, approval: &str) -> io::Result<()> {
+        (approval == self.digest)
+            .then_some(())
+            .ok_or_else(|| stops::APPROVAL.error())
+    }
+
+    pub(in crate::bootstrap::team) fn test(&self, approval: &str) -> io::Result<String> {
+        reviewed(&self.path, &self.digest, approval)
     }
 
     fn reviewed_run<'a>(
@@ -100,7 +120,7 @@ impl Record {
         members: Vec<Member>,
         approval: &str,
     ) -> io::Result<Run<'a>> {
-        let test = reviewed(&self.path, &self.digest, approval)?;
+        let test = self.test(approval)?;
         self.validate(root)?
             .execution(root, members, test, approval)
     }
@@ -111,9 +131,7 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
     let members = team.members()?;
     match step {
         Step::Generate => {
-            if approval != record.digest {
-                return Err(stops::APPROVAL.error());
-            }
+            record.approve(approval)?;
             let qa = member(&members, "qa")?;
             record.validate(root)?.generate(root, &record.path, qa)
         }
@@ -145,7 +163,7 @@ impl Plan {
         })
     }
 
-    fn generate(&self, root: &Path, path: &Path, qa: &Member) -> io::Result<()> {
+    pub(in crate::bootstrap::team) fn vacant(path: &Path) -> io::Result<()> {
         let review = path.with_file_name("review.txt");
         for file in [path, &review] {
             require(
@@ -154,6 +172,11 @@ impl Plan {
                 "Já existe um teste ou revisão",
             )?;
         }
+        Ok(())
+    }
+
+    fn generate(&self, root: &Path, path: &Path, qa: &Member) -> io::Result<()> {
+        Self::vacant(path)?;
         super::super::Trace::qa(path)?.worker(qa, |call| {
             let answer = self.request_test(call)?;
             let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
@@ -199,7 +222,7 @@ impl Plan {
         Ok(())
     }
 
-    fn execution<'a>(
+    pub(in crate::bootstrap::team) fn execution<'a>(
         self,
         root: &'a Path,
         members: Vec<Member>,

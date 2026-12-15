@@ -94,6 +94,8 @@ Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fi
 
 Use [`factory compare`](docs/reference-cases.md#compare-matched-trials) to inspect gains, regressions, timings and cost coverage across two sets of recorded trials for the same role.
 
+[Preview a stage](docs/preview.md) with `factory preview` before deciding which roles, models and call limits to approve.
+
 [`factory recommend model`](docs/reference-cases.md#recommend-a-model-for-one-workload) checks two matched sets against the requested role, stage, workload and team. Simulations show hypothetical choices only.
 
 ## Inspect the installed roles
