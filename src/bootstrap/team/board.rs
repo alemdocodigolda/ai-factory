@@ -1,4 +1,5 @@
 mod decision;
+pub(in crate::bootstrap) mod efficiency;
 mod metrics;
 mod report;
 mod view;

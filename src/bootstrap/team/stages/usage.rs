@@ -120,7 +120,10 @@ pub(in super::super) fn number(value: &str) -> Option<u64> {
         .flatten()
 }
 
-pub(in super::super) fn micros(value: &str) -> Option<u64> {
+pub(in super::super) fn micros(value: &str, currency: &str) -> Option<u64> {
+    if currency.len() != 3 || !currency.bytes().all(|c| c.is_ascii_uppercase()) {
+        return None;
+    }
     let (units, part) = value.split_once('.').unwrap_or((value, ""));
     if part.len() > 6 || units.is_empty() {
         return None;

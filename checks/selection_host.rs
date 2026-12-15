@@ -212,3 +212,57 @@ fn manual_issue_is_rechecked_before_executing_a_reviewed_run() {
     assert!(report(&p, &next).ends_with("state=failed\n"));
     assert_eq!(read(p.0.join("src/a.mjs")), BEFORE);
 }
+
+#[test]
+fn comparing_two_selections_counts_a_refusal_and_never_asks_another_worker() {
+    let p = project();
+    node_project(&p);
+    p.stub("gh", r#"echo called > "$HOME/github"; exit 1"#);
+    fs::write(p.0.join("src/a.mjs"), BEFORE).unwrap();
+    fs::write(p.0.join("case.mjs"), TEST).unwrap();
+    let mut args = stage("run", "2");
+    args.drain(12..14);
+    args.extend([
+        "--preset",
+        "default",
+        "--accept",
+        "case.mjs",
+        "--file",
+        "src/a.mjs",
+        "Count",
+    ]);
+    let first = preview(&p, &args);
+    result(
+        command(&p, &first, &args)
+            .env("CODEX", CHANGE)
+            .env("CLAUDE", "APPROVE"),
+        0,
+    );
+    args.splice(12..12, ["--attempt", "refused"]);
+    let next = preview(&p, &args);
+    result(command(&p, &next, &args).env("CODEX", "REQUEST_CHANGES"), 1);
+    let summary = result(
+        p.cli().args([
+            "compare",
+            "--project",
+            ".",
+            "--baseline",
+            &first,
+            "--candidate",
+            &next,
+        ]),
+        0,
+    );
+    for marker in [
+        "comparison=matched stage=run profile=Node",
+        "checks=passed human=pending",
+        "state=failed stop=approval_refused",
+        "ceiling_reduction=0 call_reduction=1",
+        "verdict=regression",
+    ] {
+        assert!(summary.contains(marker), "{marker} missing from {summary}");
+    }
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
+    assert_eq!(read(p.0.join("src/a.mjs")), BEFORE);
+    assert!(!p.0.join("github").exists());
+}
