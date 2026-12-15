@@ -1,4 +1,4 @@
-mod report;
+pub(super) mod report;
 mod view;
 
 use super::{super::process::Temp, evidence::validate_id};

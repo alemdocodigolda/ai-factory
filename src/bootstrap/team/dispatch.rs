@@ -1,7 +1,7 @@
 use super::{Member, Run};
 use std::{
     fs,
-    io::{self, Error, Write},
+    io::{self, Write},
     path::Path,
 };
 
@@ -49,7 +49,7 @@ impl Run<'_> {
         };
         let prompt = member.prompt(&self.goal, format, context);
         writeln!(report, "dispatch={}", role.id)?;
-        (self.ask)(member.adapter, &prompt)
+        (self.ask)(member.adapter, &prompt).map_err(super::stops::provider)
     }
 }
 
@@ -88,7 +88,7 @@ pub(super) fn decision(
     if record(member, answer, dir, report)? {
         return Ok(());
     }
-    Err(Error::other(format!("Sem aprovação de {}", member.role.id)))
+    Err(super::stops::refusal(answer, member.role.id))
 }
 
 pub(super) fn record(
