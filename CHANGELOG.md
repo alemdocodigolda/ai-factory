@@ -2,9 +2,19 @@
 
 ## Unreleased
 
-- Added bilingual proposal review details and `factory decide` to record one local operator decision per issue run. Declines and requests for changes block delivery. Approval still requires a separate explicit delivery command.
+- Added local Kanban metrics for distinct tasks and attempts, stage durations, stop reasons and per-provider usage coverage in Portuguese and English.
+
+- Added private per-worker usage records linked to team attempts. Plain text remains the default. Optional `FACTORY_USAGE=structured` reads Codex JSONL and Claude JSON in the same invocation, preserving known counts and marking missing evidence unavailable.
+
+- Added automatic Crapper, Dryer and Mutator checks for changed Rust team proposals. The local board shows numeric summaries and delivery requires passing evidence for the reviewed candidate and test.
+
+- Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
+
+- Added `factory eligible` to list matching workers and exclusions for a stage, role and data scope without starting clients or changing manual team selection.
 
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
+
+- Added bilingual proposal review details and `factory decide` to record one local operator decision per issue run. Declines and requests for changes block delivery. Approval still requires a separate explicit delivery command.
 
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.
 
@@ -12,7 +22,13 @@
 
 - Added `factory feedback --history` to inspect one current observation, verified plan references, stage outcomes and the associated local review decision without changing evidence.
 
+- Added `factory qa verify` to report which issue criteria an approved Rust or Node test detects using reviewed faulty variants. It makes no AI calls and leaves manual runs unchanged.
+
+- Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
+
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
+
+- Added ten versioned reference cases with separate answer keys and offline checks for the Rust and Node examples.
 
 ## 1.0.0
 
