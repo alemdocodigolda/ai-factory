@@ -6,6 +6,10 @@ pub(super) struct Role {
 }
 
 impl Role {
+    pub fn default_name(&self) -> String {
+        format!("{}-01", self.id)
+    }
+
     pub fn required(&self) -> bool {
         matches!(self.id, "engineer" | "reviewer")
     }
@@ -81,7 +85,7 @@ pub fn template(preset: &str) -> Option<String> {
         ROLES
             .iter()
             .filter(|role| full || role.required())
-            .map(|role| format!("{0} {0}-01 {1}\n", role.id, role.adapter))
+            .map(|role| format!("{} {} {}\n", role.id, role.default_name(), role.adapter))
             .collect(),
     )
 }

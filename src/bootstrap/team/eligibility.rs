@@ -5,7 +5,7 @@ use super::{super::AGENTS, Adapter, Config, Member};
 use std::{collections::BTreeMap, ffi::OsString, process::ExitCode};
 
 // Additional prompt data in plan::prepare, Plan::request_test and Run::{implement, review}.
-fn scope(stage: &str, role: &str) -> Option<&'static str> {
+pub(super) fn scope(stage: &str, role: &str) -> Option<&'static str> {
     match (stage, role) {
         ("plan" | "run", "product") => Some("goal"),
         ("plan", "architect") => Some("paths"),
@@ -16,7 +16,7 @@ fn scope(stage: &str, role: &str) -> Option<&'static str> {
 }
 
 // Both reviewed text adapters are remote. New bindings require an explicit review.
-fn destination(adapter: &Adapter) -> Option<&'static str> {
+pub(super) fn destination(adapter: &Adapter) -> Option<&'static str> {
     match (adapter.id, adapter.provider) {
         ("codex", "OpenAI") => Some("codex@OpenAI"),
         ("claude", "Anthropic") => Some("claude@Anthropic"),
@@ -35,7 +35,7 @@ fn routes(value: &OsString) -> Option<Vec<&str>> {
         .collect()
 }
 
-struct Limits<'a> {
+pub(super) struct Limits<'a> {
     allow: Vec<&'a str>,
     limit: Vec<&'a str>,
 }
@@ -110,7 +110,7 @@ impl<'a> Query<'a> {
 }
 
 impl<'a> Limits<'a> {
-    fn parse(args: &'a [OsString]) -> Option<(Self, &'a [OsString])> {
+    pub(super) fn parse(args: &'a [OsString]) -> Option<(Self, &'a [OsString])> {
         let [allow, allowed, limit, project, options @ ..] = args else {
             return None;
         };
@@ -126,7 +126,7 @@ impl<'a> Limits<'a> {
         ))
     }
 
-    fn exclusion(&self, member: &Member, route: &str) -> Option<&'static str> {
+    pub(super) fn exclusion(&self, member: &Member, route: &str) -> Option<&'static str> {
         if self.allow.contains(&"local") || self.limit.contains(&"local") {
             return Some("exigido processamento local");
         }

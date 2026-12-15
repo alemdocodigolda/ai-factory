@@ -13,6 +13,7 @@ use std::{
 
 mod input;
 mod metrics;
+pub(in crate::bootstrap::team) mod models;
 mod revisions;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -36,6 +37,8 @@ struct Worker {
 }
 
 struct Trial {
+    started: Option<u64>,
+    reason: &'static str,
     id: String,
     outcome: &'static str,
     process: &'static str,

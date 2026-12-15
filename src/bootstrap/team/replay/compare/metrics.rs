@@ -43,26 +43,36 @@ pub(super) fn parse(text: &str, role: &str, w: &Worker) -> Option<Usage> {
     Some(Usage { tokens, cost })
 }
 
-fn median(mut data: Vec<u64>) -> String {
+pub(super) fn middle(mut data: Vec<u64>) -> Option<u128> {
     if data.is_empty() {
-        return "unavailable".into();
+        return None;
     }
     data.sort_unstable();
-    let sum = u128::from(data[(data.len() - 1) / 2]) + u128::from(data[data.len() / 2]);
+    Some(u128::from(data[(data.len() - 1) / 2]) + u128::from(data[data.len() / 2]))
+}
+
+fn median(data: Vec<u64>) -> String {
+    let Some(sum) = middle(data) else {
+        return "unavailable".into();
+    };
     format!("{}{}", sum / 2, if sum % 2 == 1 { ".5" } else { "" })
 }
 
-fn costs(rows: &[&Trial], successes: usize) -> String {
+pub(super) fn totals<'a>(rows: &[&'a Trial]) -> BTreeMap<&'a String, (u128, usize)> {
     let mut currencies = BTreeMap::new();
     for (unit, n) in rows.iter().filter_map(|t| t.usage.cost.as_ref()) {
         let (total, known) = currencies.entry(unit).or_insert((0u128, 0usize));
         *total += u128::from(*n);
         *known += 1;
     }
+    currencies
+}
+
+fn costs(rows: &[&Trial], successes: usize) -> String {
     let count = rows.len();
     let mut result = String::new();
     let mut rate = "unavailable".into();
-    for (unit, (total, known)) in currencies {
+    for (unit, (total, known)) in totals(rows) {
         result.push_str(&format!("cost={} {unit}({known}/{count}) ", amount(total)));
         if known == count && successes != 0 {
             let n = successes as u128;
@@ -90,19 +100,19 @@ fn tokens(rows: &[&Trial], index: usize) -> String {
     format!("{value}({known}/{})", rows.len())
 }
 
-fn side(name: &str, w: &Worker, rows: Vec<&Trial>) {
+pub(super) fn side(name: &str, w: &Worker, rows: Vec<&Trial>) -> String {
     let n = rows.len();
     let count = |test: fn(&Trial) -> bool| rows.iter().filter(|t| test(t)).count();
     let verified = count(Trial::verified);
     let elapsed = rows.iter().filter_map(|t| t.elapsed).collect::<Vec<_>>();
-    println!(
+    let worker = format!(
         "side={name} worker_sha256={} adapter={} provider={} model={}",
         w.digest,
         w.adapter,
         w.provider,
         w.model.unwrap_or("unverified")
     );
-    println!(
+    let results = format!(
         "verified={verified}/{n} outcome_pass={}/{n} outcome_fail={}/{n} inconclusive={}/{n} violations={}/{n} process_inconclusive={}/{n} failed={}/{n} timeouts={}/{n}",
         count(|t| t.outcome == "pass"),
         count(|t| t.outcome == "fail"),
@@ -113,15 +123,15 @@ fn side(name: &str, w: &Worker, rows: Vec<&Trial>) {
         count(|t| t.timeout)
     );
     let measured = elapsed.len();
-    println!("median_ms={}({measured}/{n})", median(elapsed));
-    println!(
-        "input_tokens={} output_tokens={} cache_read={} cache_creation={} {}",
+    format!(
+        "{worker}\n{results}\nmedian_ms={}({measured}/{n})\ninput_tokens={} output_tokens={} cache_read={} cache_creation={} {}",
+        median(elapsed),
         tokens(&rows, 0),
         tokens(&rows, 1),
         tokens(&rows, 2),
         tokens(&rows, 3),
         costs(&rows, verified)
-    );
+    )
 }
 
 pub(super) fn change(a: &Trial, b: &Trial) -> &'static str {
@@ -169,8 +179,14 @@ pub(super) fn summary(left: &Worker, right: &Worker, pairs: &[(&Key, &Trial, &Tr
         number("unchanged"),
         number("inconclusive")
     );
-    side("left", left, pairs.iter().map(|p| p.1).collect());
-    side("right", right, pairs.iter().map(|p| p.2).collect());
+    println!(
+        "{}",
+        side("left", left, pairs.iter().map(|p| p.1).collect())
+    );
+    println!(
+        "{}",
+        side("right", right, pairs.iter().map(|p| p.2).collect())
+    );
 }
 #[cfg(test)]
 pub(super) mod tests {
@@ -178,6 +194,8 @@ pub(super) mod tests {
 
     pub(in super::super) fn trial(outcome: &'static str, process: &'static str) -> Trial {
         Trial {
+            started: None,
+            reason: "test",
             id: "test".into(),
             outcome,
             process,

@@ -84,18 +84,22 @@ fn usage(e: &Entry<'_>, role: &str, w: &Worker) -> Result<metrics::Usage> {
     metrics::parse(values, role, w).ok_or("stale_usage")
 }
 
-fn quality(a: &Attempt, id: &str, version: Option<&guidance::Version<'_>>) -> Result<&'static str> {
+fn quality(
+    a: &Attempt,
+    id: &str,
+    version: Option<&guidance::Version<'_>>,
+) -> Result<(&'static str, &'static str)> {
     if let Some(v) = version {
         v.validate(&Path::new("target/replays").join(id), &a.report)
             .map_err(|_| "invalid_guidance")?;
     } else if a.report.lines().any(|s| s.starts_with("guidance_")) {
         return Err("unexpected_guidance");
     }
-    let outcome = outcome::compare(a, version)
-        .map_err(|_| "stale_evidence")?
-        .0;
+    let outcome = outcome::compare(a, version).map_err(|_| "stale_evidence")?;
     if version.is_some() {
-        return revisions::grade(a).map_err(|_| "invalid_guidance");
+        return revisions::grade(a)
+            .map(|v| (v, outcome.1))
+            .map_err(|_| "invalid_guidance");
     }
     Ok(outcome)
 }
@@ -106,13 +110,17 @@ fn observe(
     w: &Worker,
     version: Option<&guidance::Version<'_>>,
 ) -> Result<Trial> {
-    let outcome = quality(a, e.id, version)?;
+    let (outcome, reason) = quality(a, e.id, version)?;
     let process = match process::assess(a) {
         process::Verdict::Pass(_) => "pass",
         process::Verdict::Violation(..) => "violation",
         process::Verdict::Inconclusive => "inconclusive",
     };
     Ok(Trial {
+        reason,
+        started: field(&a.report, "started_unix")
+            .ok()
+            .and_then(|s| s.parse().ok()),
         id: e.id.into(),
         outcome,
         process,
@@ -124,12 +132,12 @@ fn observe(
     })
 }
 
-fn attempt(e: &Entry<'_>, role: &str) -> Result<Option<Attempt<'static>>> {
+fn attempt(e: &Entry<'_>, role: &str, reject_control: bool) -> Result<Option<Attempt<'static>>> {
     let a = Attempt::read(e.id).map_err(|_| "stale_evidence")?;
     if project::sha256(a.report.as_bytes()).map_err(|_| "stale_evidence")? != e.report {
         return Err("stale_evidence");
     }
-    if a.case.role == "control" {
+    if a.case.role == "control" && !reject_control {
         println!("excluded_control={}", e.id);
         return Ok(None);
     }
@@ -157,14 +165,34 @@ pub(super) fn read(
             v.header.trim_end()
         );
     }
+    table(&text, Some(side), role, ids, version)
+}
+
+pub(super) fn table(
+    text: &str,
+    side: Option<&str>,
+    role: &str,
+    ids: &mut BTreeSet<String>,
+    version: Option<&guidance::Version<'_>>,
+) -> Result<(Rows, Worker, String)> {
     if !text.ends_with('\n') {
         return Err("manifest");
     }
     let mut rows = Rows::new();
     let mut config = None;
     for (index, line) in text.lines().enumerate() {
-        let v = insert(&mut rows, &mut config, ids, role, line, version);
-        if v.is_err() {
+        let v = insert(
+            &mut rows,
+            &mut config,
+            ids,
+            role,
+            line,
+            version,
+            side.is_none(),
+        );
+        if v.is_err()
+            && let Some(side) = side
+        {
             println!("manifest={side} line={}", index + 1);
         }
         v?;
@@ -180,15 +208,13 @@ fn insert(
     role: &str,
     line: &str,
     version: Option<&guidance::Version<'_>>,
+    strict: bool,
 ) -> Result<()> {
     let e = entry(line).ok_or("manifest")?;
     if !ids.insert(e.id.into()) {
         return Err("duplicate_attempt");
     }
-    let Some(a) = attempt(&e, role)? else {
-        if version.is_some() {
-            return Err("wrong_role");
-        }
+    let Some(a) = attempt(&e, role, strict || version.is_some())? else {
         return Ok(());
     };
     let w = worker(&a.report).map_err(|_| "stale_evidence")?;
@@ -198,7 +224,10 @@ fn insert(
         repetition: e.repetition,
         environment: e.environment.into(),
     };
-    let trial = observe(&e, &a, &w, version)?;
+    let mut trial = observe(&e, &a, &w, version)?;
+    if strict {
+        models::check(&mut trial, &a);
+    }
     if rows.insert(key, trial).is_some() {
         return Err("duplicate_case");
     }
