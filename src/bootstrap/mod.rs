@@ -24,7 +24,7 @@ use std::{
 use task::Task;
 pub use team::board::board;
 pub use team::delivery::deliver;
-pub use team::eligibility::eligible;
+pub use team::eligibility::{eligible, recommend};
 pub use team::plan::plan;
 use validate::ResultSet;
 

@@ -4,14 +4,14 @@ use std::{env, process::ExitCode};
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).collect::<Vec<_>>().into_iter();
-    let usage = "factory doctor [--lang pt|en] [--github]\nfactory board --project <dir> [--run <id>] [--lang pt|en] [--watch]\nfactory agents list\nfactory roles list\nfactory teams show <default|full>\nfactory eligible <plan|qa|run> <role> <goal|paths|source|diff> --allow <routes> --limit <routes> [--worker <name>] [--model <id>] (--preset <name> | --team <path>)...\nfactory plan --project <dir> --profile rust|node (--preset full | --team <path>) --issue <number>\nfactory qa --project <dir> (--preset full | --team <path>) --plan <id> --approve <plan-sha256>\nfactory run --project <dir> (--preset default|full | --team <path>) [--require-security] --plan <id> --approve <review-sha256>\nfactory run --project <dir> (--preset default|full | --team <path>) [--require-security] --accept <test> --file <src> [--file <src> ...] (\"<goal>\" | --issue <number>)\nfactory deliver --project <dir> --run <id> --approve <report-sha256> --commit --push --draft-pr\nfactory run --project . --agent <id> \"Implementa factory version\"";
+    let usage = "factory doctor [--lang pt|en] [--github]\nfactory board --project <dir> [--run <id>] [--lang pt|en] [--watch]\nfactory agents list\nfactory roles list\nfactory teams show <default|full>\nfactory eligible <plan|qa|run> <role> <goal|paths|source|diff> --allow <routes> --limit <routes> [--worker <name>] [--model <id>] (--preset <name> | --team <path>)...\nfactory recommend <planned|manual> --allow <routes> --limit <routes> [--require <role>]... [--require-security] [--independent-review] [--preset <name> | --team <path>]\nfactory plan --project <dir> --profile rust|node (--preset full | --team <path>) --issue <number>\nfactory qa --project <dir> (--preset full | --team <path>) --plan <id> --approve <plan-sha256>\nfactory run --project <dir> (--preset default|full | --team <path>) [--require-security] --plan <id> --approve <review-sha256>\nfactory run --project <dir> (--preset default|full | --team <path>) [--require-security] --accept <test> --file <src> [--file <src> ...] (\"<goal>\" | --issue <number>)\nfactory deliver --project <dir> --run <id> --approve <report-sha256> --commit --push --draft-pr\nfactory run --project . --agent <id> \"Implementa factory version\"";
     let invalid = || {
         eprintln!("{usage}");
         ExitCode::from(2)
     };
     match args.next().as_deref().and_then(|a| a.to_str()) {
         Some("board") => return bootstrap::board(args.as_slice()),
-        Some(command @ ("agents" | "roles" | "teams" | "--help" | "eligible")) => {
+        Some(command @ ("agents" | "roles" | "teams" | "--help" | "eligible" | "recommend")) => {
             return info(command, args.as_slice(), usage).unwrap_or_else(invalid);
         }
         Some(cmd @ ("plan" | "qa")) => return bootstrap::plan(cmd, args.as_slice()),
@@ -29,6 +29,7 @@ fn main() -> ExitCode {
 
 fn info(command: &str, args: &[std::ffi::OsString], usage: &str) -> Option<ExitCode> {
     match (command, args) {
+        ("recommend", _) => return Some(bootstrap::recommend(args)),
         ("eligible", _) => return Some(bootstrap::eligible(args)),
         ("agents", [action]) if action == "list" => return Some(bootstrap::agents()),
         ("--help", _) => println!("{usage}"),

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `factory recommend` for offline role selection, with separate planning, QA and execution limits, explicit specialist and reviewer constraints, and reasons for blocked recommendations.
 - Added `factory eligible` to list matching workers and exclusions for a stage, role and data scope without starting clients or changing manual team selection.
 
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.

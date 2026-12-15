@@ -1,3 +1,6 @@
+mod recommend;
+pub use recommend::recommend;
+
 use super::{super::AGENTS, Adapter, Config, Member};
 use std::{collections::BTreeMap, ffi::OsString, process::ExitCode};
 
@@ -32,26 +35,24 @@ fn routes(value: &OsString) -> Option<Vec<&str>> {
         .collect()
 }
 
-struct Query<'a> {
-    role: &'a str,
+struct Limits<'a> {
     allow: Vec<&'a str>,
     limit: Vec<&'a str>,
+}
+
+struct Query<'a> {
+    role: &'a str,
+    limits: Limits<'a>,
     worker: Option<&'a str>,
     model: bool,
     teams: Vec<Config<'a>>,
 }
 
 fn parse<'a>(role: &'a str, args: &'a [OsString]) -> Option<Query<'a>> {
-    let [allow, allowed, limit, project, options @ ..] = args else {
-        return None;
-    };
-    if allow != "--allow" || limit != "--limit" {
-        return None;
-    }
+    let (limits, options) = Limits::parse(args)?;
     let mut query = Query {
         role,
-        allow: routes(allowed)?,
-        limit: routes(project)?,
+        limits,
         worker: None,
         model: false,
         teams: Vec::new(),
@@ -104,6 +105,28 @@ impl<'a> Query<'a> {
         if self.model {
             return Some("modelo não verificável");
         }
+        self.limits.exclusion(member, route)
+    }
+}
+
+impl<'a> Limits<'a> {
+    fn parse(args: &'a [OsString]) -> Option<(Self, &'a [OsString])> {
+        let [allow, allowed, limit, project, options @ ..] = args else {
+            return None;
+        };
+        if allow != "--allow" || limit != "--limit" {
+            return None;
+        }
+        Some((
+            Self {
+                allow: routes(allowed)?,
+                limit: routes(project)?,
+            },
+            options,
+        ))
+    }
+
+    fn exclusion(&self, member: &Member, route: &str) -> Option<&'static str> {
         if self.allow.contains(&"local") || self.limit.contains(&"local") {
             return Some("exigido processamento local");
         }
