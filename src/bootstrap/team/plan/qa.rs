@@ -133,11 +133,15 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
         Step::Generate => {
             record.approve(approval)?;
             let qa = member(&members, "qa")?;
-            record.validate(root)?.generate(root, &record.path, qa)
+            record
+                .validate(root)?
+                .generate(root, &record.path, qa, None)
         }
-        Step::Run { protected } => record
-            .reviewed_run(root, members, approval)?
-            .start(Some(id), protected),
+        Step::Run { protected } => {
+            record
+                .reviewed_run(root, members, approval)?
+                .start(Some(id), protected, None)
+        }
     }
 }
 
@@ -175,14 +179,22 @@ impl Plan {
         Ok(())
     }
 
-    fn generate(&self, root: &Path, path: &Path, qa: &Member) -> io::Result<()> {
+    pub(in super::super) fn generate(
+        &self,
+        root: &Path,
+        path: &Path,
+        qa: &Member,
+        selection: Option<super::super::selection::Approval>,
+    ) -> io::Result<()> {
         Self::vacant(path)?;
-        super::super::Trace::qa(path)?.worker(qa, |call| {
-            let answer = self.request_test(call)?;
-            let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
-            self.inputs.verify(root)?;
-            self.save(path, test)
-        })
+        super::super::Trace::qa(path)?
+            .selected(selection)?
+            .worker(qa, |call| {
+                let answer = self.request_test(call)?;
+                let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
+                self.inputs.verify(root)?;
+                self.save(path, test)
+            })
     }
 
     fn request_test(&self, qa: super::super::Call<'_>) -> io::Result<String> {
@@ -379,7 +391,7 @@ mod tests {
             .into())
         });
         for _ in 0..2 {
-            run.start(Some("factory.0123456789"), false).unwrap();
+            run.start(Some("factory.0123456789"), false, None).unwrap();
         }
         let dirs: Vec<_> = fs::read_dir(root.join(".factory"))
             .unwrap()

@@ -24,6 +24,8 @@
 
 - Added `factory feedback --project <dir> --recurring` to compare distinct attempts and tasks, verify matching stop references and keep ambiguous evidence and human challenges separate from problem counts.
 
+- Added optional `factory select --approve` for one reviewed stage, with a single-use receipt, a call limit and independent plan, test and delivery approvals.
+
 - Added `factory recommend` for offline role selection, with separate planning, QA and execution limits, explicit specialist and reviewer constraints, and reasons for blocked recommendations.
 - Added local Kanban metrics for distinct tasks and attempts, stage durations, stop reasons and per-provider usage coverage in Portuguese and English.
 

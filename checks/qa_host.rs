@@ -1,7 +1,8 @@
 // Compile as a separate host test so that replay can enter the normal macOS sandbox.
 include!("../tests/planning.rs");
+mod selection_host;
 
-fn manual_node(p: &Project, test: &str) {
+fn node_project(p: &Project) {
     fs::write(p.0.join("package.json"), "{}").unwrap();
     let node = std::env::split_paths(&std::env::var_os("PATH").unwrap())
         .map(|p| p.join("node"))
@@ -13,6 +14,10 @@ fn manual_node(p: &Project, test: &str) {
         "import test from 'node:test'; test('one',()=>{}); test('two',()=>{});",
     )
     .unwrap();
+}
+
+fn manual_node(p: &Project, test: &str) {
+    node_project(p);
     fs::write(p.0.join("manual.mjs"), test).unwrap();
     let run = p
         .cli()
@@ -43,21 +48,25 @@ fn manual_node(p: &Project, test: &str) {
     assert!(!p.0.join("calls").exists());
 }
 
+fn rust_project(p: &Project) {
+    fs::write(
+        p.0.join("Cargo.toml"),
+        "[package]\nname='probe'\nversion='1.0.0'\nedition='2024'\n[workspace]\n",
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("Cargo.lock"),
+        "version = 4\n[[package]]\nname = \"probe\"\nversion = \"1.0.0\"\n",
+    )
+    .unwrap();
+}
+
 fn host_case(profile: &str, file: &str, source: &str, test: &str, broken: &str) {
     let p = Project::new();
     fs::write(p.0.join(file), source).unwrap();
     let goal = "Check boundary\n## Acceptance\n- CA-01 · Reject late startup";
     if profile == "rust" {
-        fs::write(
-            p.0.join("Cargo.toml"),
-            "[package]\nname='probe'\nversion='1.0.0'\nedition='2024'\n[workspace]\n",
-        )
-        .unwrap();
-        fs::write(
-            p.0.join("Cargo.lock"),
-            "version = 4\n[[package]]\nname = \"probe\"\nversion = \"1.0.0\"\n",
-        )
-        .unwrap();
+        rust_project(&p);
     } else {
         manual_node(&p, test);
     }

@@ -26,19 +26,24 @@ pub(in crate::bootstrap::team) fn identity(
     )
     .into_bytes();
     if let Some(path) = path {
-        let stat = path.metadata()?;
-        fields.extend(path.as_os_str().as_encoded_bytes());
-        for v in [
-            stat.dev(),
-            stat.ino(),
-            stat.len(),
-            stat.ctime() as u64,
-            stat.ctime_nsec() as u64,
-        ] {
-            fields.extend(v.to_le_bytes());
-        }
+        program(&mut fields, path)?;
     }
     project::sha256(&fields)
+}
+
+pub(in crate::bootstrap::team) fn program(fields: &mut Vec<u8>, path: &Path) -> io::Result<()> {
+    let stat = path.metadata()?;
+    fields.extend(path.as_os_str().as_encoded_bytes());
+    for v in [
+        stat.dev(),
+        stat.ino(),
+        stat.len(),
+        stat.ctime() as u64,
+        stat.ctime_nsec() as u64,
+    ] {
+        fields.extend(v.to_le_bytes());
+    }
+    Ok(())
 }
 
 fn client_status(answer: &io::Result<String>) -> &'static str {
@@ -80,11 +85,12 @@ impl Permit {
             "O cliente mudou",
         )?;
         let (answer, reported) = call.invoke(path, prompt, self.model);
-        Self::response(member.role.id, report, answer, self.model, reported)
+        let proposal = (member.role.id != "reviewer").then_some(member.role.id);
+        Self::response(proposal, report, answer, self.model, reported)
     }
 
-    fn response(
-        role: &str,
+    pub(in crate::bootstrap::team) fn response(
+        proposal: Option<&str>,
         report: &mut File,
         answer: io::Result<String>,
         requested: Option<&str>,
@@ -95,7 +101,9 @@ impl Permit {
             record_model(report, requested, reported, answer.is_ok())?;
         }
         let answer = answer.map_err(stops::provider)?;
-        if answer == "REQUEST_CHANGES" && role != "reviewer" {
+        if let Some(role) = proposal
+            && answer == "REQUEST_CHANGES"
+        {
             writeln!(report, "result=refused")?;
             return Err(stops::refusal(&answer, role));
         }
@@ -411,7 +419,7 @@ mod tests {
         let file = tmp.path.join("attempt.txt");
         let mut report = private(&file).unwrap();
         assert_eq!(
-            Permit::response("engineer", &mut report, result, None, None)
+            Permit::response(Some("engineer"), &mut report, result, None, None)
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::TimedOut
@@ -428,7 +436,7 @@ mod tests {
             let mut report = private(&file).unwrap();
             let failed = Err(Error::from(io::ErrorKind::TimedOut));
             assert_eq!(
-                Permit::response("engineer", &mut report, failed, model, reported)
+                Permit::response(Some("engineer"), &mut report, failed, model, reported)
                     .unwrap_err()
                     .kind(),
                 io::ErrorKind::TimedOut

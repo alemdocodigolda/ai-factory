@@ -38,11 +38,7 @@ impl Run<'_> {
         self.verify(self.root, &self.base)?;
         let member = call.member;
         let prompt = member.dispatch_prompt(&self.goal, context);
-        writeln!(report, "dispatch={}", member.role.id)?;
-        if let Some(permit) = &member.permit {
-            return permit.invoke(call, &prompt, report);
-        }
-        call.ask(self.simulate, &prompt)
+        call.ask(self.simulate, &prompt, Some(report))
             .map_err(super::stops::provider)
     }
 }

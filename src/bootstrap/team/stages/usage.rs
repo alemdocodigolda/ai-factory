@@ -11,11 +11,41 @@ use std::{
 pub(in crate::bootstrap::team) struct Call<'a> {
     pub member: &'a Member,
     pub(super) file: Option<&'a mut File>,
+    pub(super) selection: Option<&'a mut super::super::selection::Approval>,
 }
 
 impl Call<'_> {
-    pub fn ask(self, simulate: Option<Propose>, prompt: &str) -> io::Result<String> {
-        let adapter = self.member.adapter;
+    pub fn ask(
+        mut self,
+        simulate: Option<Propose>,
+        prompt: &str,
+        report: Option<&mut File>,
+    ) -> io::Result<String> {
+        let member = self.member;
+        let selected = self
+            .selection
+            .take()
+            .map(|approval| approval.authorize(member))
+            .transpose()?;
+        // Run decisions (including Security) record their own refusals.
+        let proposal = report.is_none() || member.role.id == "engineer";
+        if let Some(file) = report {
+            writeln!(file, "dispatch={}", member.role.id)?;
+            if let Some(permit) = &member.permit {
+                return permit.invoke(self, prompt, file);
+            }
+        }
+        if let Some((receipt, path, model)) = selected {
+            let (answer, reported) = self.invoke(path, prompt, model);
+            return super::super::replay::trial::Permit::response(
+                proposal.then_some(member.role.id),
+                receipt,
+                answer,
+                model,
+                reported,
+            );
+        }
+        let adapter = member.adapter;
         if let Some(simulate) = simulate {
             return self.complete(simulate(adapter, prompt), &[]);
         }

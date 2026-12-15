@@ -1,6 +1,6 @@
 pub(super) mod reader;
 pub(super) mod usage;
-use super::{Member, evidence::validate_id};
+use super::{Member, evidence::validate_id, selection::Approval};
 use crate::bootstrap::process::Temp;
 use std::{
     fs::File,
@@ -15,6 +15,8 @@ pub(super) struct Trace {
     file: File,
     usage: File,
     evaluation: bool,
+    header: String,
+    selection: Option<Approval>,
 }
 
 fn id(dir: &Path) -> io::Result<&str> {
@@ -51,20 +53,31 @@ impl Trace {
     }
 
     fn open(dir: &Path, name: &str, phase: &str, attempt: &str, plan: &str) -> io::Result<Self> {
+        let header = format!("v1\t{phase}\t{attempt}\t{plan}");
         let create = |name: &str| -> io::Result<File> {
             let mut file = File::options()
                 .create_new(true)
                 .write(true)
                 .mode(0o600)
                 .open(dir.join(name))?;
-            writeln!(file, "v1\t{phase}\t{attempt}\t{plan}")?;
+            writeln!(file, "{header}")?;
             Ok(file)
         };
         Ok(Self {
             evaluation: false,
             file: create(name)?,
             usage: create(&format!("usage-{attempt}.tsv"))?,
+            header,
+            selection: None,
         })
+    }
+
+    pub(super) fn selected(mut self, mut selection: Option<Approval>) -> io::Result<Self> {
+        if let Some(approval) = &mut selection {
+            writeln!(approval.record, "trace={}", self.header)?;
+        }
+        self.selection = selection;
+        Ok(self)
     }
 
     pub(super) fn satisfied(&mut self) -> io::Result<()> {
@@ -78,6 +91,7 @@ impl Trace {
     ) -> io::Result<T> {
         let call = Call {
             member,
+            selection: self.selection.as_mut(),
             // Simulated collaborators have stages but never incur adapter usage.
             file: (!self.evaluation || member.permit.is_some()).then_some(&mut self.usage),
         };
