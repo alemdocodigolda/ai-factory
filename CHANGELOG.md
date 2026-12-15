@@ -21,6 +21,8 @@
 
 - Added `factory feedback` to record private observations and corrections against a specific local run and report, with no change to approvals or worker inputs.
 
+- Added `factory feedback --history` to inspect one current observation, verified plan references, stage outcomes and the associated local review decision without changing evidence.
+
 - Added `factory qa verify` to report which issue criteria an approved Rust or Node test detects using reviewed faulty variants. It makes no AI calls and leaves manual runs unchanged.
 
 - Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
