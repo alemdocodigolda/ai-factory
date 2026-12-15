@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added local review, approval and withdrawal of improved QA guidance. Each stage still requires an explicit selection and separate approval.
+
 - Added `factory compare --project` for two explicitly selected local attempts. It reconciles dispatches, timings and evidenced costs, flags regressions and keeps human acceptance separate.
 
 - Added `factory preview` to check a stage, data destinations, model choices and call limits offline. The review digest grants no permission to run.

@@ -363,3 +363,33 @@ fn compare_requires_the_same_requested_and_verified_model_on_every_trial() {
 
 #[path = "compare/models.rs"]
 mod models;
+
+#[test]
+fn unavailable_guidance_cannot_be_approved_or_withdrawn() {
+    let w = fixture();
+    let review = [
+        "guidance",
+        "--plan",
+        ".factory/missing.tsv",
+        "--left",
+        "a.tsv",
+        "--right",
+        "b.tsv",
+    ];
+    let key = "a".repeat(64);
+    assert_eq!(w.invoke(&review, 1), "guidance=unavailable\n");
+    for flag in ["--approve", "--decline"] {
+        let mut args = review.to_vec();
+        args.extend([flag, &key]);
+        assert_eq!(w.invoke(&args, 1), "guidance=unavailable\n");
+    }
+    assert_eq!(
+        w.invoke(&["guidance", "--project", ".", "--withdraw", &key], 1),
+        "guidance=unavailable\n"
+    );
+    assert!(
+        w.invoke(&["guidance", "--project", ".", "--grant", &key], 2)
+            .is_empty()
+    );
+    assert!(!w.0.join(".factory").exists());
+}

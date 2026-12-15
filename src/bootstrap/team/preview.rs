@@ -23,6 +23,7 @@ pub(super) struct Selection<'a> {
     pub(super) max_calls: usize,
     pub(super) context_sha256: String,
     pub(super) selection_sha256: String,
+    pub(super) guidance: Option<replay::guidance::Lease>,
 }
 
 enum Choice<'a> {
@@ -37,6 +38,7 @@ struct Options<'a> {
     issue: Option<&'a Path>,
     models: BTreeMap<&'a str, Choice<'a>>,
     evidence: Vec<String>,
+    guidance: Option<&'a [OsString]>,
     attempt: Option<&'a str>,
     en: bool,
     baseline: &'a str,
@@ -77,6 +79,7 @@ fn options(args: &[OsString]) -> io::Result<(&str, Options<'_>, &[OsString])> {
         issue: None,
         models: BTreeMap::new(),
         evidence: Vec::new(),
+        guidance: None,
         attempt: None,
         en: english(language)?,
         baseline: preset.to_str().ok_or(Error::other("baseline"))?,
@@ -110,7 +113,7 @@ impl<'a> Options<'a> {
                     self.flag(flag)?;
                     rest
                 }
-                Some("--recommend") => self.recommend(rest)?,
+                Some("--recommend" | "--guidance") => self.proof(flag, rest)?,
                 _ => self.pair(flag, rest)?,
             };
         }
@@ -120,6 +123,18 @@ impl<'a> Options<'a> {
     fn pair(&mut self, flag: &OsString, args: &'a [OsString]) -> io::Result<&'a [OsString]> {
         let (value, tail) = args.split_first().ok_or(Error::other("option"))?;
         self.option(flag, value)?;
+        Ok(tail)
+    }
+
+    fn proof(&mut self, flag: &OsString, args: &'a [OsString]) -> io::Result<&'a [OsString]> {
+        if flag == "--recommend" {
+            return self.recommend(args);
+        }
+        let (request, tail) = args.split_at_checked(5).ok_or(Error::other("guidance"))?;
+        require(
+            self.guidance.replace(request).is_none(),
+            "duplicate_guidance",
+        )?;
         Ok(tail)
     }
 
@@ -361,10 +376,15 @@ impl Selection<'_> {
 
 pub(super) fn prepare(args: &[OsString]) -> io::Result<Selection<'_>> {
     let (stage, mut opt, command) = options(args)?;
-    let (root, job) = Job::read(stage, command, opt.issue, opt.protected)?;
+    let (root, mut job) = Job::read(stage, command, opt.issue, opt.protected)?;
     opt.describe(stage, &job)?;
     let workers = opt.assignments(stage, &job)?;
+    let guidance = opt
+        .guidance
+        .map(|request| replay::guidance::select(root, &mut job, &workers, request))
+        .transpose()?;
     let mut selection = Selection {
+        guidance,
         root,
         stage,
         job,
@@ -409,6 +429,42 @@ fn reason(error: &io::Error) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guidance_requires_five_explicit_fields_once() {
+        let options_for = |tail: &[&str]| {
+            let args = [
+                "qa",
+                "--lang",
+                "en",
+                "--baseline",
+                "full",
+                "--max-calls",
+                "1",
+                "--allow",
+                "claude@Anthropic",
+                "--limit",
+                "claude@Anthropic",
+            ]
+            .iter()
+            .chain(tail)
+            .chain(["--"].iter())
+            .map(OsString::from)
+            .collect::<Vec<_>>();
+            options(&args).is_ok()
+        };
+        let request = [
+            "--guidance",
+            "qa-deadline",
+            "id",
+            "plan",
+            "current",
+            "proposed",
+        ];
+        assert!(options_for(&request));
+        assert!(!options_for(&request[..5]));
+        assert!(!options_for(&[request, request].concat()));
+    }
+
     #[test]
     fn review_fields_keep_boundaries_and_empty_arguments() {
         let mut bytes = Vec::new();

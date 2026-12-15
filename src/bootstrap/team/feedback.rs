@@ -156,7 +156,7 @@ fn check_report(root: &Path, run: &str, hash: &str) -> io::Result<String> {
     Ok(report)
 }
 
-fn journal(path: &Path, create: bool) -> io::Result<File> {
+pub(super) fn journal(path: &Path, create: bool) -> io::Result<File> {
     let mut options = File::options();
     options.read(true).append(true).mode(0o600);
     if !create {

@@ -1,7 +1,7 @@
 pub(super) mod attempt;
 pub(in crate::bootstrap) mod compare;
 mod fixtures;
-mod guidance;
+pub(in crate::bootstrap) mod guidance;
 mod outcome;
 pub(in super::super) mod process;
 pub(super) mod qualify;

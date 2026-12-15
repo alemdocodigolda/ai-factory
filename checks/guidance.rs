@@ -230,6 +230,14 @@ fn revision_compares_independent_cases_and_never_activates_a_simulation() {
     ] {
         assert!(out.contains(expected), "{out}");
     }
+    let mut review = COMPARE;
+    review[..2].copy_from_slice(&["guidance", "--plan"]);
+    assert_eq!(invoke(&p, &review, 1), "guidance=unavailable\n");
+    let mut approval = review.to_vec();
+    let key = "a".repeat(64);
+    approval.extend(["--approve", &key]);
+    assert_eq!(invoke(&p, &approval, 1), "guidance=unavailable\n");
+    assert!(!p.0.join(".factory/guidance-qa-deadline.tsv").exists());
     let mut plain = COMPARE;
     plain[1] = "--role";
     plain[2] = "qa";

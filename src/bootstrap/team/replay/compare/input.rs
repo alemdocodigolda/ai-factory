@@ -155,17 +155,9 @@ pub(super) fn read(
     side: &str,
     role: &str,
     ids: &mut BTreeSet<String>,
-    version: Option<&guidance::Version<'_>>,
 ) -> Result<(Rows, Worker, String)> {
     let text = private(path).map_err(|_| "manifest")?;
-    if let Some(v) = version {
-        println!(
-            "{side}_manifest_sha256={}\n{}",
-            project::sha256(text.as_bytes()).map_err(|_| "manifest")?,
-            v.header.trim_end()
-        );
-    }
-    table(&text, Some(side), role, ids, version)
+    table(&text, Some(side), role, ids, None)
 }
 
 pub(super) fn table(

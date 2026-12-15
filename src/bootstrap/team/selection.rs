@@ -48,6 +48,9 @@ fn launch(s: Selection<'_>, hash: &str) -> io::Result<()> {
     };
     let outcome = execute(s.root, s.job, approval);
     record::finish(&mut file, s.root, &outcome)?;
+    if let Some(approval) = s.guidance {
+        approval.record(s.root, hash, &mut file)?;
+    }
     outcome
 }
 

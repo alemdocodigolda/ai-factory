@@ -350,3 +350,40 @@ fn model_bound_to_the_first_client_must_be_verified_before_the_second() {
         }
     }
 }
+
+#[test]
+fn unavailable_guidance_cannot_start_a_client_or_change_a_manual_qa_selection() {
+    let p = project();
+    fs::write(p.0.join("src/catalog.mjs"), "export const x = 1;").unwrap();
+    let (dir, hash) = p.prepare("node", "src/catalog.mjs");
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let qa = planned("qa", id, &hash);
+    let unchanged = preview(&p, &qa);
+    let before = read(p.0.join("calls"));
+    let key = "a".repeat(64);
+    for args in [plan(), qa.clone()] {
+        for option in ["--guidance", "--grant"] {
+            let mut attempted = args.clone();
+            attempted.splice(
+                11..11,
+                [option, "qa-order", &key, ".factory/missing", "a", "b"],
+            );
+            let out = result(p.cli().arg("preview").args(&attempted), 1);
+            assert!(out.contains("status=incomplete"));
+            assert!(!out.contains("selection_sha256="));
+            result(&mut command(&p, &unchanged, &attempted), 1);
+        }
+    }
+    assert_eq!(read(p.0.join("calls")), before);
+    assert_eq!(preview(&p, &qa), unchanged);
+    assert!(!dir.join("review.txt").exists());
+    result(
+        command(&p, &unchanged, &qa).env(
+            "CODEX",
+            "ACCEPTANCE\nimport test from 'node:test';\ntest('check',()=>{});",
+        ),
+        0,
+    );
+    assert_eq!(read(p.0.join("calls")), format!("{before}codex\n"));
+    assert!(!p.0.join(".factory/guidance-qa-order.tsv").exists());
+}
