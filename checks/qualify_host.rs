@@ -56,7 +56,11 @@ fn qualify_both_cases_after_approval_and_reuse_only_intact_evidence() {
         let reuse = ["--qualify", name, "--reuse", attempt];
         assert_eq!(p.decide(&id, &reuse), out);
         assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+        assert_eq!(
+            fs::read_to_string(dir.join(format!("usage-{attempt}.tsv"))).unwrap(),
+            format!("v1\trun\t{attempt}\t-\n")
+        );
         assert_eq!(fs::read_to_string(&path).unwrap(), report);
         assert_eq!(before, originals());
         assert!(!p.0.join("tests").exists());

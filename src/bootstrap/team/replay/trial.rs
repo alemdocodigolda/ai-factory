@@ -1,0 +1,319 @@
+use super::super::{Call, evidence::validate_id, stops};
+use super::*;
+use crate::bootstrap::AGENTS;
+use std::{cell::Cell, os::unix::fs::MetadataExt};
+
+// Only the selected member receives a permit. The other members keep their
+// simulators, even when they happen to have the same registered adapter.
+pub(in crate::bootstrap::team) struct Permit {
+    input: String,
+    worker: String,
+    spent: Cell<bool>,
+}
+
+fn identity(adapter: &Adapter, path: Option<&Path>) -> io::Result<String> {
+    let mut fields = format!(
+        "{}\0{}\0{}\0",
+        adapter.id,
+        adapter.provider,
+        adapter.team_args()?.join("\0")
+    )
+    .into_bytes();
+    if let Some(path) = path {
+        let stat = path.metadata()?;
+        fields.extend(path.as_os_str().as_encoded_bytes());
+        for v in [
+            stat.dev(),
+            stat.ino(),
+            stat.len(),
+            stat.ctime() as u64,
+            stat.ctime_nsec() as u64,
+        ] {
+            fields.extend(v.to_le_bytes());
+        }
+    }
+    project::sha256(&fields)
+}
+
+fn client_status(answer: &io::Result<String>) -> &'static str {
+    match answer {
+        Ok(_) => "returned",
+        Err(e) if e.kind() == io::ErrorKind::TimedOut => "timeout",
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            "unavailable"
+        }
+        Err(_) => "failed",
+    }
+}
+
+impl Permit {
+    fn consume(&self, prompt: &str) -> io::Result<()> {
+        require(
+            !self.spent.replace(true) && prompt == self.input,
+            "Pedido não autorizado",
+        )
+    }
+
+    pub(in crate::bootstrap::team) fn invoke(
+        &self,
+        call: Call<'_>,
+        prompt: &str,
+        report: &mut File,
+    ) -> io::Result<String> {
+        self.consume(prompt)?;
+        let member = call.member;
+        let adapter = member.adapter;
+        let path = adapter.path();
+        require(
+            identity(adapter, path.as_deref())? == self.worker,
+            "O cliente mudou",
+        )?;
+        let answer = call.invoke(path, prompt);
+        Self::response(member.role.id, report, answer)
+    }
+
+    fn response(role: &str, report: &mut File, answer: io::Result<String>) -> io::Result<String> {
+        writeln!(report, "client_status={}", client_status(&answer))?;
+        let answer = answer.map_err(stops::provider)?;
+        if answer == "REQUEST_CHANGES" && role != "reviewer" {
+            writeln!(report, "result=refused")?;
+            return Err(stops::refusal(&answer, role));
+        }
+        Ok(answer)
+    }
+
+    pub(super) fn specialist(
+        &self,
+        call: Call<'_>,
+        input: &str,
+        dir: &Path,
+        report: &mut File,
+    ) -> io::Result<()> {
+        let member = call.member;
+        writeln!(report, "dispatch={}", member.role.id)?;
+        let answer = self.invoke(call, input, report)?;
+        match member.role.id {
+            "reviewer" if matches!(answer.as_str(), "APPROVE" | "REQUEST_CHANGES") => {
+                dispatch::record(member, &answer, dir, report).map(|_| ())
+            }
+            "qa" => match plan::qa::case(&answer) {
+                Ok(test) => writeln!(
+                    report,
+                    "qa_sha256={}\nresult=review_required",
+                    project::sha256(test.as_bytes())?
+                ),
+                Err(_) => invalid_reply(report),
+            },
+            _ => invalid_reply(report),
+        }
+    }
+}
+
+fn invalid_reply(report: &mut File) -> io::Result<()> {
+    writeln!(report, "result=invalid_reply")?;
+    Err(stops::INVALID.error())
+}
+
+struct Trial<'a> {
+    case: Input<'static>,
+    adapter: &'static Adapter,
+    approval: Option<(&'a str, &'a str)>,
+}
+
+fn parse<'a>(args: &[&'a str]) -> Option<Trial<'a>> {
+    let [
+        "--case",
+        id,
+        "--version",
+        "1",
+        "--role",
+        role,
+        "--adapter",
+        adapter,
+        "--max-calls",
+        "1",
+        rest @ ..,
+    ] = args
+    else {
+        return None;
+    };
+    let approval = match rest {
+        [] => None,
+        ["--attempt", id, "--approve", hash] => Some((*id, *hash)),
+        _ => return None,
+    };
+    let case = CASES
+        .iter()
+        .find(|c| c.id == *id && c.version == 1 && c.role == *role && c.role != "control")?;
+    let adapter = AGENTS.iter().find(|a| a.id == *adapter)?;
+    Some(Trial {
+        case: *case,
+        adapter,
+        approval,
+    })
+}
+
+fn confirm(dir: &Path, data: &[u8], hash: &str, approval: &str) -> io::Result<File> {
+    require(hash == approval, "Aprovação inválida")?;
+    let preview = project::regular(&dir.join("preview.txt"))?;
+    require(preview.as_bytes() == data, "Pré-visualização alterada")?;
+    // Exclusive create consumes the approval even on error or interruption.
+    let mut report = private(&dir.join("attempt.txt"))?;
+    report.write_all(data)?;
+    writeln!(report, "approval_sha256={hash}")?;
+    Ok(report)
+}
+
+impl Trial<'_> {
+    fn directory(&self, fresh: &str) -> io::Result<PathBuf> {
+        let Some((id, _)) = self.approval else {
+            return output(fresh);
+        };
+        validate_id(id)?;
+        let dir = output_root()?.join(id);
+        let stat = dir.symlink_metadata()?;
+        require(
+            stat.is_dir() && stat.mode() & 0o077 == 0,
+            "Diretório de avaliação inválido",
+        )?;
+        Ok(dir)
+    }
+
+    fn bind(&self, run: &mut Run<'_>) -> io::Result<()> {
+        let pos = run
+            .members
+            .iter()
+            .position(|m| m.role.id == self.case.role)
+            .ok_or(Error::other("Papel inexistente"))?;
+        let input = worker_input(run, &run.members[pos]);
+        let worker = identity(self.adapter, self.adapter.path().as_deref())?;
+        let member = &mut run.members[pos];
+        member.adapter = self.adapter;
+        member.permit = Some(Permit {
+            input,
+            worker,
+            spent: Cell::new(false),
+        });
+        Ok(())
+    }
+
+    fn preview(
+        &self,
+        run: &Run<'_>,
+        dir: &Path,
+        config: &str,
+        digest: &str,
+    ) -> io::Result<Vec<u8>> {
+        let id = dir.file_name().unwrap().to_str().unwrap();
+        let stat = dir.metadata()?;
+        let location =
+            project::sha256(&[stat.dev().to_le_bytes(), stat.ino().to_le_bytes()].concat())?;
+        let permit = run.members.iter().find_map(|m| m.permit.as_ref()).unwrap();
+        let mut data = format!(
+            "format=1\nmode=trial\norigin=adapter\nattempt={id}\ncase={}\nversion={}\nrole={}\ncase_sha256={digest}\nconfiguration_sha256={config}\n\
+            scope={}\ninput_sha256={}\nadapter={}\nprovider={}\nworker_sha256={}\nmax_calls=1\nlocation_sha256={location}\n",
+            self.case.id,self.case.version,self.case.role,self.case.scope,
+            project::sha256(permit.input.as_bytes())?,self.adapter.id,self.adapter.provider,permit.worker
+        ).into_bytes();
+        run.describe(&mut data)?;
+        Ok(data)
+    }
+
+    fn run(&self) -> io::Result<()> {
+        let config = configuration()?;
+        let digest = verify(self.case, &config)?;
+        let (task, test) =
+            fixtures::simulator(self.case.id).ok_or(Error::other("Simulador em falta"))?;
+        let temp = Temp::new()?;
+        let root = temp.path.join("input");
+        let mut run = build(self.case, &root, test)?;
+        self.bind(&mut run)?;
+        let dir = self.directory(temp.path.file_name().unwrap().to_str().unwrap())?;
+        let data = self.preview(&run, &dir, &config, &digest)?;
+        self.submit(&run, &dir, &task, &data)
+    }
+
+    fn submit(&self, run: &Run<'_>, dir: &Path, task: &Task, data: &[u8]) -> io::Result<()> {
+        let hash = project::sha256(data)?;
+        if let Some((_, approval)) = self.approval {
+            let mut report = confirm(dir, data, &hash, approval)?;
+            println!("{}", dir.display());
+            return observe(run, dir, task, &mut report);
+        }
+        private(&dir.join("preview.txt"))?.write_all(data)?;
+        print!("{}", String::from_utf8_lossy(data));
+        println!("approval_sha256={hash}");
+        println!(
+            "Uma invocação do cliente. Envia apenas instruções da função, objetivo e ficheiro indicado. Sem limite monetário."
+        );
+        Ok(())
+    }
+}
+
+pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
+    let words = args
+        .iter()
+        .map(|word| word.to_str())
+        .collect::<Option<Vec<_>>>();
+    let Some(trial) = words.as_deref().and_then(parse) else {
+        return ExitCode::from(2);
+    };
+    match trial.run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => {
+            eprintln!(
+                "Ensaio interrompido. Verifique a autorização, os pré-requisitos e os registos locais."
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bootstrap::process::capture;
+    use std::{process::Command, time::Duration};
+
+    #[test]
+    fn stopped_client_is_a_timeout_not_an_invalid_reply() {
+        let result = capture(
+            Command::new("/bin/sleep").arg("3"),
+            b"",
+            Duration::from_millis(25),
+        )
+        .map(|(_, answer)| answer);
+        let tmp = Temp::new().unwrap();
+        let file = tmp.path.join("attempt.txt");
+        let mut report = private(&file).unwrap();
+        assert_eq!(
+            Permit::response("engineer", &mut report, result)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert_eq!(fs::read_to_string(file).unwrap(), "client_status=timeout\n");
+    }
+
+    #[test]
+    fn the_one_shot_permit_rejects_changed_input_and_a_second_use() {
+        let permit = Permit {
+            input: "approved".into(),
+            worker: "fixed".into(),
+            spent: Cell::new(false),
+        };
+        assert!(permit.consume("changed").is_err());
+        assert!(permit.consume("approved").is_err());
+        let next = Permit {
+            spent: Cell::new(false),
+            ..permit
+        };
+        assert!(next.consume("approved").is_ok());
+        assert!(next.consume("approved").is_err());
+    }
+}

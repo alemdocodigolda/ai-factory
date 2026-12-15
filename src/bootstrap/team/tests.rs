@@ -1,4 +1,4 @@
-use super::super::process::Temp;
+use super::super::{Adapter, process::Temp};
 use super::*;
 
 const TEAM: &str = "engineer dev-1 claude\nreviewer qa-1 codex\n";
@@ -170,7 +170,7 @@ fn exercise_team(
         fs::write(&args[3], config).unwrap();
     }
     let original = Profile::Node.snapshot(&root).unwrap();
-    let result = run(parse(&args).unwrap(), protected, agent, check);
+    let result = run(parse(&args).unwrap(), protected, Some(agent), check);
     assert_eq!(result.is_err(), expected == "failed");
     assert_eq!(Profile::Node.snapshot(&root).unwrap(), original);
     let dir = fs::read_dir(root.join(".factory"))
@@ -212,7 +212,7 @@ fn excludes_local_feedback_from_future_worker_requests() {
     fs::write(dir.join("note.txt"), "PRIVATE note").unwrap();
     fs::write(dir.join("feedback.tsv"), "observed=PRIVATE feedback\n").unwrap();
     // Both worker prompts go through ask(), which rejects the PRIVATE sentinel.
-    run(parse(&args).unwrap(), false, ask, assess).unwrap();
+    run(parse(&args).unwrap(), false, Some(ask), assess).unwrap();
 }
 
 #[test]
@@ -448,7 +448,7 @@ fn invalid_team_never_creates_a_run() {
         run(
             parse(&args).unwrap(),
             false,
-            |_, _| panic!("unexpected dispatch"),
+            Some(|_, _| panic!("unexpected dispatch")),
             assess
         )
         .is_err()
@@ -470,6 +470,24 @@ fn team_requires_one_goal_and_exact_operator_flags() {
     assert!(matches!(parse(&args).unwrap().goal, Goal::Issue(1)));
 }
 
+fn assert_usage(path: &Path, stages: &str, report: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let mut expected = format!("{}\n", stages.lines().next().unwrap());
+    for role in calls(report) {
+        let source = match role {
+            "engineer" => "claude\tAnthropic",
+            "reviewer" => "codex\tOpenAI",
+            _ => panic!("unexpected role"),
+        };
+        expected.push_str(&format!("worker\t{role}\t{source}\t-\t-\t-\t-\t-\t-\t-\n"));
+    }
+    assert_eq!(project::regular(path).unwrap(), expected);
+}
+
 #[test]
 fn stage_records_are_private_ordered_and_separate_from_delivery() {
     let tmp = Temp::new().unwrap();
@@ -481,18 +499,18 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
             satisfied: true,
         })
     };
-    run(parse(&args).unwrap(), false, ask, assess).unwrap();
+    run(parse(&args).unwrap(), false, Some(ask), assess).unwrap();
     run(
         parse(&args).unwrap(),
         false,
-        |_, _| panic!("unexpected worker"),
+        Some(|_, _| panic!("unexpected worker")),
         check,
     )
     .unwrap();
     run(
         parse(&args).unwrap(),
         false,
-        |_, _| Err(Error::other("PRIVATE")),
+        Some(|_, _| Err(Error::other("PRIVATE"))),
         assess,
     )
     .unwrap_err();
@@ -505,6 +523,10 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
         let text = project::regular(&dir.path().join("stages-v1.tsv")).unwrap();
         let report = project::regular(&dir.path().join("report.txt")).unwrap();
         let id = dir.file_name();
+        let usage = dir
+            .path()
+            .join(format!("usage-{}.tsv", id.to_str().unwrap()));
+        assert_usage(&usage, &text, &report);
         assert!(text.starts_with(&format!(
             "v1\trun\t{}\t-\nbegin\tbase\t-\t-\n",
             id.to_str().unwrap()

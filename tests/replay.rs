@@ -23,7 +23,12 @@ impl Workspace {
     }
 
     pub fn invoke(&self, args: &[&str], exit: i32) -> String {
+        self.invoke_mode(args, exit, "text")
+    }
+
+    fn invoke_mode(&self, args: &[&str], exit: i32, mode: &str) -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_factory"))
+            .env("FACTORY_USAGE", mode)
             .current_dir(&self.0)
             .env("PATH", self.0.join("bin"))
             .args(args)
@@ -94,7 +99,12 @@ impl Workspace {
             assert_eq!(hash.len(), 64);
             assert!(hash.bytes().all(|b| b.is_ascii_hexdigit()));
         }
-        for name in ["attempt.txt", "stages-v1.tsv"] {
+        let usage = format!("usage-{attempt}.tsv");
+        assert_eq!(
+            fs::read_to_string(dir.join(&usage)).unwrap(),
+            format!("v1\trun\t{attempt}\t-\n")
+        );
+        for name in ["attempt.txt", "stages-v1.tsv", &usage] {
             assert_eq!(
                 dir.join(name).metadata().unwrap().permissions().mode() & 0o777,
                 0o600
@@ -110,7 +120,7 @@ impl Workspace {
         ] {
             assert!(!report.contains(hidden) && !trace.contains(hidden));
         }
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
         assert!(!dir.join("report.txt").exists());
         (report, trace)
     }
@@ -211,6 +221,9 @@ fn missing_runtime_and_missing_security_worker_have_distinct_zero_dispatch_outco
     assert!(!protected.contains("dispatch="));
     assert_eq!(stages.lines().count(), 1);
 }
+
+#[path = "replay/trial.rs"]
+pub(crate) mod trial;
 
 #[test]
 fn process_checks_order_and_refusals_without_executing_a_worker() {
@@ -315,7 +328,7 @@ fn verdict_checks_the_attempt_and_does_not_change_or_publish_it() {
         fs::read_to_string(dir.join("stages-v1.tsv")).unwrap(),
         stages
     );
-    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
     for changed in [
         report.replace("not_approved", "approved"),
         report.replace("case=review-b", "case=review-a"),

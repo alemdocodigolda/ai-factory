@@ -22,6 +22,31 @@ The CLI name is the executable name. The adapter definition provides its provide
 
 Each adapter receives the same task-specific prompt on stdin in an empty working directory. The factory accepts plain output and strips a single Rust code fence when present. A missing executable, timeout, nonzero exit or invalid proposal terminates the task without switching providers. The report stores the agent ID and provider, the task type, source digests and evaluation results. The attempt counter records an attempted dispatch, including an unavailable executable. Each invocation has its own report.
 
+## Per-invocation usage
+
+Team planning, QA and execution default to plain text. For an already authorised invocation, set `FACTORY_USAGE=structured` on that command only. Leave it unset or use `FACTORY_USAGE=text` for the original arguments. Other values stop the adapter. The single-agent pilot remains text-only. Changing the output protocol never authorises a request.
+
+| Client | Text | Structured mode | Unavailable or ambiguous |
+|---|---|---|---|
+| [Codex](https://developers.openai.com/codex/noninteractive/) | `exec` returns the answer | Add `--json` before the stdin marker. Read the last completed agent message and one final `turn.completed` event. Record `usage.input_tokens`, `output_tokens` and `cached_input_tokens`. Cache reads are included in input. | Model, cache creation, cost and currency. Multiple turns or conflicting terminal events are rejected. |
+| [Claude Code](https://code.claude.com/docs/en/headless) | `--print --output-format text` returns the answer | Change only the output format to `json`. Read one successful result and record `usage.input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Both cache counts are separate from input. | Multiple or unrecognised model names. [Reported costs are client estimates](https://code.claude.com/docs/en/agent-sdk/cost-tracking), so cost and currency remain unavailable even when the estimate is zero. |
+
+Use [the private usage record](teams.md#inspect-provider-usage) to match the attempt and role. A reported Claude model must be the sole key of the result's `modelUsage` map with an object value. The accepted [ID forms](https://platform.claude.com/docs/en/models/overview) have a known family, one digit each for major and minor, and an optional eight-digit date. A reported name alone cannot establish that the operator requested or confirmed that model. Text inside an answer is never a source of metrics.
+
+These invocations start fresh and do not resume sessions. No account lookup, price calculation, extra request or automatic fallback occurs. A failed process can still return usage. Claude error results indicating a possible session crash or budget overrun omit the unreliable token counts. A missing result, broken JSON or incomplete capture cannot supply metrics. Invalid or repeated measurement fields stay unavailable independently.
+
+Structured mode uses the existing macOS `/usr/bin/python3` with `-I -S -B` and the standard JSON library. The fixed decoder receives up to 2 MiB of UTF-8 output on stdin in a cleared environment. A missing interpreter, oversized output or decoder failure stops the request without replaying it. Only the answer reaches the ordinary proposal checks. The protocol is tested with synthetic clients. The versions in the table above describe the original text invocations. Verify compatibility before authorising structured use on another installation.
+
+Run `cargo test --frozen usage` to exercise local fixtures, malformed records, explicit zero counts, approval checks, private metrics and client failures without a provider session.
+
+The [host check](../checks/usage.rs) compares two complete Node runs with simulated clients, including the candidate patch, review decision, dispatch count and recorded units. Use a trusted Node runtime on PATH from the repository root. Each run starts its own sandbox, so the test runs outside the isolated Rust suite.
+
+```sh
+cargo build --frozen --release
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/usage.rs -o target/usage-host
+./target/usage-host --exact same_engineering_proposal_and_review_with_both_transports
+```
+
 ## Extending the registry
 
 For a compatible text CLI, add one `Adapter` to [the registry](../src/bootstrap/registry.rs). Review flags against the installed version, constrain tools, and add tests for actual argument boundaries, no fallback and provider identity. A different transport or response encoding requires additional reviewed code. No repository-supplied executable definitions are loaded at runtime.

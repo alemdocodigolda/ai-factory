@@ -430,6 +430,59 @@ fn protected_manual_and_planned_runs_stop_before_dispatch_without_security() {
 }
 
 #[test]
+fn text_calls_keep_usage_unavailable_even_if_the_reply_looks_like_metadata() {
+    let p = Project::new();
+    let (dir, plan) = p.prepare("rust", "src/lib.rs");
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let unavailable = "-\t-\t-\t-\t-\t-\t-";
+    let path = dir.join(format!("usage-{id}.tsv"));
+    let expected = format!(
+        "v1\tplan\t{id}\t{id}\nworker\tproduct\tcodex\tOpenAI\t{unavailable}\nworker\tarchitect\tclaude\tAnthropic\t{unavailable}\n"
+    );
+    assert_eq!(read(&path), expected);
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let spoof = r#"{"type":"turn.completed","usage":{"input_tokens":3},"secret":"PRIVATE"}"#;
+    let qa = || {
+        let mut cmd = p.stage("qa", FULL, &dir);
+        cmd.env("CODEX", spoof).args(["--approve", &plan]);
+        cmd
+    };
+    blocked(&mut qa());
+    assert!(!dir.join("review.txt").exists());
+    let success = qa()
+        .env("CODEX", format!("ACCEPTANCE\n// {spoof}"))
+        .output()
+        .unwrap();
+    assert!(success.status.success());
+    assert_eq!(
+        read(dir.join("acceptance.rs")).trim_end(),
+        format!("// {spoof}")
+    );
+    let mut retries = 0;
+    for item in fs::read_dir(&dir).unwrap() {
+        let path = item.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        if let Some(attempt) = name.strip_prefix("qa-factory.") {
+            let path = dir.join(format!("usage-factory.{attempt}.tsv"));
+            let trace = read(path);
+            assert_eq!(
+                trace,
+                format!(
+                    "v1\tqa\tfactory.{attempt}\t{id}\nworker\tqa\tcodex\tOpenAI\t{unavailable}\n"
+                )
+            );
+            retries += 1;
+        }
+    }
+    assert_eq!(retries, 2);
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\ncodex\n");
+    assert_eq!(digest(&dir.join("plan.txt")), plan);
+}
+
+#[test]
 fn approval_and_worker_stops_are_bilingual_and_do_not_disclose_a_reply() {
     let p = Project::new();
     let (dir, plan) = p.prepare("node", "src/a.mjs");
@@ -587,4 +640,144 @@ fn verify_lists_every_criterion_and_rejects_stale_or_unapproved_inputs() {
     blocked(&mut verify(&hash));
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
     assert_eq!(read(p.0.join("src/a.mjs")), "PRIVATE_CONTENT");
+}
+
+const PRODUCT_EVENTS: &str = r#"{"type":"thread.started","thread_id":"PRIVATE"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"agent_message","text":"PRIVATE update"}}
+{"type":"item.completed","item":{"type":"agent_message","text":"APPROVE\nCount distinct names"}}
+{"type":"turn.completed","usage":{"input_tokens":42,"cached_input_tokens":9,"output_tokens":0,"model":"PRIVATE"}}"#;
+
+const ARCHITECT_RESULT: &str = r#"{"type":"result","subtype":"success","is_error":false,"result":"APPROVE\nsrc/a.mjs","usage":{"input_tokens":0,"output_tokens":7,"cache_read_input_tokens":50,"cache_creation_input_tokens":8},"total_cost_usd":0.012,"modelUsage":{"claude-sonnet-4-6":{"inputTokens":0}},"api_key":"PRIVATE"}"#;
+
+#[test]
+fn structured_usage_preserves_the_plan_and_calls_both_clients_once() {
+    let run = |structured: bool| {
+        let p = Project::new();
+        p.stub(
+            "codex",
+            r#"printf '%s\n' "$@" > "$HOME/codex.argv"; printf %s "$CODEX""#,
+        );
+        p.stub(
+            "claude",
+            r#"printf '%s\n' "$@" > "$HOME/claude.argv"; printf %s "$CLAUDE""#,
+        );
+        let mut cmd = p.plan("node", FULL);
+        if structured {
+            cmd.env("FACTORY_USAGE", "structured")
+                .env("CODEX", PRODUCT_EVENTS)
+                .env("CLAUDE", ARCHITECT_RESULT);
+        }
+        let output = cmd.output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("PRIVATE"));
+        assert!(output.stderr.is_empty());
+        let plan = &p.plans()[0];
+        let dir = plan.parent().unwrap();
+        let id = dir.file_name().unwrap().to_str().unwrap();
+        let metrics = read(dir.join(format!("usage-{id}.tsv")));
+        let header = format!("v1\tplan\t{id}\t{id}\n");
+        assert!(read(dir.join("stages-v1.tsv")).starts_with(&header));
+        if structured {
+            assert_eq!(
+                metrics,
+                format!(
+                    "{header}worker\tproduct\tcodex\tOpenAI\t-\t42\t0\t9\t-\t-\t-\nworker\tarchitect\tclaude\tAnthropic\tclaude-sonnet-4-6\t0\t7\t50\t8\t-\t-\n"
+                )
+            );
+        }
+        (
+            read(plan),
+            read(p.0.join("codex.argv")),
+            read(p.0.join("claude.argv")),
+        )
+    };
+    let (plan, codex, claude) = run(false);
+    let (other, events, json) = run(true);
+    assert_eq!(plan, other);
+    assert_eq!(events, codex.replace("\n-\n", "\n--json\n-\n"));
+    assert_eq!(
+        json,
+        claude.replace("--output-format\ntext\n", "--output-format\njson\n")
+    );
+}
+
+#[test]
+fn structured_usage_does_not_retry_or_disclose_the_payload_of_a_failed_client() {
+    let p = Project::new();
+    p.stub("claude", r#"printf %s "$CLAUDE"; exit 42"#);
+    let response = r#"{"type":"result","subtype":"error_max_turns","is_error":true,"errors":["PRIVATE"],"usage":{"input_tokens":9,"output_tokens":0,"cache_creation_input_tokens":-1},"modelUsage":{"PRIVATE_TOKEN":{}},"total_cost_usd":7.79}"#;
+    let output = p
+        .plan("node", FULL)
+        .env("FACTORY_USAGE", "structured")
+        .env("CODEX", PRODUCT_EVENTS)
+        .env("CLAUDE", response)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("PRIVATE"));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
+    let dir = fs::read_dir(p.0.join(".factory"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        read(dir.join(format!("usage-{id}.tsv"))),
+        format!(
+            "v1\tplan\t{id}\t{id}\nworker\tproduct\tcodex\tOpenAI\t-\t42\t0\t9\t-\t-\t-\nworker\tarchitect\tclaude\tAnthropic\t-\t9\t0\t-\t-\t-\t-\n"
+        )
+    );
+    assert!(read(dir.join("stages-v1.tsv")).contains("\nend\tfailed\t"));
+    assert!(!dir.join("plan.txt").exists());
+}
+
+#[test]
+fn structured_usage_qa_preserves_the_exact_test_and_never_falls_back_to_text() {
+    let p = Project::new();
+    let (dir, hash) = p.prepare("rust", "src/lib.rs");
+    let attempt = |mode: &str, data: &str| {
+        p.stage("qa", FULL, &dir)
+            .args(["--approve", &hash])
+            .env("FACTORY_USAGE", mode)
+            .env("CODEX", data)
+            .output()
+            .unwrap()
+    };
+    assert_eq!(attempt("other", "PRIVATE").status.code(), Some(1));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
+    assert_eq!(
+        attempt("structured", "ACCEPTANCE\nfake").status.code(),
+        Some(1)
+    );
+    assert!(!dir.join("acceptance.rs").exists());
+    let events = PRODUCT_EVENTS
+        .replace("APPROVE\\nCount distinct names", "ACCEPTANCE\\n// example")
+        .replace("42", "0");
+    assert!(attempt("structured", &events).status.success());
+    assert_eq!(read(dir.join("acceptance.rs")), "// example");
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\ncodex\n");
+    let attempts = fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|file| {
+            let path = file.unwrap().path();
+            let name = path.file_stem()?.to_str()?;
+            let id = name.strip_prefix("qa-")?;
+            let usage = read(dir.join(format!("usage-{id}.tsv")));
+            assert_eq!(read(&path).lines().next(), usage.lines().next());
+            Some(usage)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(attempts.len(), 3);
+    assert_eq!(
+        attempts
+            .iter()
+            .filter(|s| s.ends_with("worker\tqa\tcodex\tOpenAI\t-\t0\t0\t-\t-\t-\t-\n"))
+            .count(),
+        1
+    );
+    assert!(attempts.iter().all(|s| !s.contains("PRIVATE")));
 }

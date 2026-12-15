@@ -77,7 +77,7 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 
 Run the final host check on macOS against a trusted build. It verifies wrapper cleanup and the startup deadline on the release binary. The Factory test sandbox only permits signals to direct children, so its isolated checks alone cannot verify cleanup of a wrapper's helper.
 
-Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally. Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for a private attempt with fixed responses and no provider calls. Inspect the result with [`factory evaluate outcome --attempt <id>`](docs/reference-cases.md#evaluate-a-recorded-outcome).
+Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally. Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for a private attempt with fixed responses and no provider calls. Inspect the result with [`factory evaluate outcome --attempt <id>`](docs/reference-cases.md#evaluate-a-recorded-outcome). To review one proposed external invocation without sending it, [preview a supervised trial](docs/reference-cases.md#preview-a-supervised-trial).
 
 ## Inspect the installed roles
 
@@ -98,7 +98,7 @@ factory teams show default
 factory teams show full
 ```
 
-Use the path to your built binary in place of `factory` if it is outside PATH. The default pairs an engineer with a reviewer. The full template also includes product, architecture, QA, security and release. A template lists the role, worker name and suggested adapter on each line. Only running a task can contact providers.
+Use the path to your built binary in place of `factory` if it is outside PATH. The default pairs an engineer with a reviewer. The full template also includes product, architecture, QA, security and release. A template lists the role, worker name and suggested adapter on each line. Only running a task can contact providers. [Team usage records](docs/providers.md#per-invocation-usage) default to unavailable. Optional `FACTORY_USAGE=structured` uses the macOS Python 3 standard library to read reported counts without additional provider calls.
 
 ## Give the team a task
 

@@ -93,6 +93,10 @@ fn classified(error: &Error) -> Option<Stop> {
     error.get_ref()?.downcast_ref::<Stop>().copied()
 }
 
+pub(super) fn unavailable(error: &Error) -> bool {
+    classified(error).is_some_and(|stop| stop.reason.0 == UNAVAILABLE.0)
+}
+
 pub(super) fn describe(error: &Error) -> Stop {
     classified(error).unwrap_or(Stop {
         stage: "unknown",

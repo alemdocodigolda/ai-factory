@@ -175,7 +175,7 @@ impl Approval<'_> {
 
     fn outcome(&self, report: &str, run: &Run<'_>) -> io::Result<(&'static str, &'static str)> {
         require(outcome::integrity(report)? == "complete", "Incompleto")?;
-        outcome::simulated_input(report, self.case, run)?;
+        outcome::verify_input(report, self.case, run, false)?;
         outcome::qa(report, run, self.fault)
     }
 

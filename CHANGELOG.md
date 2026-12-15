@@ -4,13 +4,17 @@
 
 - Added `factory feedback --review … --qualify` for separately approved offline regression checks and read-only reuse of evidence from the exact reviewed case.
 
-- Added `factory evaluate outcome` to check the quality of an offline attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
+- Added `factory evaluate outcome` to check the quality of a recorded attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
 
 - Added a read-only process verdict for evaluation attempts, including required stops, first deviations and incomplete evidence.
 
 - Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
 
 - Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
+
+- Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
+
+- Added private per-worker usage records linked to team attempts. Plain text remains the default. Optional `FACTORY_USAGE=structured` reads Codex JSONL and Claude JSON in the same invocation, preserving known counts and marking missing evidence unavailable.
 
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
 

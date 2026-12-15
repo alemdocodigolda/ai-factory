@@ -12,6 +12,7 @@ pub struct Member {
     pub name: String,
     pub adapter: &'static Adapter,
     pub guidance: String,
+    pub(super) permit: Option<super::replay::trial::Permit>,
 }
 
 fn guidance(row: &str) -> io::Result<(&str, String)> {
@@ -42,6 +43,7 @@ fn member(row: &str, role: &'static Role) -> io::Result<Member> {
         name: name.to_string(),
         adapter,
         guidance,
+        permit: None,
     })
 }
 

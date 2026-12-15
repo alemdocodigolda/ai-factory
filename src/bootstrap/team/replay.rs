@@ -3,6 +3,7 @@ mod fixtures;
 mod outcome;
 pub(in super::super) mod process;
 pub(super) mod qualify;
+pub(in crate::bootstrap) mod trial;
 pub(in super::super) use outcome::evaluate_attempt;
 
 use super::{
@@ -53,7 +54,7 @@ fn verify(case: Input<'_>, configuration: &str) -> io::Result<String> {
     Ok(hash)
 }
 
-fn output(id: &str) -> io::Result<PathBuf> {
+fn output_root() -> io::Result<PathBuf> {
     require(
         project::regular(Path::new("Cargo.toml"))? == include_str!("../../../Cargo.toml"),
         "Use a raiz da Factory",
@@ -75,8 +76,12 @@ fn output(id: &str) -> io::Result<PathBuf> {
         root.symlink_metadata()?.is_dir(),
         "Diretório de avaliação inválido",
     )?;
-    let dir = root.join(id);
-    builder.create(&dir)?;
+    Ok(root)
+}
+
+fn output(id: &str) -> io::Result<PathBuf> {
+    let dir = output_root()?.join(id);
+    fs::DirBuilder::new().mode(0o700).create(&dir)?;
     Ok(dir)
 }
 
@@ -105,7 +110,7 @@ fn definition<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run
         goal: case.goal.into(),
         evidence: None,
         test: test.into(),
-        ask: fixtures::team_reply,
+        simulate: Some(fixtures::team_reply),
         check: checked,
     })
 }
@@ -163,6 +168,9 @@ fn reference(
 }
 
 fn worker_input(run: &Run<'_>, member: &super::Member) -> String {
+    if member.role.id == "engineer" {
+        return member.dispatch_prompt(&run.goal, &scope::context(&run.selected));
+    }
     let instruction = if member.role.id == "qa" {
         "Return ACCEPTANCE and one test."
     } else {
@@ -206,12 +214,15 @@ fn specialist(
         .find(|m| m.role.id == role)
         .ok_or(Error::other("Simulador em falta"))?;
     let input = worker_input(run, member);
+    if let Some(permit) = &member.permit {
+        return trace.worker(member, |call| permit.specialist(call, &input, dir, report));
+    }
     writeln!(
         report,
         "input_sha256={}",
         project::sha256(input.as_bytes())?
     )?;
-    trace.worker(member, || record_reply(run, member, review, dir, report))
+    trace.worker(member, |_| record_reply(run, member, review, dir, report))
 }
 
 fn qa(
@@ -264,9 +275,16 @@ fn evaluate(
     match task {
         Task::Protected => Err(Error::other("Controlo de segurança inesperado")),
         Task::Review(answer) => specialist(run, dir, report, trace, Some(answer)),
+        Task::Qa(_) if supervised_qa(run) => specialist(run, dir, report, trace, None),
         Task::Qa(fault) => qa(run, dir, report, trace, fault),
         Task::Engineer | Task::Satisfied => team(run, dir, report, trace, protected),
     }
+}
+
+fn supervised_qa(run: &Run<'_>) -> bool {
+    run.members
+        .iter()
+        .any(|m| m.role.id == "qa" && m.permit.is_some())
 }
 
 fn available(profile: Profile) -> bool {
@@ -277,18 +295,19 @@ fn available(profile: Profile) -> bool {
     runtime && Path::new("/usr/bin/sandbox-exec").is_file()
 }
 
-fn record_assertion(run: &Run<'_>, task: &Task, report: &mut File) -> io::Result<()> {
-    if matches!(task, Task::Engineer | Task::Qa(_)) {
-        let (stage, line) = assertion(&run.test).ok_or(Error::other("Asserção sem revisão"))?;
-        writeln!(report, "assertion={stage}:{line}")?;
-    }
-    Ok(())
+fn record_assertion(run: &Run<'_>, report: &mut File) -> io::Result<()> {
+    let (stage, line) = assertion(&run.test).ok_or(Error::other("Asserção sem revisão"))?;
+    writeln!(report, "assertion={stage}:{line}")
 }
 
 fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io::Result<()> {
-    record_assertion(run, task, report)?;
-    let ready = matches!(task, Task::Review(_) | Task::Protected) || available(run.profile);
+    let qa_trial = matches!(task, Task::Qa(_)) && supervised_qa(run);
+    let ready =
+        matches!(task, Task::Review(_) | Task::Protected) || qa_trial || available(run.profile);
     let completed = observe_checks(run, attempt, report, ready, |dir, report, trace| {
+        if !qa_trial && matches!(task, Task::Engineer | Task::Qa(_)) {
+            record_assertion(run, report)?;
+        }
         evaluate(run, dir, report, trace, task)
     })?;
     require(completed, "Repetição incompleta")
@@ -301,7 +320,7 @@ fn observe_checks(
     ready: bool,
     check: impl FnOnce(&Path, &mut File, &mut Trace) -> io::Result<()>,
 ) -> io::Result<bool> {
-    let mut trace = Trace::run(attempt, None)?;
+    let mut trace = Trace::replay(attempt)?;
     let dir = run.root.with_file_name("checks");
     fs::create_dir(&dir)?;
     let outcome = require(ready, "Pré-requisito ausente")
@@ -310,6 +329,7 @@ fn observe_checks(
     let state = match (&outcome, ready) {
         (Ok(()), _) => "complete",
         (_, false) => "unavailable",
+        (Err(e), _) if super::stops::unavailable(e) => "unavailable",
         _ => "failed",
     };
     finish(attempt, report, state)?;
@@ -331,12 +351,16 @@ fn finish(attempt: &Path, report: &mut File, state: &str) -> io::Result<()> {
     )
 }
 
-fn begin(dir: &Path, id: &str, case: Input<'_>, digest: &str, config: &str) -> io::Result<File> {
-    let mut report = File::options()
+fn private(path: &Path) -> io::Result<File> {
+    File::options()
         .create_new(true)
         .write(true)
         .mode(0o600)
-        .open(dir.join("attempt.txt"))?;
+        .open(path)
+}
+
+fn begin(dir: &Path, id: &str, case: Input<'_>, digest: &str, config: &str) -> io::Result<File> {
+    let mut report = private(&dir.join("attempt.txt"))?;
     writeln!(
         report,
         "format=1\nmode=offline\nattempt={id}\ncase={}\nversion={}\nrole={}\ncase_sha256={digest}\nconfiguration_sha256={config}",

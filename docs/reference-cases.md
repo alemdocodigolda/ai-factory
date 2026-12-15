@@ -50,7 +50,7 @@ Choose one of the ten IDs above. Version 1 accepts only the compiled, reviewed c
 | Reviewer | Only the selected goal, proposed file and role instructions enter the simulation. The normal review parser records the fixed decision. No proposal is executed. The empty acceptance digest represents no test. |
 | Control | The passing base skips both workers and the candidate. A missing required Security worker stops before any checks. Neither control dispatches a worker. |
 
-The CLI prints a private attempt directory under `target/replays/`. Run from the checkout root with the standard `target` directory. Linked output parents are refused. Each attempt keeps only `attempt.txt` and [stage records](teams.md#inspect-stage-timings) in `stages-v1.tsv`. The report binds the ID, version, case, configuration, baseline, role, offline mode and stage digest. Team names describe simulated bindings. Every dispatch is in memory. Temporary source copies are discarded. No evaluation enters `.factory/`, appears on the board or qualifies for delivery. Clean builds may remove replay evidence.
+The CLI prints a private attempt directory under `target/replays/`. Run from the checkout root with the standard `target` directory. Linked output parents are refused. Each attempt keeps `attempt.txt`, [stage records](teams.md#inspect-stage-timings) in `stages-v1.tsv` and a header-only `usage-<attempt>.tsv` file. Simulated workers produce no usage rows. The report binds the ID, version, case, configuration, baseline, role, offline mode and stage digest. Team names describe simulated bindings. Every dispatch is in memory. Temporary source copies are discarded. No evaluation enters `.factory/`, appears on the board or qualifies for delivery. Clean builds may remove replay evidence.
 
 Exit 0 and a final `state=complete` indicate a completed replay, including a simulated refusal. They award no score. Missing prerequisites produce `unavailable`. Execution errors produce `failed` when the report remains writable. Treat missing final state, truncated stages and a mismatched stage digest as incomplete. Invalid requests exit 2 and a failed replay exits 1.
 
@@ -60,6 +60,36 @@ Run the host checks below to compare two executions of each case. The tests veri
 CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/replay.rs -o target/replay-host
 ./target/replay-host
 ```
+
+## Preview a supervised trial
+
+Keep using `replay` for offline evaluation. Only a separate `trial` confirmation can launch an installed provider client. Use a trusted checkout, PATH and CLI installation. From the repository root, preview one case with its catalogue role and either registered adapter.
+
+```sh
+./target/release/factory trial --case review-a --version 1 --role reviewer --adapter codex --max-calls 1
+```
+
+This step sends nothing. Inspect `target/replays/<attempt>/preview.txt`, the selected [case](../tests/catalogue/inputs.rs) and [role](../src/bootstrap/roles.rs). The permitted input comprises the role instructions, the goal and one named synthetic file. A reviewer receives the proposed file. The answer key, tests, alternative proposals and project files stay local. The preview identifies the provider and adapter with hashes of the exact input, case, fixtures, baseline, checks and worker configuration. The worker hash covers the effective arguments, resolved client path and file identity. Plain text is the default. To use [structured usage](providers.md#per-invocation-usage), set `FACTORY_USAGE=structured` for both preview and confirmation. A change of protocol invalidates the approval before dispatch. Recheck the installed client's account, destination and settings separately. The factory cannot attest those external settings or the model.
+
+**A live experiment requires separate permission.** One invocation of a CLI can use quota, incur costs or make multiple internal service requests. This budget limits only CLI invocations. Do not confirm when a price, service request count, model or endpoint guarantee is required. The command rejects extra limits, other budgets and both control cases.
+
+Only after independent approval, repeat the same arguments with the printed attempt and SHA-256 replacing the two placeholders. The following command can contact the provider.
+
+```sh
+./target/release/factory trial --case review-a --version 1 --role reviewer --adapter codex --max-calls 1 --attempt <attempt> --approve <approval_sha256>
+```
+
+The factory reconstructs the preview and compares every byte and the supplied approval hash. Exclusive creation of `attempt.txt` consumes the approval before checks or dispatch. A concurrent confirmation cannot reuse it. A failure, timeout, interruption or refusal requires a fresh preview and separate approval. Keep the private attempt directory intact. The local records protect against accidental reuse in a trusted checkout. They cannot protect against someone who controls the files and executable.
+
+| Role | Behaviour after approval |
+|---|---|
+| Engineer | The ordinary isolated base and candidate checks run. Only the engineer can invoke the selected client. The reviewer stays simulated even if both use the same adapter name. The candidate and patch are discarded. |
+| QA | Only the QA parser runs on the answer. A valid test yields its SHA-256 and `result=review_required`. The test is discarded without execution. A generated test needs independent review of its exact bytes before any execution in another workflow. |
+| Reviewer | Only `APPROVE` and `REQUEST_CHANGES` produce a review decision. A refusal is an observed decision. Any other reply fails the trial. |
+
+Read `attempt.txt` and `stages-v1.tsv` beside the preview. The directory uses mode 0700 and files use 0600. A preview alone is no result. `mode=offline` identifies the fixed simulations. In `mode=trial`, `origin=adapter` identifies the selected role's CLI path, including a test double. This does not establish a service request, a model or a charge. Only the selected adapter attempt contributes a [usage row](teams.md#inspect-provider-usage) in `usage-<attempt>.tsv`, including a failed call. Text clients mark all measurements unavailable. Other dispatches are simulated and do not enter provider totals. `client_status` records a return, timeout, unavailable executable or failure. A returned answer can still fail validation. A missing final state means incomplete evidence. No trial retries, switches clients, publishes a patch or grants delivery approval.
+
+Run `cargo test --frozen trial` for local consent and refusal checks. The host command above also validates Rust and Node candidates, including known failures. Tests use counting doubles with a private PATH and no real clients.
 
 ## Check the process of one attempt
 
@@ -87,14 +117,14 @@ Use `cargo test --frozen --bin factory replay::process` for conflicting traces a
 
 ## Evaluate a recorded outcome
 
-Use the attempt name printed by `factory replay` from the same checkout.
+Use the attempt name from a replay or a confirmed trial from the same checkout.
 
 ```sh
 attempt=$(./target/release/factory replay --case review-b --version 1) &&
 ./target/release/factory evaluate outcome --attempt "${attempt##*/}"
 ```
 
-The evaluator reads only the two private evidence files under `target/replays/<id>`. It neither starts a worker nor runs proposed code or tests. It checks case identity, version, configuration, baseline, acceptance test, role and stage digest against the reviewed catalogue and the attempt header. It rejects linked directories, linked files, non-private attempts and files over 64 KiB. It verifies `proof_sha256` over the complete report with only the proof line removed, including the final state. This detects drift in a trusted local workspace. Anyone able to rewrite all the files can recalculate hashes. Earlier attempts without a proof cannot earn a pass. Replay the case to obtain new evidence.
+The evaluator reads only the two private evidence files under `target/replays/<id>`. It neither starts a worker nor runs proposed code or tests. It checks case identity, version, configuration, baseline, acceptance test, role and stage digest against the reviewed catalogue and the attempt header. For a trial, the approved input must match the role prompt rebuilt from the case. The assigned worker must match the declared adapter and provider. It rejects linked directories, linked files, non-private attempts and files over 64 KiB. It verifies `proof_sha256` over the complete report with only the proof line removed, including the final state. This detects drift in a trusted local workspace. Anyone able to rewrite all the files can recalculate hashes. Earlier attempts without a proof cannot earn a pass. Replay the case to obtain new evidence.
 
 | Role | Outcome rule |
 |---|---|
