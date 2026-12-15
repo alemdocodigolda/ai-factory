@@ -5,6 +5,50 @@ const TEST: &str = "import test from 'node:test'; import assert from 'node:asser
 const BEFORE: &str = "export const value = 0;\n";
 const CHANGE: &str = "FILE src/a.mjs\nexport const value = 1;\nEND FILE";
 
+#[test]
+fn aligned_run_keeps_role_notes_and_separate_human_review() {
+    let p = project();
+    node_project(&p);
+    fs::write(p.0.join("src/a.mjs"), BEFORE).unwrap();
+    fs::write(p.0.join("case.mjs"), TEST).unwrap();
+    fs::write(
+        p.0.join("team"),
+        "engineer dev codex | Keep the API\nreviewer check claude | Verify the test\n",
+    )
+    .unwrap();
+    fs::write(p.0.join("decisions.txt"), "").unwrap();
+    fs::set_permissions(p.0.join("decisions.txt"), fs::Permissions::from_mode(0o600)).unwrap();
+    let id = align::save(
+        &p,
+        "profile=node\nsource=manual\nmanager=none\nlimit=codex@OpenAI,claude@Anthropic\nsecurity=optional\nguidance=PRIVATE_HINT\n",
+    );
+    let mut run = stage("run", "2");
+    run.extend([
+        "--team",
+        "team",
+        "--accept",
+        "case.mjs",
+        "--file",
+        "src/a.mjs",
+        "--issue",
+        "13",
+    ]);
+    let run = align::aligned(run, &id);
+    let hash = preview(&p, &run);
+    result(
+        command(&p, &hash, &run)
+            .env("CODEX", CHANGE)
+            .env("CLAUDE", "APPROVE"),
+        0,
+    );
+    for (worker, own_note) in [("codex", "Keep the API"), ("claude", "Verify the test")] {
+        let prompt = read(p.0.join(worker));
+        assert!(prompt.contains(&format!("Project guidance: PRIVATE_HINT {own_note}\n")));
+    }
+    assert!(report(&p, &hash).ends_with("state=review_required\n"));
+    assert_eq!(read(p.0.join("src/a.mjs")), BEFORE);
+}
+
 fn report(p: &Project, hash: &str) -> String {
     let proof = record(p, hash);
     let id = value(&proof, "trace=").split('\t').nth(2).unwrap();

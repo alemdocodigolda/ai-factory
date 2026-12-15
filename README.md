@@ -30,6 +30,35 @@ ln -s factory target/debug/ai-factory
 - Ollama discovery separately checks the CLI and the [local model list](https://docs.ollama.com/api/tags) at the default loopback address. A count does not prove a model can perform inference. Custom endpoints are not contacted.
 - Exit status 0 means the report completed, even when tools are missing. Invalid arguments return 2. Human-readable messages are not a stable automation protocol.
 
+## Discover an existing project
+
+Before planning a task, point the local binary at the project or package root. Use a stable checkout and a real directory. The working directory is never selected implicitly.
+
+```sh
+./target/debug/factory discover --project .
+```
+
+The Portuguese report is read-only. It works even when no [team execution profile](docs/teams.md#project-profiles) fits. It does not create `.factory/`, run project scripts, query Git, contact providers or grant permission. Run `doctor` separately to check the machine.
+
+| What to review | How to use the evidence |
+|---|---|
+| Project instructions | Review `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md` and `.cursorrules` when present. Check precedence and scope yourself. Multiple sources can agree. |
+| Observed practices | Look for manifests, lockfiles, language counts, test conventions, SQL migrations, workflows and ownership files. If two package managers appear, confirm which one the team uses. Nested manifests and instruction files are counted separately. Run discovery again on the intended package. |
+| Topics to confirm | A location such as `AGENTS.md:12 · migrações` points to the first mention of a topic. Read that line in context. A mention cannot establish a requirement, a conflict or a working command. |
+| Execution profile | Rust needs both Cargo files, Rust sources under `src/` and a `tests/` directory for this hint. Node needs `package.json`, `.mjs` sources under `src/` and a `.test.mjs` file under `tests/`. Neither hint verifies dependencies, build success or test results. |
+
+Discovery only reads text from the four instruction files above, `README.md`, `CONTRIBUTING.md`, `.github/CONTRIBUTING.md`, `SECURITY.md` and `package.json` at the indicated paths. It matches a small vocabulary of Portuguese and English terms and quoted package or script names. It does not parse commands or interpret policy. Text must be UTF-8, at most 64 KiB, and in a regular file with one hard link. Check any `Leitura incompleta` entry manually. The report uses fixed labels, counts and line numbers. It omits arbitrary filenames, file contents and absolute paths.
+
+The walk skips symbolic links, hidden directories except the root `.github/`, and common dependency and output directories including `node_modules/`, `vendor/`, `target/`, `dist/` and `build/`. Exit 0 means the inventory finished, including any reported text gaps. Exit 1 means a directory could not be inspected, the selected root was a link or the walk exceeded 16 directory levels or 50,000 entries. Choose a smaller root and repeat. Exit 2 means invalid arguments.
+
+Use `cargo test --frozen --test discover` to check a mixed project, missing evidence, incompatible layouts, read limits and isolation from local executables.
+
+## Align a team with an existing project
+
+Run `./target/debug/factory align --project .` to review the local inventory and the six decisions for the administrator. The guide makes no changes. Choose the source of instructions, execution profile, package manager, destinations, security review and the specific guidance safe to share with workers. A project outside the supported layouts can record decisions with `profile=review`.
+
+Follow [the local review and approval steps](docs/preview.md#align-a-project) to save a private profile. Choose it explicitly with `--alignment <sha256>` on each supervised preview and selection. Existing workflows keep their current behaviour when the option is absent.
+
 ## Follow local tasks
 
 Run the board from a terminal after the debug build above. Open the printed HTML file locally, keep the command running and press Enter to stop and remove the temporary page.

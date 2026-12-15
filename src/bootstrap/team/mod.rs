@@ -1,6 +1,7 @@
 pub(super) mod board;
 mod checks;
 pub(super) mod delivery;
+pub(super) mod discover;
 mod dispatch;
 pub(super) mod eligibility;
 mod evidence;

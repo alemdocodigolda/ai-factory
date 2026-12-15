@@ -24,11 +24,19 @@ impl Profile {
         }
     }
 
-    pub fn snapshot(self, root: &Path) -> io::Result<Files> {
+    pub(super) fn manifests(self) -> &'static [&'static str] {
         match self {
-            Self::Rust => project::collect(root, "rs", &["Cargo.toml", "Cargo.lock"]),
-            Self::Node => project::collect(root, "mjs", &["package.json"]),
+            Self::Rust => &["Cargo.toml", "Cargo.lock"],
+            Self::Node => &["package.json"],
         }
+    }
+
+    pub fn snapshot(self, root: &Path) -> io::Result<Files> {
+        let ext = match self {
+            Self::Rust => "rs",
+            Self::Node => "mjs",
+        };
+        project::collect(root, ext, self.manifests())
     }
 
     pub fn check(self, source: &Path, test: &str) -> io::Result<ResultSet> {
