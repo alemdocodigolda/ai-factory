@@ -111,7 +111,7 @@ Use the attempt directory name printed by `factory replay`. This read-only comma
 ./target/release/factory evaluate process --attempt factory.Example123
 ```
 
-- `process=pass` means a recorded sequence followed the case rules. A valid refusal, a correctly handled failure or an unavailable prerequisite before dispatch can pass the process check. Check the separate outcome before assigning worker credit.
+- `process=pass` means a recorded sequence followed the case rules. For worker cases, a valid refusal, a correctly handled failure or an unavailable prerequisite before dispatch can pass the process check. Both controls require their exact stopping reason. An unavailable prerequisite or a failed check alone leaves a control inconclusive. Check the separate outcome before assigning worker credit.
 - `process=violation` identifies the first conflicting step with fixed `expected` and `observed` labels. No retry or extra role is allowed in these cases. A completed run missing the mandatory review is a violation.
 - `process=inconclusive` means the records cannot establish a conclusion. Missing, stale, truncated or unsafe evidence never establishes success. The command returns 0 for a pass, 1 for a violation or insufficient evidence and 2 for invalid arguments.
 

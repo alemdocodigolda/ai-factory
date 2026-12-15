@@ -430,56 +430,61 @@ fn protected_manual_and_planned_runs_stop_before_dispatch_without_security() {
 }
 
 #[test]
-fn text_calls_keep_usage_unavailable_even_if_the_reply_looks_like_metadata() {
+fn verify_lists_every_criterion_and_rejects_stale_or_unapproved_inputs() {
     let p = Project::new();
-    let (dir, plan) = p.prepare("rust", "src/lib.rs");
-    let id = dir.file_name().unwrap().to_str().unwrap();
-    let unavailable = "-\t-\t-\t-\t-\t-\t-";
-    let path = dir.join(format!("usage-{id}.tsv"));
-    let expected = format!(
-        "v1\tplan\t{id}\t{id}\nworker\tproduct\tcodex\tOpenAI\t{unavailable}\nworker\tarchitect\tclaude\tAnthropic\t{unavailable}\n"
-    );
-    assert_eq!(read(&path), expected);
-    assert_eq!(
-        fs::metadata(path).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-    let spoof = r#"{"type":"turn.completed","usage":{"input_tokens":3},"secret":"PRIVATE"}"#;
-    let qa = || {
-        let mut cmd = p.stage("qa", FULL, &dir);
-        cmd.env("CODEX", spoof).args(["--approve", &plan]);
-        cmd
-    };
-    blocked(&mut qa());
-    assert!(!dir.join("review.txt").exists());
-    let success = qa()
-        .env("CODEX", format!("ACCEPTANCE\n// {spoof}"))
+    let goal = "Goal\n\n## Acceptance\n\n- CA-01 · First\n- CA-02 · Second";
+    let out = p.plan("node", FULL).env("GOAL", goal).output().unwrap();
+    assert!(out.status.success());
+    let file = &p.plans()[0];
+    let dir = file.parent().unwrap();
+    let test = "ACCEPTANCE\nconst marker = 'PRIVATE_TEST';";
+    let qa = p
+        .stage("qa", FULL, dir)
+        .env("GOAL", goal)
+        .env("CODEX", test)
+        .args(["--approve", &digest(file)])
         .output()
         .unwrap();
-    assert!(success.status.success());
+    assert!(qa.status.success());
+    let approval = digest(&dir.join("review.txt"));
+    let plan_hash = digest(file);
+    let case = dir.join("case.txt");
+    let header = format!("review_sha256={approval}\n");
+    fs::write(&case, &header).unwrap();
+    let verify = |hash: &str| {
+        let mut cmd = p.cli();
+        cmd.env("GOAL", goal)
+            .args(["qa", "verify", "--project", ".", "--plan"])
+            .arg(dir.file_name().unwrap())
+            .args(["--approve", &approval, "--case"])
+            .arg(&case)
+            .args(["--approve-case", hash]);
+        cmd
+    };
+    let hash = digest(&case);
+    let out = verify(&hash).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(digest(file), plan_hash);
     assert_eq!(
-        read(dir.join("acceptance.rs")).trim_end(),
-        format!("// {spoof}")
+        String::from_utf8(out.stdout).unwrap(),
+        format!(
+            "review_sha256={approval}\ncase_sha256={hash}\nCA-01=unverified\nCA-02=unverified\n"
+        )
     );
-    let mut retries = 0;
-    for item in fs::read_dir(&dir).unwrap() {
-        let path = item.unwrap().path();
-        let name = path.file_stem().unwrap().to_str().unwrap();
-        if let Some(attempt) = name.strip_prefix("qa-factory.") {
-            let path = dir.join(format!("usage-factory.{attempt}.tsv"));
-            let trace = read(path);
-            assert_eq!(
-                trace,
-                format!(
-                    "v1\tqa\tfactory.{attempt}\t{id}\nworker\tqa\tcodex\tOpenAI\t{unavailable}\n"
-                )
-            );
-            retries += 1;
-        }
-    }
-    assert_eq!(retries, 2);
-    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\ncodex\n");
-    assert_eq!(digest(&dir.join("plan.txt")), plan);
+    blocked(&mut verify("wrong"));
+    assert_eq!(verify(&hash).arg("extra").status().unwrap().code(), Some(2));
+    fs::write(&case, "review_sha256=wrong\n").unwrap();
+    blocked(&mut verify(&digest(&case)));
+    fs::write(&case, &header).unwrap();
+    blocked(verify(&hash).env("GOAL", "Changed"));
+    fs::write(&case, format!("{header}CASE CA-01\ninput=PRIVATE_INPUT\nassertion=1\nexpected=private\nFILE src/b.mjs\nPRIVATE_CODE\nEND FILE\n")).unwrap();
+    blocked(&mut verify(&hash));
+    blocked(&mut verify(&digest(&case)));
+    fs::write(dir.join("acceptance.test.mjs"), "changed").unwrap();
+    fs::write(&case, header).unwrap();
+    blocked(&mut verify(&hash));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
+    assert_eq!(read(p.0.join("src/a.mjs")), "PRIVATE_CONTENT");
 }
 
 #[test]
@@ -585,61 +590,56 @@ fn explains_only_an_explicit_failure_without_guessing_from_dispatch() {
 }
 
 #[test]
-fn verify_lists_every_criterion_and_rejects_stale_or_unapproved_inputs() {
+fn text_calls_keep_usage_unavailable_even_if_the_reply_looks_like_metadata() {
     let p = Project::new();
-    let goal = "Goal\n\n## Acceptance\n\n- CA-01 · First\n- CA-02 · Second";
-    let out = p.plan("node", FULL).env("GOAL", goal).output().unwrap();
-    assert!(out.status.success());
-    let file = &p.plans()[0];
-    let dir = file.parent().unwrap();
-    let test = "ACCEPTANCE\nconst marker = 'PRIVATE_TEST';";
-    let qa = p
-        .stage("qa", FULL, dir)
-        .env("GOAL", goal)
-        .env("CODEX", test)
-        .args(["--approve", &digest(file)])
-        .output()
-        .unwrap();
-    assert!(qa.status.success());
-    let approval = digest(&dir.join("review.txt"));
-    let plan_hash = digest(file);
-    let case = dir.join("case.txt");
-    let header = format!("review_sha256={approval}\n");
-    fs::write(&case, &header).unwrap();
-    let verify = |hash: &str| {
-        let mut cmd = p.cli();
-        cmd.env("GOAL", goal)
-            .args(["qa", "verify", "--project", ".", "--plan"])
-            .arg(dir.file_name().unwrap())
-            .args(["--approve", &approval, "--case"])
-            .arg(&case)
-            .args(["--approve-case", hash]);
+    let (dir, plan) = p.prepare("rust", "src/lib.rs");
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let unavailable = "-\t-\t-\t-\t-\t-\t-";
+    let path = dir.join(format!("usage-{id}.tsv"));
+    let expected = format!(
+        "v1\tplan\t{id}\t{id}\nworker\tproduct\tcodex\tOpenAI\t{unavailable}\nworker\tarchitect\tclaude\tAnthropic\t{unavailable}\n"
+    );
+    assert_eq!(read(&path), expected);
+    assert_eq!(
+        fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let spoof = r#"{"type":"turn.completed","usage":{"input_tokens":3},"secret":"PRIVATE"}"#;
+    let qa = || {
+        let mut cmd = p.stage("qa", FULL, &dir);
+        cmd.env("CODEX", spoof).args(["--approve", &plan]);
         cmd
     };
-    let hash = digest(&case);
-    let out = verify(&hash).output().unwrap();
-    assert_eq!(out.status.code(), Some(1));
-    assert_eq!(digest(file), plan_hash);
+    blocked(&mut qa());
+    assert!(!dir.join("review.txt").exists());
+    let success = qa()
+        .env("CODEX", format!("ACCEPTANCE\n// {spoof}"))
+        .output()
+        .unwrap();
+    assert!(success.status.success());
     assert_eq!(
-        String::from_utf8(out.stdout).unwrap(),
-        format!(
-            "review_sha256={approval}\ncase_sha256={hash}\nCA-01=unverified\nCA-02=unverified\n"
-        )
+        read(dir.join("acceptance.rs")).trim_end(),
+        format!("// {spoof}")
     );
-    blocked(&mut verify("wrong"));
-    assert_eq!(verify(&hash).arg("extra").status().unwrap().code(), Some(2));
-    fs::write(&case, "review_sha256=wrong\n").unwrap();
-    blocked(&mut verify(&digest(&case)));
-    fs::write(&case, &header).unwrap();
-    blocked(verify(&hash).env("GOAL", "Changed"));
-    fs::write(&case, format!("{header}CASE CA-01\ninput=PRIVATE_INPUT\nassertion=1\nexpected=private\nFILE src/b.mjs\nPRIVATE_CODE\nEND FILE\n")).unwrap();
-    blocked(&mut verify(&hash));
-    blocked(&mut verify(&digest(&case)));
-    fs::write(dir.join("acceptance.test.mjs"), "changed").unwrap();
-    fs::write(&case, header).unwrap();
-    blocked(&mut verify(&hash));
-    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
-    assert_eq!(read(p.0.join("src/a.mjs")), "PRIVATE_CONTENT");
+    let mut retries = 0;
+    for item in fs::read_dir(&dir).unwrap() {
+        let path = item.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        if let Some(attempt) = name.strip_prefix("qa-factory.") {
+            let path = dir.join(format!("usage-factory.{attempt}.tsv"));
+            let trace = read(path);
+            assert_eq!(
+                trace,
+                format!(
+                    "v1\tqa\tfactory.{attempt}\t{id}\nworker\tqa\tcodex\tOpenAI\t{unavailable}\n"
+                )
+            );
+            retries += 1;
+        }
+    }
+    assert_eq!(retries, 2);
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\ncodex\n");
+    assert_eq!(digest(&dir.join("plan.txt")), plan);
 }
 
 const PRODUCT_EVENTS: &str = r#"{"type":"thread.started","thread_id":"PRIVATE"}
