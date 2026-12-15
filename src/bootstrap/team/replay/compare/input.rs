@@ -34,6 +34,10 @@ fn worker(report: &str) -> io::Result<Worker> {
         digest: field(report, "worker_sha256")?.into(),
         adapter: field(report, "adapter")?.into(),
         provider: field(report, "provider")?.into(),
+        model: outcome::verify_model(report)
+            .ok()
+            .flatten()
+            .filter(|_| field(report, "client_status").ok() == Some("returned")),
     })
 }
 
@@ -169,14 +173,20 @@ fn insert(
 }
 
 fn select(config: &mut Option<(Worker, String)>, w: Worker, source: &str) -> Result<()> {
-    match config {
-        Some((_, origin)) if origin != source => Err("mixed_origin"),
-        Some((prior, _)) if prior != &w => Err("mixed_worker"),
-        _ => {
-            *config = Some((w, source.into()));
-            Ok(())
-        }
+    let Some((prior, origin)) = config else {
+        *config = Some((w, source.into()));
+        return Ok(());
+    };
+    if origin != source {
+        return Err("mixed_origin");
     }
+    if (&prior.digest, &prior.adapter, &prior.provider) != (&w.digest, &w.adapter, &w.provider) {
+        return Err("mixed_worker");
+    }
+    if prior.model != w.model {
+        prior.model = None;
+    }
+    Ok(())
 }
 
 #[test]

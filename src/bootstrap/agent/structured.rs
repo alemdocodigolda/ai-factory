@@ -8,19 +8,25 @@ use std::{
 
 const PYTHON: &str = "/usr/bin/python3";
 
-pub(super) fn arguments(adapter: &Adapter) -> io::Result<Vec<&'static str>> {
+pub(super) fn arguments(adapter: &Adapter, model: Option<&str>) -> io::Result<Vec<&'static str>> {
     if !Path::new(PYTHON).is_file() {
         return Err(Error::other("Leitor JSON indisponível"));
     }
     let mut args = adapter.args.to_vec();
     match adapter.id {
-        "codex" if args.pop() == Some("-") => args.extend(["--json", "-"]),
+        "codex" if model.is_none() && args.pop() == Some("-") => args.extend(["--json", "-"]),
         "claude" => {
             let at = args
                 .windows(2)
                 .position(|w| w == ["--output-format", "text"])
                 .ok_or(Error::other("Formato Claude incompatível"))?;
             args[at + 1] = "json";
+            if let Some(name) = model {
+                let id = adapter
+                    .trial_model(name)
+                    .ok_or(Error::other("Modelo não suportado"))?;
+                args.splice(at + 2..at + 2, ["--model", id]);
+            }
         }
         _ => return Err(Error::other("Cliente sem formato estruturado")),
     }

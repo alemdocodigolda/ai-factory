@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional `factory trial --model <id>` for three pinned Claude models in structured mode. Consent includes the requested model and a missing or mismatched identity stops the trial.
+
 - Added a read-only `factory compare` command for matched trials of one role, showing changes by case, process violations, duration and usage coverage by currency.
 
 - Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
