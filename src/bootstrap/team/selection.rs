@@ -185,4 +185,97 @@ mod tests {
         assert!(approval.consume("architect").is_err());
         assert_eq!(approval.used, 1);
     }
+
+    #[test]
+    fn incomplete_headers_or_assignments_cannot_start_a_selection() {
+        use crate::bootstrap::team::{Profile, roles, scope};
+        let root = Temp::new().unwrap();
+        let inputs = plan::Inputs {
+            profile: Profile::Node,
+            base: Default::default(),
+            issue: github::parse("a/b\nmain\nabc\n1\nTest", "a/b", "abc", 1).unwrap(),
+        };
+        let mut members = scope::team(&roles::template("full").unwrap()).unwrap();
+        members.truncate(2);
+        let workers = members
+            .iter()
+            .map(|m| Assignment {
+                role: m.role.id,
+                model: None,
+                identity: "a".repeat(64),
+            })
+            .collect();
+        let selection = Selection {
+            root: &root.path,
+            stage: "plan",
+            job: Job::Plan(inputs, members),
+            workers,
+            max_calls: 2,
+            context_sha256: "b".repeat(64),
+            selection_sha256: "c".repeat(64),
+            guidance: None,
+        };
+        let mut receipt = Vec::new();
+        record::start(&mut receipt, &selection).unwrap();
+        let text = std::str::from_utf8(&receipt).unwrap();
+        assert_eq!(text.matches("assignment=").count(), 2);
+        for size in [0, text.rfind("assignment=").unwrap()] {
+            let mut short = vec![0; size];
+            let error = record::start(&mut short.as_mut_slice(), &selection).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::WriteZero);
+            assert_eq!(short, &receipt[..size]);
+        }
+    }
+
+    #[test]
+    fn dispatch_requires_a_writable_receipt_even_with_a_matching_client() {
+        use crate::bootstrap::{Adapter, team::scope};
+        let root = Temp::new().unwrap();
+        let mut member = scope::team("engineer dev codex\nreviewer rev claude")
+            .unwrap()
+            .remove(0);
+        member.adapter = &Adapter {
+            id: "/usr/bin/true",
+            provider: "local",
+            args: &[],
+        };
+        let path = member.adapter.path().unwrap();
+        let identity = trial::identity(member.adapter, Some(&path), None).unwrap();
+        let receipt = root.path.join("receipt");
+        let attempt = |record| Approval {
+            record,
+            workers: vec![Assignment {
+                role: member.role.id,
+                model: None,
+                identity: identity.clone(),
+            }],
+            limit: 1,
+            used: 0,
+        };
+        let mut writable = attempt(File::create(&receipt).unwrap());
+        writable.authorize(&member).unwrap();
+        let sent = std::fs::read_to_string(&receipt).unwrap();
+        assert!(sent.starts_with("dispatch=engineer\tdev\t"));
+        let mut readonly = attempt(File::open(&receipt).unwrap());
+        assert!(readonly.authorize(&member).is_err());
+        assert_eq!(readonly.used, 1);
+        assert_eq!(std::fs::read_to_string(receipt).unwrap(), sent);
+    }
+
+    #[test]
+    fn malformed_or_unknown_traces_cannot_complete_a_receipt() {
+        let root = Temp::new().unwrap();
+        for (trace, reason) in [
+            ("v1\tqa\tfactory.0123456789", "Tentativa inválida"),
+            ("v1\tunknown\tfactory.0123456789\t-", "Etapa inválida"),
+        ] {
+            let path = root.path.join("receipt");
+            let original = format!("trace={trace}\n");
+            std::fs::write(&path, &original).unwrap();
+            let mut file = File::options().read(true).write(true).open(&path).unwrap();
+            let error = record::finish(&mut file, &root.path, &Ok(())).unwrap_err();
+            assert_eq!(error.to_string(), reason);
+            assert_eq!(std::fs::read_to_string(path).unwrap(), original);
+        }
+    }
 }
