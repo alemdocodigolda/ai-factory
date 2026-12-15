@@ -320,3 +320,213 @@ fn rust_qa_uses_the_configured_adapter_and_rejects_non_test_responses() {
     );
     assert!(!dir.join("report.txt").exists());
 }
+
+#[test]
+fn separate_stage_evidence_preserves_plan_approvals_and_qa_retries() {
+    let p = Project::new();
+    let (dir, plan) = p.prepare("node", "src/a.mjs");
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let path = dir.join("stages-v1.tsv");
+    let evidence = read(&path);
+    assert!(evidence.starts_with(&format!("v1\tplan\t{id}\t{id}\n")));
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let steps: Vec<_> = evidence
+        .lines()
+        .filter(|s| s.starts_with("begin"))
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "begin\tworker\tproduct\tcodex",
+            "begin\tworker\tarchitect\tclaude"
+        ]
+    );
+    assert_eq!(evidence.matches("end\tok\t").count(), 2);
+    for (reply, pass) in [("PRIVATE", false), ("ACCEPTANCE\n// PRIVATE", true)] {
+        let out = p
+            .stage("qa", FULL, &dir)
+            .args(["--approve", &plan])
+            .env("CODEX", reply)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), pass);
+    }
+    let attempts: Vec<_> = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|f| f.file_name().to_string_lossy().starts_with("qa-factory."))
+        .map(|f| read(f.path()))
+        .collect();
+    assert_eq!(attempts.len(), 2);
+    assert_ne!(attempts[0].lines().next(), attempts[1].lines().next());
+    for text in &attempts {
+        assert!(text.starts_with("v1\tqa\tfactory."));
+        assert!(text.contains(&format!("\t{id}\nbegin\tworker\tqa\tcodex\n")));
+        for private in ["PRIVATE", "SELECTED_SOURCE", "Allow counting", "APPROVE"] {
+            assert!(!text.contains(private) && !evidence.contains(private));
+        }
+    }
+    for result in ["ok", "failed"] {
+        assert!(
+            attempts
+                .iter()
+                .any(|t| t.contains(&format!("end\t{result}\t")))
+        );
+    }
+    assert_eq!(plan, digest(&dir.join("plan.txt")));
+    assert_eq!(read(path), evidence);
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\ncodex\n");
+}
+
+#[test]
+fn protected_manual_and_planned_runs_stop_before_dispatch_without_security() {
+    let p = Project::new();
+    let (dir, plan) = p.prepare("node", "src/a.mjs");
+    let qa = p
+        .stage("qa", FULL, &dir)
+        .args(["--approve", &plan])
+        .env("CODEX", "ACCEPTANCE\n// never execute this test")
+        .output()
+        .unwrap();
+    assert!(qa.status.success(), "{qa:?}");
+    let review = digest(&dir.join("review.txt"));
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let cli = || {
+        let mut cmd = p.cli();
+        cmd.args([
+            "run",
+            "--project",
+            ".",
+            "--preset",
+            "default",
+            "--require-security",
+        ]);
+        cmd
+    };
+    blocked(cli().args(["--plan", id, "--approve", &review]));
+    blocked(cli().args([
+        "--accept",
+        "tests/private.mjs",
+        "--file",
+        "src/a.mjs",
+        "Probe startup",
+    ]));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
+    let reports = fs::read_dir(p.0.join(".factory"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path().join("report.txt"))
+        .filter(|file| file.exists())
+        .collect::<Vec<_>>();
+    assert_eq!(reports.len(), 2);
+    for path in reports {
+        let report = read(path);
+        assert!(report.contains("security_required=true\nsecurity_status=missing_worker\n"));
+        assert!(report.ends_with("state=failed\n"));
+        assert!(!report.contains("dispatch=") && !report.contains("base_passed="));
+    }
+}
+
+#[test]
+fn approval_and_worker_stops_are_bilingual_and_do_not_disclose_a_reply() {
+    let p = Project::new();
+    let (dir, plan) = p.prepare("node", "src/a.mjs");
+    for (hash, code) in [
+        ("PRIVATE", "approval_refused"),
+        (plan.as_str(), "invalid_response"),
+    ] {
+        let out = p
+            .stage("qa", FULL, &dir)
+            .args(["--approve", hash])
+            .env("CODEX", "PRIVATE_MARKER")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        let text = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            text.contains(code) && text.contains("PT") && text.contains("EN"),
+            "{text}"
+        );
+        assert!(!text.contains("PRIVATE"));
+    }
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
+    let qa = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .find(|f| f.file_name().to_string_lossy().starts_with("qa-factory."))
+        .unwrap();
+    let evidence = read(qa.path());
+    assert!(evidence.contains("begin\tworker\tqa\tcodex\nend\tfailed\t"));
+    assert!(evidence.ends_with("stop\tinvalid_response\n"));
+    assert!(!evidence.contains("PRIVATE"));
+}
+
+#[test]
+fn explains_only_an_explicit_failure_without_guessing_from_dispatch() {
+    let p = Project::new();
+    let (dir, _) = p.prepare("node", "src/a.mjs");
+    let id = dir.file_name().unwrap();
+    let path = dir.join("report.txt");
+    for (project, run) in [("--project", "--bad"), ("--bad", "--run")] {
+        let result = p
+            .cli()
+            .args(["explain", project, ".", run])
+            .arg(id)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+    }
+    let missing = p
+        .cli()
+        .args(["explain", "--project", ".", "--run"])
+        .arg(id)
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(
+        String::from_utf8(missing.stderr)
+            .unwrap()
+            .contains("unknown")
+    );
+    assert_eq!(
+        p.cli().arg("explain").output().unwrap().status.code(),
+        Some(2)
+    );
+    let explain = || {
+        let out = p
+            .cli()
+            .args(["explain", "--project", ".", "--run"])
+            .arg(id)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let message = String::from_utf8(out.stdout).unwrap();
+        assert!(!message.contains("PRIVATE"));
+        message
+    };
+    for text in [
+        "state=failed\n",
+        "dispatch=reviewer\nstate=failed\n",
+        "stop_stage=reviewer\nstop_reason=review_refused\n",
+        "stop_stage=reviewer\nstop_reason=PRIVATE\nstate=failed\n",
+        "stop_stage=reviewer\nstop_reason=unknown\nstate=failed\n",
+        "stop_stage=PRIVATE\nstop_reason=timeout\nstate=failed\n",
+        "stop_stage=reviewer\nstop_reason=timeout\nstop_reason=checks_failed\nstate=failed\n",
+    ] {
+        fs::write(&path, text).unwrap();
+        assert!(explain().starts_with("unknown unknown"), "{text}");
+    }
+    for state in ["already_satisfied", "review_required"] {
+        fs::write(&path, format!("state={state}\n")).unwrap();
+        assert_eq!(explain(), format!("{state}\n"));
+    }
+    fs::write(
+        &path,
+        "stop_stage=reviewer\nstop_reason=review_refused\nstate=failed\n",
+    )
+    .unwrap();
+    assert!(explain().starts_with("reviewer review_refused"));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
+}

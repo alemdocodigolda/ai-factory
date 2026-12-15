@@ -2,9 +2,19 @@
 
 ## Unreleased
 
+- Added a read-only process verdict for evaluation attempts, including required stops, first deviations and incomplete evidence.
+
+- Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
+
+- Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
+
+- Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
+
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.
 
 - Added `factory feedback` to record private observations and corrections against a specific local run and report, with no change to approvals or worker inputs.
+
+- Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
 
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
 

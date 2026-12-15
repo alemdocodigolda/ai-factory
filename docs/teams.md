@@ -54,6 +54,22 @@ During `factory run`, the existing suite must pass before any provider call. If 
 
 Optional workers must return `APPROVE` followed by one line of actionable text of at most 1,000 UTF-8 bytes without control characters. An unavailable worker, rejection or invalid response stops execution without a review patch. Successful optional notes are untrusted local text in `<role>.txt` within the private run directory. The factory neither executes these notes nor forwards them to other services. A later refusal can leave earlier notes for diagnosis. Decisions appear separately from assignments in `report.txt`. A release note never triggers a commit, push or release. Role guidance influences model behavior. Code independently enforces the file boundaries, test gates and human handoff.
 
+## Require security review for one run
+
+Add `--require-security` immediately after the team selection and before `--accept` or `--plan`. For example, with the three-role team above saved as `security.team`, use the following command only after reviewing the goal, files, test and provider permissions.
+
+```sh
+./target/release/factory run --project . --team security.team --require-security \
+  --accept docs/examples/count.rs --file src/main.rs \
+  "Add factory agents count with no extra arguments to print the registered adapter count and update help."
+```
+
+The option requires an existing Security worker. It never adds one. The default pair stops before tests or worker calls with exit 1, `security_status=missing_worker` and a failed private report. A valid team still skips all run calls when the base already passes. Planning and QA generation remain separate and may already have consumed quota.
+
+A protected proposal goes to Security after the candidate passes and before final review. For startup probes the review covers process lifetime, environment and output privacy. An unavailable worker, refusal or malformed answer stops the run before the reviewer. On success check `security_required=true`, `security_decision=approved`, matching `security_patch_sha256` and `patch_sha256`, and the final reviewer decision. Delivery checks the same evidence against the approved report and actual patch. Any change requires a fresh review. Human approval and publication remain separate.
+
+Omitting the flag preserves the existing team workflow, including any optional Security worker already configured.
+
 ## Run the examples
 
 Build with `cargo build --frozen --release` from the repository root. Check `./target/release/factory agents list` first. The examples below can each invoke both services. The same CLI runs against either project. The positions of the flags are significant. Team and test paths are relative to the caller's working directory. Each `--file` is relative to the project root.
@@ -251,3 +267,35 @@ Codex proposed changes and Claude Code approved both diffs. The CLI case preserv
 The V0.7 factory generated the catalogue and team command routing in `src/main.rs`. Its independent CLI test failed on the base, passed on the candidate and became a regression test after inspection. The installed V0.8 binary listed all roles and both templates in an empty directory without providers on PATH.
 
 A separate V0.8 exercise selected product and engineering through Codex, then security and review through Claude Code. The proposed `agents count` command preserved the 57 existing tests and satisfied the independent case. Replaying the candidate offline returned `already_satisfied`. This exercise stays outside the shipped changes. The JavaScript example also passed with simulated providers using the two-role and seven-role presets. The full seven-role configuration has only been exercised with simulated providers.
+
+## Inspect stage timings
+
+Inspect the private directory of a team plan or run. Each has a separate `stages-v1.tsv` file. Each QA generation attempt that starts a worker creates its own `qa-<attempt>.tsv` beside the plan. These local files have mode 0600. A failed planning attempt can now leave a directory with stage evidence but no approved plan. There is no change to the single-agent pilot.
+
+The first row contains four tab-separated fields, the literal v1, the phase (plan, qa or run), the local attempt ID and the originating plan ID or a dash for manual runs. Use the exact IDs rather than timestamps to match retries. The reviewed plan and test digests in existing files remain authoritative.
+
+- A begin row records the stage (base, candidate or worker), role and adapter. Checks use a dash for each worker field. Only role and adapter IDs from the built-in catalogues are written.
+- The next end row holds ok or failed and elapsed whole milliseconds from a monotonic clock. The elapsed time includes the operation and validation of its result. A successful base check with unmet acceptance is expected progress. A rejected proposal or invalid worker decision fails its stage.
+- A zero means the measured interval was below one millisecond. When the base already satisfies acceptance, skip rows identify workers and candidate checks with no duration. An interrupted begin has no matching end and remains incomplete. An absent stage has no measured time.
+- Each operation has its own timer. Human approval waits, argument validation and time between commands are excluded. Recording failures stop the operation. Only stages actually entered have a begin row.
+
+The workflow bounds the number of rows by the fixed role list and two check stages. There are no free-text fields, sources, prompts or raw replies. Treat older runs without this file and malformed records as missing evidence. Timings are never read as approval, delivery instructions or test results. Deleting these private metrics does not change the report or plan digests.
+
+## Explain a stop
+
+After an interrupted team command, inspect its short PT and EN explanation. To read a saved run use `factory explain --project . --run <id>`. It reads only the selected local report. This read-only command exits 0 for a readable report, 1 for an unreadable one and 2 for invalid arguments. It cannot retry work or approve anything.
+
+| Code | Evidence |
+|---|---|
+| provider_unavailable | Client executable missing or inaccessible during dispatch |
+| timeout | A timed operation exceeded its limit |
+| invalid_response | Malformed proposal, test or decision |
+| scope_refused | The requested selection or proposed file was outside the allowed scope |
+| approval_refused | A required approval did not match or a specialist explicitly requested changes |
+| checks_failed | The base or candidate checks did not complete successfully |
+| review_refused | The final reviewer explicitly returned REQUEST_CHANGES |
+| unknown | No reliable cause is available |
+
+The stage and code are written to stop_stage and stop_reason before the failed run state. The separate stage evidence carries a stop row after a failed end row. Before a stage starts, a refusal such as an unmatched approval is reported in the CLI without creating an approval or a synthetic worker call. No raw error, goal, path, source, reply or diagnostic is copied to the reason.
+
+A failed acceptance assertion on an otherwise healthy base leads to implementation. It is not a stop. A completed run retains review_required or already_satisfied. A legacy failed report with no cause, an unfinished stage or an unrecognised label cannot identify a worker by inference. The explanation is diagnostic only and never grants authority.

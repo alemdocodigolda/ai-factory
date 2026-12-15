@@ -27,6 +27,7 @@ pub use team::board::board;
 pub use team::delivery::deliver;
 pub use team::feedback;
 pub use team::plan::plan;
+pub use team::stops::explain;
 use validate::ResultSet;
 
 pub fn agent_ids() -> impl Iterator<Item = &'static str> {
@@ -51,12 +52,18 @@ struct Job<'a> {
     adapter: &'static Adapter,
 }
 
-pub fn start(args: Vec<OsString>) -> ExitCode {
+pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
+    if command == "evaluate" {
+        return team::replay::process::start(&args);
+    }
+    if command == "replay" {
+        return team::replay::start(&args);
+    }
     if args
         .get(2)
         .is_some_and(|arg| arg == "--team" || arg == "--preset")
     {
-        return team::start(&args);
+        return team::start(args);
     }
     let [project, path, agent, id, goal] = args.as_slice() else {
         return ExitCode::from(2);

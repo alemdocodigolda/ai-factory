@@ -1,11 +1,33 @@
 use super::{Member, Run};
 use std::{
     fs,
-    io::{self, Error, Write},
+    io::{self, Write},
     path::Path,
 };
 
 impl Run<'_> {
+    pub(super) fn request_review(
+        &self,
+        member: &Member,
+        patch: &str,
+        report: &mut fs::File,
+        protected: bool,
+    ) -> io::Result<String> {
+        let answer = self.dispatch(member, patch, report);
+        if protected && member.role.id == "security" {
+            if answer.is_ok() {
+                writeln!(
+                    report,
+                    "security_patch_sha256={}",
+                    super::project::sha256(patch.as_bytes())?
+                )?;
+            } else {
+                writeln!(report, "security_decision=unavailable")?;
+            }
+        }
+        answer
+    }
+
     pub(super) fn dispatch(
         &self,
         member: &Member,
@@ -27,7 +49,7 @@ impl Run<'_> {
         };
         let prompt = member.prompt(&self.goal, format, context);
         writeln!(report, "dispatch={}", role.id)?;
-        (self.ask)(member.adapter, &prompt)
+        (self.ask)(member.adapter, &prompt).map_err(super::stops::provider)
     }
 }
 
@@ -63,17 +85,27 @@ pub(super) fn decision(
     dir: &Path,
     report: &mut fs::File,
 ) -> io::Result<()> {
+    if record(member, answer, dir, report)? {
+        return Ok(());
+    }
+    Err(super::stops::refusal(answer, member.role.id))
+}
+
+pub(super) fn record(
+    member: &Member,
+    answer: &str,
+    dir: &Path,
+    report: &mut fs::File,
+) -> io::Result<bool> {
     let id = member.role.id;
     let (key, approved) = if id == "reviewer" {
         (String::from("review"), answer == "APPROVE")
     } else {
         (format!("{id}_decision"), save_note(dir, id, answer)?)
     };
-    if approved {
-        return writeln!(report, "{key}=approved");
-    }
-    writeln!(report, "{key}=not_approved")?;
-    Err(Error::other(format!("Sem aprovação de {id}")))
+    let result = if approved { "approved" } else { "not_approved" };
+    writeln!(report, "{key}={result}")?;
+    Ok(approved)
 }
 
 #[cfg(test)]

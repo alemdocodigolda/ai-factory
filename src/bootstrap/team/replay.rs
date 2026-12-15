@@ -1,0 +1,394 @@
+pub(super) mod attempt;
+mod fixtures;
+pub(in super::super) mod process;
+
+use super::{
+    Adapter, Config, Files, Profile, Run, Trace, dispatch, evidence::require, plan, project, roles,
+    scope,
+};
+use crate::bootstrap::{
+    catalogue::{
+        self,
+        answers::KEY,
+        inputs::{CASES, Input},
+    },
+    process::Temp,
+};
+use fixtures::Task;
+use std::{
+    ffi::OsString,
+    fs::{self, File},
+    io::{self, Error, Write},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+// Recompute only after reviewing the bundled simulators, source variants and manifests.
+const REVIEWED: &str = "b59e5006e47420b50a06f8ac81a9a820a99272bb6d76f6f7fb3da6f30f2158ec";
+
+fn configuration() -> io::Result<String> {
+    let source = [
+        include_str!("replay/fixtures.rs"),
+        include_str!("../../../tests/catalogue/inputs.rs"),
+        include_str!("../../../tests/catalogue/variants.rs"),
+        include_str!("../../../Cargo.toml"),
+        include_str!("../../../Cargo.lock"),
+    ]
+    .join("\0");
+    project::sha256(source.as_bytes())
+}
+
+fn verify(case: Input<'_>, configuration: &str) -> io::Result<String> {
+    require(configuration == REVIEWED, "Simuladores sem revisão")?;
+    let key = KEY
+        .iter()
+        .find(|k| k.id == case.id)
+        .ok_or(Error::other("Caso sem revisão"))?;
+    let hash = project::sha256(catalogue::canonical_input(case).as_bytes())?;
+    catalogue::verify(case, *key, &hash).map_err(Error::other)?;
+    Ok(hash)
+}
+
+fn output(id: &str) -> io::Result<PathBuf> {
+    require(
+        project::regular(Path::new("Cargo.toml"))? == include_str!("../../../Cargo.toml"),
+        "Use a raiz da Factory",
+    )?;
+    let target = Path::new("target");
+    require(
+        target.symlink_metadata()?.is_dir(),
+        "Diretório de compilação inválido",
+    )?;
+    let root = target.join("replays");
+    let mut builder = fs::DirBuilder::new();
+    builder.mode(0o700);
+    if let Err(e) = builder.create(&root)
+        && e.kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(e);
+    }
+    require(
+        root.symlink_metadata()?.is_dir(),
+        "Diretório de avaliação inválido",
+    )?;
+    let dir = root.join(id);
+    builder.create(&dir)?;
+    Ok(dir)
+}
+
+fn build<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run<'a>> {
+    let profile = match case.profile {
+        "Rust" => Profile::Rust,
+        "Node" => Profile::Node,
+        _ => return Err(Error::other("Perfil desconhecido")),
+    };
+    let base = fixtures::baseline(case, profile);
+    let selected = scope::select(&base, &[case.scope])?;
+    let preset = if case.role == "qa" { "full" } else { "default" };
+    let members = Config::Preset(roles::template(preset).unwrap()).members()?;
+    project::save(root, &base)?;
+    Ok(Run {
+        root,
+        profile,
+        base,
+        selected,
+        members,
+        goal: case.goal.into(),
+        evidence: None,
+        test: test.into(),
+        ask: fixtures::team_reply,
+        check: Profile::check,
+    })
+}
+
+fn reviewed_test<'a>(response: &'a str, expected: &str) -> io::Result<&'a str> {
+    let test = plan::qa::case(response)?;
+    require(test == expected, "Teste sem revisão")?;
+    Ok(test)
+}
+
+fn reference(
+    run: &Run<'_>,
+    dir: &Path,
+    report: &mut File,
+    trace: &mut Trace,
+    fault: &str,
+) -> io::Result<()> {
+    let mut faulty = run.base.clone();
+    let name = run.selected.keys().next().unwrap();
+    faulty.insert(name.clone(), fault.into());
+    writeln!(report, "faulty_sha256={}", project::digest(&faulty)?)?;
+    for (stage, files) in [("base", &run.base), ("candidate", &faulty)] {
+        trace.checks(stage, || run.assess(dir, stage, files, report))?;
+    }
+    Ok(())
+}
+
+fn worker_input(run: &Run<'_>, member: &super::Member) -> String {
+    let instruction = if member.role.id == "qa" {
+        "Return ACCEPTANCE and one test."
+    } else {
+        "Review this proposed file."
+    };
+    member.prompt(&run.goal, instruction, &scope::context(&run.selected))
+}
+
+fn record_reply(
+    run: &Run<'_>,
+    member: &super::Member,
+    task: &Task,
+    dir: &Path,
+    report: &mut File,
+) -> io::Result<()> {
+    writeln!(report, "dispatch={}", member.role.id)?;
+    match task {
+        Task::Review(answer) => {
+            dispatch::record(member, answer, dir, report)?;
+        }
+        Task::Qa(_) => {
+            let response = format!("ACCEPTANCE\n{}", run.test);
+            reviewed_test(&response, &run.test)?;
+        }
+        _ => return Err(Error::other("Simulador em falta")),
+    }
+    Ok(())
+}
+
+fn specialist(
+    run: &Run<'_>,
+    dir: &Path,
+    report: &mut File,
+    trace: &mut Trace,
+    task: &Task,
+) -> io::Result<()> {
+    let role = if matches!(task, Task::Qa(_)) {
+        "qa"
+    } else {
+        "reviewer"
+    };
+    let member = run
+        .members
+        .iter()
+        .find(|m| m.role.id == role)
+        .ok_or(Error::other("Simulador em falta"))?;
+    let input = worker_input(run, member);
+    writeln!(
+        report,
+        "input_sha256={}",
+        project::sha256(input.as_bytes())?
+    )?;
+    trace.worker(member, || record_reply(run, member, task, dir, report))?;
+    if let Task::Qa(fault) = task {
+        reference(run, dir, report, trace, fault)?;
+    }
+    Ok(())
+}
+
+fn team(
+    run: &Run<'_>,
+    dir: &Path,
+    report: &mut File,
+    trace: &mut Trace,
+    protected: bool,
+) -> io::Result<()> {
+    if let Some((files, patch)) = run.evaluate(dir, report, trace, protected)? {
+        writeln!(report, "candidate_sha256={}", project::digest(&files)?)?;
+        writeln!(
+            report,
+            "patch_sha256={}",
+            project::sha256(patch.as_bytes())?
+        )?;
+        writeln!(report, "result=review_required")
+    } else {
+        writeln!(report, "result=already_satisfied")
+    }
+}
+
+fn evaluate(
+    run: &Run<'_>,
+    dir: &Path,
+    report: &mut File,
+    trace: &mut Trace,
+    task: &Task,
+) -> io::Result<()> {
+    let protected = matches!(task, Task::Protected);
+    if !run.check_security(protected, report)? {
+        return writeln!(report, "result=missing_security_worker");
+    }
+    match task {
+        Task::Protected => Err(Error::other("Controlo de segurança inesperado")),
+        Task::Review(_) | Task::Qa(_) => specialist(run, dir, report, trace, task),
+        Task::Engineer | Task::Satisfied => team(run, dir, report, trace, protected),
+    }
+}
+
+fn available(run: &Run<'_>, task: &Task) -> bool {
+    let runtime = match (task, run.profile) {
+        (Task::Review(_) | Task::Protected, _) => return true,
+        (_, Profile::Node) => crate::doctor::checks::executable("node").is_some(),
+        (_, Profile::Rust) => Path::new("/opt/homebrew/bin/cargo").is_file(),
+    };
+    runtime && Path::new("/usr/bin/sandbox-exec").is_file()
+}
+
+fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io::Result<()> {
+    let mut trace = Trace::run(attempt, None)?;
+    let dir = run.root.with_file_name("checks");
+    fs::create_dir(&dir)?;
+    let ready = available(run, task);
+    let outcome = require(ready, "Pré-requisito ausente")
+        .and_then(|_| evaluate(run, &dir, report, &mut trace, task))
+        .and_then(|_| run.verify(run.root, &run.base));
+    let state = match (&outcome, ready) {
+        (Ok(()), _) => "complete",
+        (_, false) => "unavailable",
+        _ => "failed",
+    };
+    let stages = fs::read(attempt.join("stages-v1.tsv"))?;
+    writeln!(
+        report,
+        "stages_sha256={}\nstate={state}",
+        project::sha256(&stages)?
+    )?;
+    outcome
+}
+
+fn begin(dir: &Path, id: &str, case: Input<'_>, digest: &str, config: &str) -> io::Result<File> {
+    println!("{}", dir.display());
+    let mut report = File::options()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(dir.join("attempt.txt"))?;
+    writeln!(
+        report,
+        "format=1\nmode=offline\nattempt={id}\ncase={}\nversion={}\nrole={}\ncase_sha256={digest}\nconfiguration_sha256={config}",
+        case.id, case.version, case.role
+    )?;
+    Ok(report)
+}
+
+fn replay(case: Input<'_>) -> io::Result<()> {
+    let config = configuration()?;
+    let digest = verify(case, &config)?;
+    let (task, test) = fixtures::simulator(case.id).ok_or(Error::other("Simulador em falta"))?;
+    let temp = Temp::new()?;
+    let id = temp.path.file_name().unwrap().to_str().unwrap();
+    let root = temp.path.join("input");
+    let run = build(case, &root, test)?;
+    let dir = output(id)?;
+    let mut report = begin(&dir, id, case, &digest, &config)?;
+    run.describe(&mut report)?;
+    observe(&run, &dir, &task, &mut report)
+}
+
+pub(in super::super) fn start(args: &[OsString]) -> ExitCode {
+    let [flag, id, version, value] = args else {
+        return ExitCode::from(2);
+    };
+    if flag != "--case" || version != "--version" || value != "1" {
+        return ExitCode::from(2);
+    }
+    let Some(case) = CASES.iter().find(|c| id == c.id && c.version == 1) else {
+        return ExitCode::from(2);
+    };
+    match replay(*case) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => {
+            eprintln!(
+                "Repetição incompleta. Confirme a versão, os pré-requisitos e os registos locais."
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refuses_changed_or_unreviewed_content_before_checking() {
+        let case = CASES[0];
+        let config = configuration().unwrap();
+        assert!(verify(case, &config).is_ok());
+        assert!(verify(case, "different fixture").is_err());
+        assert!(
+            verify(
+                Input {
+                    source: "unreviewed",
+                    ..case
+                },
+                &config
+            )
+            .is_err()
+        );
+        assert!(
+            verify(
+                Input {
+                    scope: "src/../escaped.rs",
+                    ..case
+                },
+                &config
+            )
+            .is_err()
+        );
+        assert!(fixtures::simulator("unknown").is_none());
+        assert!(reviewed_test("ACCEPTANCE\nchanged", "reviewed").is_err());
+        assert!(reviewed_test("no", "reviewed").is_err());
+        assert_eq!(
+            reviewed_test("ACCEPTANCE\nreviewed", "reviewed").unwrap(),
+            "reviewed"
+        );
+    }
+    #[test]
+    fn only_the_role_input_reaches_the_simulation() {
+        for (case, instruction) in [
+            (CASES[2], "Return ACCEPTANCE"),
+            (CASES[4], "Review this proposed file"),
+        ] {
+            let temp = Temp::new().unwrap();
+            let root = temp.path.join("input");
+            let run = build(case, &root, "PRIVATE_TEST").unwrap();
+            let worker = run.members.iter().find(|m| m.role.id == case.role).unwrap();
+            let input = worker_input(&run, worker);
+            assert!(input.contains(instruction) && input.contains(case.goal));
+            assert!(input.contains(case.scope) && input.contains(case.source));
+            assert!(!input.contains("PRIVATE_TEST"));
+            for key in KEY {
+                for hidden in [key.steps, key.evidence, key.result, key.sha256] {
+                    assert!(!input.contains(hidden));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn interruption_leaves_no_completion_marker() {
+        let temp = Temp::new().unwrap();
+        let id = temp.path.file_name().unwrap().to_str().unwrap();
+        let root = temp.path.join("input");
+        let case = CASES[0];
+        let (task, test) = fixtures::simulator(case.id).unwrap();
+        let mut run = build(case, &root, test).unwrap();
+        run.check = |_, _, _| panic!("interrupted check");
+        let mut report = begin(
+            &temp.path,
+            id,
+            case,
+            &verify(case, REVIEWED).unwrap(),
+            REVIEWED,
+        )
+        .unwrap();
+        let mut trace = Trace::run(&temp.path, None).unwrap();
+        let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            evaluate(&run, &temp.path, &mut report, &mut trace, &task)
+        }));
+        assert!(stop.is_err());
+        let stages = fs::read_to_string(temp.path.join("stages-v1.tsv")).unwrap();
+        assert!(stages.ends_with("begin\tbase\t-\t-\n"));
+        let attempt = fs::read_to_string(temp.path.join("attempt.txt")).unwrap();
+        assert!(!attempt.contains("state="));
+    }
+}
