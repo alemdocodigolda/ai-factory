@@ -637,3 +637,69 @@ fn protected_security_failures_stop_before_review() {
     assert!(calls(&report).is_empty());
     assert!(!report.contains("security_decision="));
 }
+
+#[test]
+fn stops_depend_on_the_actual_failed_stage_and_never_repeat_work() {
+    let bad: Check = |_, _, _| Err(Error::other("PRIVATE_OUTPUT"));
+    let fixtures: [(Propose, Check, &str, &str, usize); 7] = [
+        (
+            |_, _| Err(Error::new(io::ErrorKind::NotFound, "PRIVATE_PATH")),
+            assess,
+            "engineer",
+            "provider_unavailable",
+            1,
+        ),
+        (
+            |_, _| Err(Error::new(io::ErrorKind::TimedOut, "PRIVATE_TIMEOUT")),
+            assess,
+            "engineer",
+            "timeout",
+            1,
+        ),
+        (
+            |_, _| Err(Error::other("PRIVATE unknown")),
+            assess,
+            "engineer",
+            "unknown",
+            1,
+        ),
+        (
+            |_, _| Ok("PRIVATE_REPLY".into()),
+            assess,
+            "engineer",
+            "invalid_response",
+            1,
+        ),
+        (
+            |_, _| Ok("FILE src/b.mjs\nPRIVATE\nEND FILE".into()),
+            assess,
+            "engineer",
+            "scope_refused",
+            1,
+        ),
+        (ask, bad, "base", "checks_failed", 0),
+        (
+            |a, p| {
+                if a.id == "codex" {
+                    Ok("REQUEST_CHANGES".into())
+                } else {
+                    ask(a, p)
+                }
+            },
+            assess,
+            "reviewer",
+            "review_refused",
+            2,
+        ),
+    ];
+    for (provider, check, stage, reason, calls) in fixtures {
+        let report = exercise(provider, check, "failed");
+        assert_eq!(report.matches("dispatch=").count(), calls);
+        assert!(
+            report.contains(&format!("stop_stage={stage}\nstop_reason={reason}\n")),
+            "{stage} {reason}"
+        );
+    }
+    let report = exercise(ask, assess, "review_required");
+    assert!(!report.contains("stop_"));
+}

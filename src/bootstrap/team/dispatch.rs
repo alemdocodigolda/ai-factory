@@ -1,7 +1,7 @@
 use super::{Member, Run};
 use std::{
     fs,
-    io::{self, Error, Write},
+    io::{self, Write},
     path::Path,
 };
 
@@ -49,7 +49,7 @@ impl Run<'_> {
         };
         let prompt = member.prompt(&self.goal, format, context);
         writeln!(report, "dispatch={}", role.id)?;
-        (self.ask)(member.adapter, &prompt)
+        (self.ask)(member.adapter, &prompt).map_err(super::stops::provider)
     }
 }
 
@@ -95,7 +95,7 @@ pub(super) fn decision(
         return writeln!(report, "{key}=approved");
     }
     writeln!(report, "{key}=not_approved")?;
-    Err(Error::other(format!("Sem aprovação de {id}")))
+    Err(super::stops::refusal(answer, id))
 }
 
 #[cfg(test)]

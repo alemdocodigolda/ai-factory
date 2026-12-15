@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
+
 - Added `factory eligible` to list matching workers and exclusions for a stage, role and data scope without starting clients or changing manual team selection.
 
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
