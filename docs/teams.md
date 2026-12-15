@@ -311,6 +311,48 @@ A malformed invocation exits with 2. A failed preflight or run exits with 1. Onc
 
 Both successful states exit with 0. To replay a proposal, use its `candidate/` directory as `--project` while keeping the same team, acceptance test, file names and goal. Re-running on the unchanged original can consume quota again. To decline, leave the original alone. Before a separately authorized integration, verify the patch digest and current source, review the proposal and decide where to retain the regression test. The acceptance file remains outside the proposed patch.
 
+## Record local feedback
+
+After inspecting the report of a failed, already satisfied or reviewable run, record one observation. Use the actual project root and run ID. Put the input directly in that run's private directory, use a fresh filename and keep secrets, personal details, prompts, source and logs out of the note. Factory stores the text you explicitly supply without redaction.
+
+```sh
+run=factory.Example123
+dir=".factory/$run"
+shasum -a 256 "$dir/report.txt"
+(umask 077 && set -C && : > "$dir/note.txt")
+```
+
+Edit the new `note.txt` locally. Keep observations out of the command line and shell history. Use UTF-8, at most 4 KiB total, with one `key=value` per line. Unknown or repeated fields are refused.
+
+```text
+category=missed_requirement
+criterion=CA-01
+role=qa
+expected=Reject empty input
+observed=Empty input was accepted
+```
+
+| Field | Allowed value |
+|---|---|
+| `category` | `missed_requirement`, `unnecessary_step` or `useful_result` |
+| `expected` and `observed` | Required, nonblank, up to 1000 bytes each with no control characters |
+| `criterion` | Optional `CA-` followed by two to six digits |
+| `role` | Optional installed role ID from `factory roles list` |
+| `supersedes` | Optional previous feedback ID from this same project, run and report |
+
+Replace `<report-sha256>` with the 64 lowercase hexadecimal digits you verified.
+
+```sh
+./target/debug/factory feedback --project . --run "$run" \
+  --report '<report-sha256>' --input "$dir/note.txt"
+```
+
+Success prints only `feedback_id=<sha256>`. Retrying the same fields in any order returns that ID once more without adding a row. For a correction, write a new complete note with `supersedes=<previous-id>`. The new row marks that entry as superseded and preserves its original text. Further corrections must point to the latest ID in that chain.
+
+Each entry in `feedback.tsv` records the digest of the canonical project path, the run ID, the report digest and `status=pending_review`. A moved project, changed report or input outside that run cannot reuse the journal. Keep the directory private and outside version control. The journal is local, unencrypted, owner-only (0600) and limited to 1 MiB. The operator chooses when to remove input files and the journal. Removing the journal also removes its correction history and deduplication records.
+
+Recording feedback imports no other notes or raw evidence, sends nothing to workers or GitHub, and grants no permission. The report, patch, approval digests and run outcome remain unchanged.
+
 ## Observed V0.7 runs
 
 Codex proposed changes and Claude Code approved both diffs. The CLI case preserved 48 tests. The generated command printed `2` and rejected an extra argument with exit code 2. The catalog case preserved one test and counted two distinct nonempty names after trimming. Both acceptance cases failed before generation and passed on the proposed versions. Replaying the candidates with neither provider on PATH returned `already_satisfied`. Neither proposal was applied. Future remote output may vary.

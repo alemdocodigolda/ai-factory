@@ -1,6 +1,6 @@
 use super::super::{
     delivery,
-    evidence::{field, require, run_dir},
+    evidence::{field, read_local, require, run_dir},
     github, project,
 };
 use super::{project_dir, report};
@@ -37,7 +37,7 @@ fn proof(root: &Path, id: &str, choice: &str, text: &str) -> io::Result<String> 
 }
 
 fn recorded(root: &Path, id: &str, text: &str) -> io::Result<Option<&'static str>> {
-    let line = match report::read(root, id, FILE) {
+    let line = match read_local(root, id, FILE) {
         Ok((line, _)) => line,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),

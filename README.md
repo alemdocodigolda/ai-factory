@@ -59,6 +59,10 @@ The board reads only regular `report.txt` and optional `decision.txt` files up t
 
 For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
 
+## Record local feedback
+
+Use [the feedback guide](docs/teams.md#record-local-feedback) to save a private observation or correction with `factory feedback`. Each entry stays with the selected run. Recording feedback leaves its outcome and approvals unchanged.
+
 ## Verify
 
 The [pull request workflow](.github/workflows/pr.yml) runs these checks on macOS when a pull request opens, reopens or receives new commits. It stops at the first failure. The tests need no AI provider sessions. To reproduce the checks locally, use macOS with Rust, rustfmt and Clippy.

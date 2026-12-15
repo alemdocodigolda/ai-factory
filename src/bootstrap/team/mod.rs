@@ -4,6 +4,7 @@ pub(super) mod delivery;
 mod dispatch;
 pub(super) mod eligibility;
 mod evidence;
+pub mod feedback;
 mod github;
 pub(super) mod plan;
 mod scope;

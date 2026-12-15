@@ -6,11 +6,12 @@ fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).collect::<Vec<_>>().into_iter();
     let usage = "factory doctor [--lang pt|en] [--github]\nfactory board --project <dir> [--run <id>] [--lang pt|en] [--watch]\nfactory agents list\nfactory roles list\nfactory teams show <default|full>\nfactory eligible <plan|qa|run> <role> <goal|paths|source|diff> --allow <routes> --limit <routes> [--worker <name>] [--model <id>] (--preset <name> | --team <path>)...\nfactory plan --project <dir> --profile rust|node (--preset full | --team <path>) --issue <number>\nfactory qa --project <dir> (--preset full | --team <path>) --plan <id> --approve <plan-sha256>\nfactory run --project <dir> (--preset default|full | --team <path>) [--require-security] --plan <id> --approve <review-sha256>\nfactory run --project <dir> (--preset default|full | --team <path>) [--require-security] --accept <test> --file <src> [--file <src> ...] (\"<goal>\" | --issue <number>)\nfactory decide --project <dir> --run <id> --gate review --choice approve|decline|changes --confirm <sha256>\nfactory qa verify --project <dir> --plan <id> --approve <review-sha256> --case <path> --approve-case <case-sha256>\nfactory deliver --project <dir> --run <id> --approve <report-sha256> --commit --push --draft-pr\nfactory run --project . --agent <id> \"Implementa factory version\"";
     let invalid = || {
-        eprintln!("{usage}");
+        eprintln!("{usage}\n{}", bootstrap::feedback::USAGE);
         ExitCode::from(2)
     };
     match args.next().as_deref().and_then(|a| a.to_str()) {
         Some("board") => return bootstrap::board(args.as_slice()),
+        Some("feedback") => return bootstrap::feedback::start(args.as_slice()),
         Some(command @ ("agents" | "roles" | "teams" | "--help" | "eligible")) => {
             return info(command, args.as_slice(), usage).unwrap_or_else(invalid);
         }
@@ -31,7 +32,7 @@ fn info(command: &str, args: &[std::ffi::OsString], usage: &str) -> Option<ExitC
     match (command, args) {
         ("eligible", _) => return Some(bootstrap::eligible(args)),
         ("agents", [action]) if action == "list" => return Some(bootstrap::agents()),
-        ("--help", _) => println!("{usage}"),
+        ("--help", _) => println!("{usage}\n{}", bootstrap::feedback::USAGE),
         ("roles", [action]) if action == "list" => print!("{}", bootstrap::roles::list()),
         ("teams", [action, preset]) if action == "show" => {
             print!("{}", bootstrap::roles::template(preset.to_str()?)?)

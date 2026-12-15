@@ -1,17 +1,10 @@
 use super::super::{
     delivery,
-    evidence::{field, profile, run_dir, validate_id},
+    evidence::{field, profile, read_report, valid_digest, validate_id},
     github, roles,
 };
 use crate::bootstrap::{Task, agent_ids, pilot_test_count};
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::{self, Read},
-    os::unix::fs::MetadataExt,
-    path::Path,
-    time::SystemTime,
-};
+use std::{collections::BTreeMap, fs, io, path::Path, time::SystemTime};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum State {
@@ -36,30 +29,6 @@ pub(super) struct Attempt {
     pub acceptance: Option<bool>,
     pub elapsed: Option<u64>,
     modified: SystemTime,
-}
-
-fn open_report(root: &Path, id: &str, name: &str) -> io::Result<(fs::File, SystemTime)> {
-    let path = run_dir(root, id)?.join(name);
-    let info = path.symlink_metadata()?;
-    if !info.is_file() || info.nlink() != 1 {
-        return Err(io::Error::other("Invalid report"));
-    }
-    let file = fs::File::open(path)?;
-    let opened = file.metadata()?;
-    if (opened.dev(), opened.ino()) != (info.dev(), info.ino()) {
-        return Err(io::Error::other("Report changed"));
-    }
-    Ok((file, opened.modified()?))
-}
-
-pub(super) fn read(root: &Path, id: &str, name: &str) -> io::Result<(String, SystemTime)> {
-    let (file, modified) = open_report(root, id, name)?;
-    let mut text = String::new();
-    file.take(65537).read_to_string(&mut text)?;
-    if text.len() > 65536 {
-        return Err(io::Error::other("Oversized report"));
-    }
-    Ok((text, modified))
 }
 
 fn has(text: &str, prefix: &str) -> bool {
@@ -116,7 +85,7 @@ fn task_key(text: &str, id: &str) -> (String, Option<i32>) {
 }
 
 pub(super) fn digest(text: &str, key: &str) -> bool {
-    field(text, key).is_ok_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    field(text, key).is_ok_and(valid_digest)
 }
 
 fn reviewable(text: &str) -> bool {
@@ -214,7 +183,7 @@ fn count(text: &str, key: &str) -> Option<usize> {
 }
 
 pub(super) fn pending(root: &Path, id: &str) -> io::Result<String> {
-    let (text, modified) = read(root, id, "report.txt")?;
+    let (text, modified) = read_report(root, id)?;
     let state = status(
         &text,
         modified,
@@ -229,7 +198,7 @@ pub(super) fn pending(root: &Path, id: &str) -> io::Result<String> {
 
 fn attempt(root: &Path, id: &str) -> (String, Attempt) {
     let (text, modified) =
-        read(root, id, "report.txt").unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
+        read_report(root, id).unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
     let (key, issue) = task_key(&text, id);
     let roles = history(&text);
     let profile = known_profile(&text);
