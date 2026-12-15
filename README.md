@@ -115,6 +115,8 @@ Use the path to your built binary in place of `factory` if it is outside PATH. T
 
 [Check worker eligibility offline](docs/teams.md#check-worker-eligibility-offline) with `factory eligible` to compare candidates for one role against your permissions and project restrictions.
 
+[Recommend roles by stage](docs/teams.md#recommend-roles-by-stage) with `factory recommend` to see the workers, reasons and maximum call counts before choosing a team. Recommendations never start clients or change a manual team.
+
 ## Give the team a task
 
 To start with an issue and no file selection, [prepare a plan](docs/teams.md#plan-an-issue) with Product and Architecture. This step shares eligible paths with Architecture and keeps source contents local.

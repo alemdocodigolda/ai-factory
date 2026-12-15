@@ -66,6 +66,43 @@ Results appear by worker name with the first reason for exclusion. The checks co
 
 The query reads only selected team files and checks executable presence. It never starts clients, reads an issue, sends data or saves an approval. Team guidance, repository instructions and worker replies cannot grant permissions. Manual commands keep their existing selectors and approval steps. Review permissions again before running them.
 
+### Recommend roles by stage
+
+Use `factory recommend` before choosing a team. It runs locally, checks the same [destinations and data scopes](#check-worker-eligibility-offline) as `eligible`, and explains every assignment and omission. Supply the two lists for **all** data scopes in the requested workflow. If a scope has tighter restrictions, use the common allowed subset or check roles separately. The command never reads a task, runs a client, changes a team or approves work.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+factory recommend planned --allow "$routes" --limit "$routes"
+factory recommend manual --allow "$routes" --limit "$routes" \
+  --require-security --require qa --independent-review
+```
+
+With both executables on a trusted PATH and no team selected, the first example uses the full catalogue for the two preparation stages and recommends the default execution pair.
+
+| Stage | Team entries | Active roles | Maximum calls |
+|---|---|---|---|
+| `plan` | 7 | Product, Architecture | 2 |
+| `qa` | 7 | QA generating the independent test from selected source | 1 |
+| `run` | 2 | Engineer, Reviewer | 2 |
+
+`manual` assumes an existing acceptance test and skips the first two stages. The second example includes Engineer, QA reviewing the tested diff, Security and Reviewer, in that order. Its maximum is four calls. Execution still stops before the first call when the base satisfies the acceptance test. A lower call ceiling alone cannot predict cost or quality.
+
+- Use repeated `--require <role>` options for extra **execution** work. Each requested role appears once in catalogue order. Explicitly requesting Product, Architecture or QA for execution can repeat work after preparation.
+- Use `--require-security` to require Security before the final review. `--require security` has the same recommendation effect. Carry `--require-security` into the actual protected [run](#require-security-review-for-one-run) and select a team containing Security.
+- All workers in one team must have distinct names. With `--independent-review`, Engineer and Reviewer must also use different declared providers. This checks registry labels and cannot verify human independence or account ownership.
+- Optionally supply **one** `--team <path>` or `--preset default|full` to fix the team across the requested stages. Every listed worker remains active in execution. For example, an explicit `--preset full` gives 2 + 1 + 7 calls for `planned`. An explicit `--preset default` lacks the preparation roles and blocks `planned`. No missing worker is borrowed from another team.
+
+Each successful stage lists the proposed team size in `entries`, the roles used in `active` and the call ceiling in `max_calls`. An `include` line gives a worker, destination, scope and reason. `omit` identifies work belonging to another stage or an optional role that was not requested. `blocked` gives the missing requirement. Exit 0 means the recommendation is complete, 1 means the workflow is blocked, and 2 means invalid arguments.
+
+Review the whole result before manually choosing a preset or preparing a team file with the exact listed assignments. No recommendation is saved or applied. The existing approvals for scope, acceptance test, human review and delivery still apply.
+
+To check the call counts with simulated workers and real Rust checks on macOS, build the release binary, then run
+
+```sh
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/recommend_host.rs -o target/recommend-host
+./target/recommend-host host_
+```
+
 ### Execution and data boundaries
 
 Use trusted executables on PATH and review the team file. The clients run in fresh temporary directories using the restricted arguments and the operator's signed-in sessions. Remote calls may consume quota. Each role receives its built-in practice, its own project guidance and the goal. The coordinator adds the context below. Keep sensitive data out of goals, guidance and selected files, including uncommitted changes. The CLI does not classify sensitive data.
@@ -380,6 +417,8 @@ Each entry in `feedback.tsv` records the digest of the canonical project path, t
 
 Recording feedback imports no other notes or raw evidence, sends nothing to workers or GitHub, and grants no permission. The report, patch, approval digests and run outcome remain unchanged.
 
+To keep a lesson, [review one observation against the offline catalogue](reference-cases.md#review-an-observation). Use the exact feedback ID to confirm a matching revision, decline the observation or inspect a separate synthetic Node QA draft.
+
 ## Observed V0.7 runs
 
 Codex proposed changes and Claude Code approved both diffs. The CLI case preserved 48 tests. The generated command printed `2` and rejected an extra argument with exit code 2. The catalog case preserved one test and counted two distinct nonempty names after trimming. Both acceptance cases failed before generation and passed on the proposed versions. Replaying the candidates with neither provider on PATH returned `already_satisfied`. Neither proposal was applied. Future remote output may vary.
@@ -389,6 +428,50 @@ Codex proposed changes and Claude Code approved both diffs. The CLI case preserv
 The V0.7 factory generated the catalogue and team command routing in `src/main.rs`. Its independent CLI test failed on the base, passed on the candidate and became a regression test after inspection. The installed V0.8 binary listed all roles and both templates in an empty directory without providers on PATH.
 
 A separate V0.8 exercise selected product and engineering through Codex, then security and review through Claude Code. The proposed `agents count` command preserved the 57 existing tests and satisfied the independent case. Replaying the candidate offline returned `already_satisfied`. This exercise stays outside the shipped changes. The JavaScript example also passed with simulated providers using the two-role and seven-role presets. The full seven-role configuration has only been exercised with simulated providers.
+
+## Trace one observation
+
+Select the actual project, run ID, report digest and current feedback ID. Replace the three placeholders with the values you inspected when recording feedback.
+
+```sh
+./target/debug/factory feedback --project . --run '<run-id>' \
+  --report '<report-sha256>' --history '<feedback-id>'
+```
+
+The command prints a read-only summary. A different project, changed report, superseded note, missing journal or mismatched feedback digest fails the lookup. It never searches by timestamp or falls back to another run on the same issue.
+
+| Output | How to interpret it |
+|---|---|
+| `issue`, `repository_sha256`, `revision` | The recorded issue number, SHA-256 of the lowercase repository slug and recorded commit. Manual runs can lack these fields. |
+| `scope_sha256`, `candidate_sha256`, `patch_sha256` | A digest of the selected paths in sorted order, joined by one NUL byte, and the proposal and patch references from the report. The selected scope can include unchanged files. The lookup never opens the patch or project sources. |
+| `plan=verified`, `plan_id` | The run stage header identifies a plan whose plan, review and test digests match the report. Identity fields and selected paths must agree. Two runs may share this plan. The manifest does not identify a QA generation attempt, so the lookup associates no QA retry by time. |
+| `phase`, `attempt`, `stage`, `outcome`, `elapsed_ms` | A validated plan or run stage. Skipped and interrupted stages have no duration. A measured zero is distinct from missing evidence. Read the separate base and candidate test counts and acceptance flags for check results. |
+| `worker_review` and `human_decision` | Separate recommendations and local decisions. A valid decision belongs to this run directory and exact report. No displayed digest or decision grants execution or delivery rights, and the history never infers a merge. |
+
+`missing` indicates absent or unavailable evidence. `stale` marks an optional link that failed validation, including a copied decision, mismatched plan or unsafe file. Untrusted free text, note contents, credentials, raw paths and confirmation tokens stay out of the summary. The reader accepts only bounded local files, up to 64 KiB each or 1 MiB for the feedback journal. It does not write evidence, contact GitHub or call a provider.
+
+## Compare recurring observations
+
+Use the real project directory to compare its local attempts. A single observation is enough to appear. The summary is read-only and needs no signed-in client.
+
+```sh
+./target/debug/factory feedback --project . --recurring
+```
+
+Each group reports distinct attempts and tasks. A task is the same case-insensitive repository and issue number used by the board. A manual run without that pair counts as its own task. Two runs on issue 17 and one on issue 22 give three attempts and two tasks in the same group. The result is recomputed from local evidence. It ignores identical retries and removes superseded observations. Different groups can include the same attempt, so do not sum their counts as a project total.
+
+| Group | Meaning |
+|---|---|
+| `problem` | A recorded stage and a specific criterion, or a confirmed terminal stop. Groups keep profiles, stages, categories, criteria and stop codes separate. |
+| `challenge` | A specific human objection to a satisfied base or an expected scope, approval or review refusal. Routine controls alone do not count as problems. |
+| `positive` | A useful result with enough context. It cannot consume a failure reference. |
+| `unresolved` | Missing, inconsistent or ambiguous evidence. A damaged journal can leave only an unresolved run ID. |
+
+For feedback, set `role` to the worker you saw in the trace and `criterion` to the applicable CA number. The same role alone says nothing about the cause. The comparison also requires the exact same expected and observed text, checked privately by digest. Different wording may produce separate groups with similar labels. No similarity search or attribution is performed.
+
+To identify a worker stop, write the exact saved code, for example `observed=timeout`, and its matching `role` in the private note. The failed report must agree with the final failed stage and the terminal `stop` row. Exactly one matching objection combines both references into one event. Ambiguous objections stay unresolved and the confirmed stop still counts once. No part of a free-text description is interpreted as a stop.
+
+The lines under a group identify each run, opaque task key, report digest, feedback ID and stop code where known. Use [the history command](#trace-one-observation) for a feedback ID or `factory explain` for a stop. The summary omits raw notes, private comparison digests, repository names, paths, prompts, code and replies. It creates no evidence files and grants no approval or publication permission.
 
 ## Inspect stage timings
 
