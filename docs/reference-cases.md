@@ -113,3 +113,67 @@ Run `cargo test --frozen --test replay` for integrity and isolation checks and `
 2. Review one correct answer and a plausible wrong one independently. Record the steps, outcome and distinguishing observation in the answer key. Confirm the scope, control status and evidence before updating a digest.
 3. The [catalogue test](../tests/catalogue.rs) computes SHA-256 over UTF-8 fields separated by one NUL byte in the order ID, decimal version, origin, role, profile, scope, goal and source. Preserve source line endings. On a changed input, inspect the reported hash and the diff before recording it in the key. Retain prior revisions in Git and compare results only for the same version and inputs.
 4. Repeat both checks. Changing these examples never authorises execution of an unreviewed proposal, a provider request or publication.
+
+## Review an observation
+
+Read [the local feedback entry](teams.md#record-local-feedback) in the private run directory. Check its expected and observed behaviour against the original report and decide whether the lesson is relevant. Use the current entry ID, the verified report SHA-256 and the real run ID. Replace all three example values below. The command checks the project and run, the current report, the entry digest and whether a correction superseded the entry.
+
+```sh
+run=factory.Example123
+report='<report-sha256>'
+feedback='<feedback-id>'
+dir=".factory/$run"
+review_factory_feedback() {
+  ./target/debug/factory feedback --project . --run "$run" \
+    --report "$report" --review "$feedback" "$@"
+}
+review_factory_feedback --match '#17'
+```
+
+Matching uses an exact catalogue origin. For #17, inspect `qa-deadline` version 1. Its QA check must distinguish a 2500 ms success from the two-second limit. Compare the displayed steps, result and evidence with the private observation yourself. Confirmation pins the selected entry, case ID, version, canonical input digest and answer. A different expectation needs fresh review. Correct the observation when appropriate or decline it. Never approve a conflicting answer just because the origin matches.
+
+```sh
+review_factory_feedback --link qa-deadline 1 '<review-sha256>'
+```
+
+To decline instead, run `review_factory_feedback --decline`. Each feedback ID gets one owner-only decision at `case-<feedback-id>.txt` in the same private run. Repeating an identical decision is safe. A conflicting decision is refused. Corrections use a new feedback ID and preserve previous decisions.
+
+### Prepare a distinct Node QA draft
+
+Even a single defect can justify a new case. Recreate it by hand using invented examples. Never copy a real prompt, answer, directory, source file, credential or note. Keep the two files below in the selected private run directory. Use fresh filenames for revisions. Only `null.input` contains worker-visible fields.
+
+```text
+scope=src/catalog.mjs
+goal=Test that a null name becomes a blank.
+source=export const name = item => item.name;
+```
+
+Write `null.key` separately. Keep the ID distinct from shared cases and increment the version for every change. Include both references as text, along with a criterion and the expected evidence.
+
+```text
+id=null-name
+version=1
+origin=synthetic
+role=qa
+profile=Node
+criterion=CA-01
+steps=Check null without changing valid names
+result=detect defect
+evidence=Null returns the empty string
+correct=export const name = item => item.name ?? '';
+faulty=export const name = item => String(item.name);
+```
+
+Keep the field order shown, one nonblank line per field, in UTF-8. Each file is limited to 4 KiB and each value to 1000 bytes. Use lowercase letters, digits and hyphens for the filename stem and case ID, up to 64 bytes. Use versions 1 to 65535 and `CA-` plus two to six digits. This local format supports synthetic Node QA cases scoped to `src/catalog.mjs`. It uses [the catalogue validator](../src/bootstrap/catalogue.rs) and checks for known private literals and hidden answers. Manually check the full text too. These checks cannot identify arbitrary secrets or prove the examples are correct.
+
+```sh
+review_factory_feedback --draft null
+```
+
+Open both files as text and inspect every field. Check that the input reveals no answer or private metadata, and the expected result distinguishes the two references. Repeat the preview and compare its digests before confirming.
+
+```sh
+review_factory_feedback --draft null --accept '<input-sha256>' '<review-sha256>'
+```
+
+The input digest follows the catalogue format. The review digest also binds the exact bytes of both files to the feedback ID. Even a newline change requires a fresh review. Keep both files unchanged with the decision. Verify their current digests against the decision before any separate offline check. The decision stays outside the reusable files. It grants no execution or publication permission. These commands neither run the examples nor change the shared catalogue.

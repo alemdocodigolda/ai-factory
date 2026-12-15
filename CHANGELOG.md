@@ -8,6 +8,9 @@
 
 - Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
 
+- Added `factory feedback --project <dir> --recurring` to compare distinct attempts and tasks, verify matching stop references and keep ambiguous evidence and human challenges separate from problem counts.
+
+- Added `factory recommend` for offline role selection, with separate planning, QA and execution limits, explicit specialist and reviewer constraints, and reasons for blocked recommendations.
 - Added local Kanban metrics for distinct tasks and attempts, stage durations, stop reasons and per-provider usage coverage in Portuguese and English.
 
 - Added private per-worker usage records linked to team attempts. Plain text remains the default. Optional `FACTORY_USAGE=structured` reads Codex JSONL and Claude JSON in the same invocation, preserving known counts and marking missing evidence unavailable.
@@ -26,6 +29,8 @@
 
 - Added `factory feedback` to record private observations and corrections against a specific local run and report, with no change to approvals or worker inputs.
 
+- Added `factory feedback --history` to inspect one current observation, verified plan references, stage outcomes and the associated local review decision without changing evidence.
+
 - Added `factory qa verify` to report which issue criteria an approved Rust or Node test detects using reviewed faulty variants. It makes no AI calls and leaves manual runs unchanged.
 
 - Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
@@ -33,6 +38,8 @@
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
 
 - Added ten versioned reference cases with separate answer keys and offline checks for the Rust and Node examples.
+
+- Added local feedback review to link a confirmed catalogue revision, decline a note or check a synthetic Node QA draft without executing it or modifying the shared catalogue.
 
 ## 1.0.0
 

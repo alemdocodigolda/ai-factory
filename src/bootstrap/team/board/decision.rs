@@ -36,7 +36,11 @@ fn proof(root: &Path, id: &str, choice: &str, text: &str) -> io::Result<String> 
     project::sha256(binding.as_bytes())
 }
 
-fn recorded(root: &Path, id: &str, text: &str) -> io::Result<Option<&'static str>> {
+pub(in super::super) fn recorded(
+    root: &Path,
+    id: &str,
+    text: &str,
+) -> io::Result<Option<&'static str>> {
     let line = match read_local(root, id, FILE) {
         Ok((line, _)) => line,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -72,7 +76,7 @@ fn response(root: &Path, id: &str, text: &str) -> io::Result<Response> {
     Ok(Response::Pending(options))
 }
 
-fn issue_revision(text: &str) -> Option<&str> {
+pub(in super::super) fn issue_revision(text: &str) -> Option<&str> {
     github::slug(field(text, "repository").ok()?)?;
     github::number(field(text, "issue").ok()?)?;
     let revision = field(text, "revision").ok()?;
@@ -83,7 +87,7 @@ fn issue_revision(text: &str) -> Option<&str> {
     .then_some(revision)
 }
 
-fn reviewed_revision(text: &str) -> Option<&str> {
+pub(in super::super) fn reviewed_revision(text: &str) -> Option<&str> {
     let complete = [
         "goal_sha256",
         "base_sha256",
