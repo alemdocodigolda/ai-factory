@@ -109,7 +109,7 @@ fn definition<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run
         goal: case.goal.into(),
         evidence: None,
         test: test.into(),
-        ask: fixtures::team_reply,
+        simulate: Some(fixtures::team_reply),
         check: checked,
     })
 }

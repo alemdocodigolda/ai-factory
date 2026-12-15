@@ -1,4 +1,4 @@
-use super::super::process::Temp;
+use super::super::{Adapter, process::Temp};
 use super::*;
 
 const TEAM: &str = "engineer dev-1 claude\nreviewer qa-1 codex\n";
@@ -170,7 +170,7 @@ fn exercise_team(
         fs::write(&args[3], config).unwrap();
     }
     let original = Profile::Node.snapshot(&root).unwrap();
-    let result = run(parse(&args).unwrap(), protected, agent, check);
+    let result = run(parse(&args).unwrap(), protected, Some(agent), check);
     assert_eq!(result.is_err(), expected == "failed");
     assert_eq!(Profile::Node.snapshot(&root).unwrap(), original);
     let dir = fs::read_dir(root.join(".factory"))
@@ -435,7 +435,7 @@ fn invalid_team_never_creates_a_run() {
         run(
             parse(&args).unwrap(),
             false,
-            |_, _| panic!("unexpected dispatch"),
+            Some(|_, _| panic!("unexpected dispatch")),
             assess
         )
         .is_err()
@@ -486,18 +486,18 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
             satisfied: true,
         })
     };
-    run(parse(&args).unwrap(), false, ask, assess).unwrap();
+    run(parse(&args).unwrap(), false, Some(ask), assess).unwrap();
     run(
         parse(&args).unwrap(),
         false,
-        |_, _| panic!("unexpected worker"),
+        Some(|_, _| panic!("unexpected worker")),
         check,
     )
     .unwrap();
     run(
         parse(&args).unwrap(),
         false,
-        |_, _| Err(Error::other("PRIVATE")),
+        Some(|_, _| Err(Error::other("PRIVATE"))),
         assess,
     )
     .unwrap_err();

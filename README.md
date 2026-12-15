@@ -94,7 +94,7 @@ factory teams show default
 factory teams show full
 ```
 
-Use the path to your built binary in place of `factory` if it is outside PATH. The default pairs an engineer with a reviewer. The full template also includes product, architecture, QA, security and release. A template lists the role, worker name and suggested adapter on each line. Only running a task can contact providers.
+Use the path to your built binary in place of `factory` if it is outside PATH. The default pairs an engineer with a reviewer. The full template also includes product, architecture, QA, security and release. A template lists the role, worker name and suggested adapter on each line. Only running a task can contact providers. [Team usage records](docs/providers.md#per-invocation-usage) default to unavailable. Optional `FACTORY_USAGE=structured` uses the macOS Python 3 standard library to read reported counts without additional provider calls.
 
 ## Give the team a task
 

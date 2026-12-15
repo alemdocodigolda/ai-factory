@@ -12,7 +12,7 @@
 
 - Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
 
-- Added private per-worker usage records linked to team attempts. Both configured text clients mark model, token and cost data unavailable.
+- Added private per-worker usage records linked to team attempts. Plain text remains the default. Optional `FACTORY_USAGE=structured` reads Codex JSONL and Claude JSON in the same invocation, preserving known counts and marking missing evidence unavailable.
 
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
 

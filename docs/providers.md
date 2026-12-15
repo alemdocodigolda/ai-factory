@@ -24,16 +24,28 @@ Each adapter receives the same task-specific prompt on stdin in an empty working
 
 ## Per-invocation usage
 
-The current team adapters receive text. Neither exposes a reliable model ID, token counts or monetary charge to the factory. The [private usage record](teams.md#inspect-provider-usage) marks these fields unavailable for every live attempt. Text resembling a usage event remains part of the proposal. There is no account lookup, price calculation, extra request or fallback.
+Team planning, QA and execution default to plain text. For an already authorised invocation, set `FACTORY_USAGE=structured` on that command only. Leave it unset or use `FACTORY_USAGE=text` for the original arguments. Other values stop the adapter. The single-agent pilot remains text-only. Changing the output protocol never authorises a request.
 
-| Client | Configured output | Separate usage fields exercised with synthetic fixtures only |
-|---|---|---|
-| [Codex](https://developers.openai.com/codex/noninteractive/) | `exec` writes the final message to stdout | The documented JSONL `turn.completed` event has `usage.input_tokens`, `output_tokens` and `cached_input_tokens`. Cache reads are already included in input. Cache creation is unavailable. |
-| [Claude Code](https://code.claude.com/docs/en/headless) | `--print --output-format text` returns the answer | A JSON result can include `usage.input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Input excludes both cache counts. [Anthropic describes reported costs as local estimates](https://code.claude.com/docs/en/agent-sdk/cost-tracking), so the factory excludes them. |
+| Client | Text | Structured mode | Unavailable or ambiguous |
+|---|---|---|---|
+| [Codex](https://developers.openai.com/codex/noninteractive/) | `exec` returns the answer | Add `--json` before the stdin marker. Read the last completed agent message and one final `turn.completed` event. Record `usage.input_tokens`, `output_tokens` and `cached_input_tokens`. Cache reads are included in input. | Model, cache creation, cost and currency. Multiple turns or conflicting terminal events are rejected. |
+| [Claude Code](https://code.claude.com/docs/en/headless) | `--print --output-format text` returns the answer | Change only the output format to `json`. Read one successful result and record `usage.input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Both cache counts are separate from input. | Multiple or unrecognised model names. [Reported costs are client estimates](https://code.claude.com/docs/en/agent-sdk/cost-tracking), so cost and currency remain unavailable even when the estimate is zero. |
 
-The fixtures supply individual fields from one invocation separately from the answer. They test preservation of known counts even on failure. They do not enable or test a live JSON or JSONL transport. Enabling either requires a separate protocol decision and verification of per-call scope. Never attribute a session or account total to a worker.
+Use [the private usage record](teams.md#inspect-provider-usage) to match the attempt and role. A reported Claude model must be the sole key of the result's `modelUsage` map with an object value. The accepted [ID forms](https://platform.claude.com/docs/en/models/overview) have a known family, one digit each for major and minor, and an optional eight-digit date. A reported name alone cannot establish that the operator requested or confirmed that model. Text inside an answer is never a source of metrics.
 
-Run `cargo test --frozen usage` to check the fixtures and the text-only planning and QA flow locally.
+These invocations start fresh and do not resume sessions. No account lookup, price calculation, extra request or automatic fallback occurs. A failed process can still return usage. Claude error results indicating a possible session crash or budget overrun omit the unreliable token counts. A missing result, broken JSON or incomplete capture cannot supply metrics. Invalid or repeated measurement fields stay unavailable independently.
+
+Structured mode uses the existing macOS `/usr/bin/python3` with `-I -S -B` and the standard JSON library. The fixed decoder receives up to 2 MiB of UTF-8 output on stdin in a cleared environment. A missing interpreter, oversized output or decoder failure stops the request without replaying it. Only the answer reaches the ordinary proposal checks. The protocol is tested with synthetic clients. The versions in the table above describe the original text invocations. Verify compatibility before authorising structured use on another installation.
+
+Run `cargo test --frozen usage` to exercise local fixtures, malformed records, explicit zero counts, approval checks, private metrics and client failures without a provider session.
+
+The [host check](../checks/usage.rs) compares two complete Node runs with simulated clients, including the candidate patch, review decision, dispatch count and recorded units. Use a trusted Node runtime on PATH from the repository root. Each run starts its own sandbox, so the test runs outside the isolated Rust suite.
+
+```sh
+cargo build --frozen --release
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/usage.rs -o target/usage-host
+./target/usage-host --exact same_engineering_proposal_and_review_with_both_transports
+```
 
 ## Extending the registry
 

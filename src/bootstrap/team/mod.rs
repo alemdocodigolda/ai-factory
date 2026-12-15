@@ -137,7 +137,7 @@ pub(super) fn start(mut args: Vec<OsString>) -> ExitCode {
     let Some(request) = parse(&args) else {
         return ExitCode::from(2);
     };
-    match run(request, protected, Adapter::propose, Profile::check) {
+    match run(request, protected, None, Profile::check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Execução interrompida. {}", stops::describe(&e));
@@ -157,11 +157,16 @@ struct Run<'a> {
     members: Vec<Member>,
     base: Files,
     selected: Files,
-    ask: Propose,
+    simulate: Option<Propose>,
     check: Check,
 }
 
-fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io::Result<()> {
+fn run(
+    request: Request<'_>,
+    protected: bool,
+    simulate: Option<Propose>,
+    check: Check,
+) -> io::Result<()> {
     let members = request.config.members()?;
     let test = project::regular(request.test)?;
     let base = request.profile.snapshot(request.root)?;
@@ -176,7 +181,7 @@ fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io:
         members,
         base,
         selected,
-        ask,
+        simulate,
         check,
     }
     .start(None, protected)

@@ -16,7 +16,7 @@ fn identity(adapter: &Adapter, path: Option<&Path>) -> io::Result<String> {
         "{}\0{}\0{}\0",
         adapter.id,
         adapter.provider,
-        adapter.args.join("\0")
+        adapter.team_args()?.join("\0")
     )
     .into_bytes();
     if let Some(path) = path {
@@ -73,13 +73,7 @@ impl Permit {
             identity(adapter, path.as_deref())? == self.worker,
             "O cliente mudou",
         )?;
-        let answer = call.ask(
-            |adapter, prompt| match path {
-                None => Err(io::Error::from(io::ErrorKind::NotFound)),
-                Some(program) => adapter.invoke(program, prompt),
-            },
-            prompt,
-        );
+        let answer = call.invoke(path, prompt);
         Self::response(member.role.id, report, answer)
     }
 

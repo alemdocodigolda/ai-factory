@@ -1,8 +1,9 @@
 use super::Member;
-use crate::bootstrap::Adapter;
+use crate::bootstrap::Propose;
 use std::{
     fs::File,
     io::{self, Write},
+    path::PathBuf,
 };
 
 // One adapter attempt per worker. Record the evidence before checking the
@@ -13,24 +14,43 @@ pub(in crate::bootstrap::team) struct Call<'a> {
 }
 
 impl Call<'_> {
-    pub fn ask(
-        self,
-        propose: impl FnOnce(&Adapter, &str) -> io::Result<String>,
-        prompt: &str,
-    ) -> io::Result<String> {
-        let answer = propose(self.member.adapter, prompt);
-        // Both configured adapters return text only. Never inspect it for usage.
-        self.complete(answer, &[])
+    pub fn ask(self, simulate: Option<Propose>, prompt: &str) -> io::Result<String> {
+        let adapter = self.member.adapter;
+        if let Some(simulate) = simulate {
+            return self.complete(simulate(adapter, prompt), &[]);
+        }
+        self.invoke(adapter.path(), prompt)
+    }
+
+    pub fn invoke(self, program: Option<PathBuf>, prompt: &str) -> io::Result<String> {
+        let reply = program
+            .ok_or(io::Error::from(io::ErrorKind::NotFound))
+            .and_then(|path| self.member.adapter.team_reply(path, prompt));
+        match reply {
+            Ok(reply) => {
+                let facts = reply
+                    .fields
+                    .lines()
+                    .filter_map(|s| s.split_once('='))
+                    .collect::<Vec<_>>();
+                self.complete(reply.answer, &facts)
+            }
+            Err(error) => self.complete(Err(error), &[]),
+        }
     }
 
     fn complete(self, answer: io::Result<String>, facts: &[(&str, &str)]) -> io::Result<String> {
         let Some(file) = self.file else { return answer };
         let adapter = self.member.adapter;
         let counts = tokens(adapter.id, facts);
-        // No trusted model or actual monetary charge in either text protocol.
+        let model = facts
+            .iter()
+            .find(|f| f.0 == "model_id")
+            .map_or("-", |f| f.1);
+        // Neither current protocol supplies a verified monetary charge.
         writeln!(
             file,
-            "worker\t{}\t{}\t{}\t-\t{}\t-\t-",
+            "worker\t{}\t{}\t{}\t{model}\t{}\t-\t-",
             self.member.role.id,
             adapter.id,
             adapter.provider,

@@ -42,7 +42,8 @@ impl Run<'_> {
         if let Some(permit) = &member.permit {
             return permit.invoke(call, &prompt, report);
         }
-        call.ask(self.ask, &prompt).map_err(super::stops::provider)
+        call.ask(self.simulate, &prompt)
+            .map_err(super::stops::provider)
     }
 }
 

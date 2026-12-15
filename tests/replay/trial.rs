@@ -145,6 +145,67 @@ pub(crate) fn run(w: &Workspace, args: &[&str], exit: i32) -> (String, String) {
 }
 
 #[test]
+fn trial_binds_usage_mode_before_dispatch_and_counts_only_the_permitted_worker() {
+    for (name, answer, row) in [
+        (
+            "codex",
+            r#"/bin/cat <<'EOF'
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"agent_message","text":"APPROVE"}}
+{"type":"turn.completed","usage":{"input_tokens":11,"output_tokens":3,"cached_input_tokens":0}}
+EOF"#,
+            "codex\tOpenAI\t-\t11\t3\t0\t-\t-\t-",
+        ),
+        (
+            "claude",
+            r#"/bin/cat <<'EOF'
+{"type":"result","subtype":"success","is_error":false,"result":"APPROVE","session_id":"PRIVATE_MARKER","usage":{"input_tokens":13,"output_tokens":2,"cache_read_input_tokens":1,"cache_creation_input_tokens":0},"modelUsage":{"claude-sonnet-4-6":{"outputTokens":2}},"total_cost_usd":0.07}
+EOF"#,
+            "claude\tAnthropic\tclaude-sonnet-4-6\t13\t2\t1\t0\t-\t-",
+        ),
+    ] {
+        let w = Workspace::fixture();
+        client(&w, name, answer);
+        let mut args = REVIEW;
+        args[8] = name;
+        let preview = w.invoke_mode(&args, 0, "structured");
+        let id = field(&preview, "attempt");
+        let hash = field(&preview, "approval_sha256");
+        let confirmed = approve(&args, &id, &hash);
+        let dir = w.0.join("target/replays").join(&id);
+        let calls = w.0.join(format!("bin/{name}.calls"));
+        w.invoke_mode(&confirmed, 1, "text");
+        assert!(!calls.exists() && !dir.join("attempt.txt").exists());
+        w.invoke_mode(&confirmed, 0, "structured");
+        assert_eq!(fs::read_to_string(calls).unwrap(), "called\n");
+        assert_eq!(
+            fs::read_to_string(dir.join(format!("usage-{id}.tsv"))).unwrap(),
+            format!("v1\trun\t{id}\t-\nworker\treviewer\t{row}\n")
+        );
+        assert!(
+            w.invoke(&["evaluate", "outcome", "--attempt", &id], 0)
+                .starts_with("outcome=pass\n")
+        );
+    }
+}
+
+#[test]
+fn structured_usage_leaves_replay_offline() {
+    let w = Workspace::fixture();
+    let out = w.invoke_mode(
+        &["replay", "--case", "review-a", "--version", "1"],
+        0,
+        "structured",
+    );
+    let dir = w.0.join(out.trim());
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.join(format!("usage-{id}.tsv"))).unwrap(),
+        format!("v1\trun\t{id}\t-\n")
+    );
+}
+
+#[test]
 fn rejects_controls_wrong_role_unsupported_limits_and_missing_consent_without_calls() {
     let w = Workspace::fixture();
     for (index, value) in [

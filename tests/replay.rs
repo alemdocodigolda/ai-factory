@@ -23,7 +23,12 @@ impl Workspace {
     }
 
     pub fn invoke(&self, args: &[&str], exit: i32) -> String {
+        self.invoke_mode(args, exit, "text")
+    }
+
+    fn invoke_mode(&self, args: &[&str], exit: i32, mode: &str) -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_factory"))
+            .env("FACTORY_USAGE", mode)
             .current_dir(&self.0)
             .env("PATH", self.0.join("bin"))
             .args(args)
