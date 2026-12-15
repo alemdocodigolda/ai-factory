@@ -2,13 +2,17 @@ pub(super) mod board;
 mod checks;
 pub(super) mod delivery;
 mod dispatch;
+pub(super) mod eligibility;
 mod evidence;
+pub mod feedback;
 mod github;
 pub(super) mod plan;
+mod quality;
 pub(super) mod replay;
 mod scope;
 mod stages;
-use stages::Trace;
+pub(super) mod stops;
+use stages::{Call, Trace};
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
 use checks::Profile;
@@ -136,10 +140,10 @@ pub(super) fn start(mut args: Vec<OsString>) -> ExitCode {
     let Some(request) = parse(&args) else {
         return ExitCode::from(2);
     };
-    match run(request, protected, Adapter::propose, Profile::check) {
+    match run(request, protected, None, Profile::check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Execução interrompida. {e}");
+            eprintln!("Execução interrompida. {}", stops::describe(&e));
             ExitCode::FAILURE
         }
     }
@@ -156,15 +160,20 @@ struct Run<'a> {
     members: Vec<Member>,
     base: Files,
     selected: Files,
-    ask: Propose,
+    simulate: Option<Propose>,
     check: Check,
 }
 
-fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io::Result<()> {
+fn run(
+    request: Request<'_>,
+    protected: bool,
+    simulate: Option<Propose>,
+    check: Check,
+) -> io::Result<()> {
     let members = request.config.members()?;
     let test = project::regular(request.test)?;
     let base = request.profile.snapshot(request.root)?;
-    let selected = scope::select(&base, &request.files)?;
+    let selected = scope::select(&base, &request.files).map_err(|_| stops::SCOPE.error())?;
     let (goal, evidence) = request.goal.resolve(request.root)?;
     Run {
         root: request.root,
@@ -175,7 +184,7 @@ fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io:
         members,
         base,
         selected,
-        ask,
+        simulate,
         check,
     }
     .start(None, protected)
@@ -195,6 +204,9 @@ impl Run<'_> {
             })
             .and_then(|_| Trace::run(&dir, plan))
             .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected));
+        if let Err(error) = &result {
+            stops::record(&mut report, error)?;
+        }
         super::outcome(&mut report, started, result)
     }
 
@@ -308,7 +320,8 @@ impl Run<'_> {
         evidence::require(
             after.satisfied && after.passed == baseline,
             "Critérios da proposta não cumpridos",
-        )
+        )?;
+        self.quality(files, after.passed, report)
     }
 
     fn implement(
@@ -327,9 +340,9 @@ impl Run<'_> {
                 &context
             };
             if member.role.id == "engineer" {
-                return trace.worker(member, || {
-                    let answer = self.dispatch(member, data, report)?;
-                    scope::candidate(&self.base, &self.selected, &answer)
+                return trace.worker(member, |call| {
+                    let answer = self.dispatch(call, data, report)?;
+                    scope::candidate(&self.base, &self.selected, &answer).map_err(stops::invalid)
                 });
             }
             self.decide(dir, member, data, report, trace, protected)?;
@@ -346,8 +359,8 @@ impl Run<'_> {
         trace: &mut Trace,
         protected: bool,
     ) -> io::Result<()> {
-        trace.worker(member, || {
-            let answer = self.request_review(member, context, report, protected)?;
+        trace.worker(member, |call| {
+            let answer = self.request_review(call, context, report, protected)?;
             dispatch::decision(member, &answer, dir, report)
         })
     }

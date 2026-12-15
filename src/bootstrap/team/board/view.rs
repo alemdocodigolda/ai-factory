@@ -1,6 +1,6 @@
-use super::report::{Attempt, State};
+use super::report::{Attempt, Quality, State};
 
-type Label = fn(&'static str, &'static str) -> &'static str;
+pub(super) type Label = fn(&'static str, &'static str) -> &'static str;
 
 fn column(state: State) -> usize {
     match state {
@@ -11,7 +11,7 @@ fn column(state: State) -> usize {
     }
 }
 
-fn description(state: State, t: Label) -> (&'static str, &'static str, &'static str) {
+pub(super) fn description(state: State, t: Label) -> (&'static str, &'static str, &'static str) {
     match state {
         State::Pending => (
             "pending",
@@ -64,7 +64,7 @@ fn description(state: State, t: Label) -> (&'static str, &'static str, &'static 
     }
 }
 
-fn role(id: &str, t: Label) -> &'static str {
+pub(super) fn role(id: &str, t: Label) -> &'static str {
     match id {
         "product" => t("Produto", "Product"),
         "architect" => t("Arquitetura", "Architecture"),
@@ -103,8 +103,122 @@ fn history(runs: &[Attempt], t: Label) -> String {
     }).collect()
 }
 
+fn results(quality: &Quality, t: Label) -> [String; 3] {
+    let pending = match quality {
+        Quality::Missing => t("Por avaliar", "Not assessed"),
+        Quality::Unsupported => t("Perfil não suportado", "Unsupported profile"),
+        Quality::Unavailable => t("Indisponível", "Unavailable"),
+        Quality::Measured(q) => {
+            return [
+                format!(
+                    "{} {} · {}% · CRAP {}",
+                    t("Funções", "Functions"),
+                    q.functions,
+                    q.coverage,
+                    q.crap
+                ),
+                format!(
+                    "{} {}",
+                    t("Pares suspeitos", "Candidate pairs"),
+                    q.duplicates
+                ),
+                format!(
+                    "{} {} · {} {} · {} {} · {} {}",
+                    t("Executadas", "Executed"),
+                    q.killed + q.survived,
+                    t("Detetadas", "Killed"),
+                    q.killed,
+                    t("Sobreviventes", "Survived"),
+                    q.survived,
+                    t("Sem cobertura", "Uncovered"),
+                    q.uncovered
+                ),
+            ];
+        }
+    };
+    std::array::from_fn(|_| pending.to_owned())
+}
+
+fn choice_label(choice: &str, t: Label) -> &'static str {
+    match choice {
+        "approve" => t("Aprovar", "Approve"),
+        "decline" => t("Recusar", "Decline"),
+        _ => t("Pedir alterações", "Request changes"),
+    }
+}
+
+fn human_review(run: &Attempt, t: Label) -> String {
+    use super::decision::Response;
+    let Some(review) = &run.review else {
+        return String::new();
+    };
+    let id = &run.id;
+    let action = match &review.response {
+        Response::Pending(options) => {
+            let commands:String = options.iter().map(|(choice, token)| {
+                let label = choice_label(choice,t);
+                format!("<details><summary>{label}</summary><code>factory decide --project . --run {id} --gate review --choice {choice} --confirm {token}</code></details>")
+            }).collect();
+            let instruction = t(
+                "Depois de rever, confirma uma única opção no terminal, na raiz do projeto.",
+                "After review, confirm one option in a terminal at the project root.",
+            );
+            format!("<p>{instruction}</p>{commands}")
+        }
+        Response::Recorded(choice) => {
+            let result = match *choice {
+                "approve" => t("Aprovada", "Approved"),
+                "decline" => t("Recusada", "Declined"),
+                _ => t("Alterações pedidas", "Changes requested"),
+            };
+            format!(
+                "<p><b>{} · {result}</b></p>",
+                t("Decisão humana", "Human decision")
+            )
+        }
+        Response::Invalid => t(
+            "Decisão inválida ou desatualizada. Inicia uma nova execução.",
+            "Invalid or stale decision. Start a new run.",
+        )
+        .into(),
+    };
+    format!(
+        r#"<div class="decision"><h3>{} · {id}</h3>
+        <p>{}</p><p>{} <code>.factory/{id}/</code></p>
+        <p>Git <code>{}</code></p><p>candidate/ · SHA-256 <code>{}</code></p>
+        <p>change.patch · SHA-256 <code>{}</code></p>
+        <p>{}</p>{action}</div>"#,
+        t("Revisão da proposta", "Proposal review"),
+        t(
+            "Recomendação do revisor · aprovar. A decisão é tua.",
+            "Reviewer recommendation · approve. You decide."
+        ),
+        t(
+            "Abre report.txt e change.patch como texto. Compara base/ com candidate/ sem executar ficheiros. Pasta da revisão",
+            "Read report.txt and change.patch as text. Compare base/ with candidate/ without running files. Review directory"
+        ),
+        review.revision,
+        review.candidate,
+        review.patch,
+        t(
+            "A decisão fica local, sem custos ou envio. Aprovar permite pedir a entrega em separado, que envia código e metadados para o GitHub. Recusar ou pedir alterações bloqueia esta proposta. Para rever outra, inicia uma nova execução.",
+            "The decision stays local with no cost or data sharing. Approval allows a separate delivery request that sends code and metadata to GitHub. Declining or requesting changes blocks this proposal. Start a new run for another review."
+        )
+    )
+}
+
 fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
     let run = &runs[0];
+    let next = match run.review.as_ref().map(|r| &r.response) {
+        Some(super::decision::Response::Recorded(_)) => t(
+            "Decisão local registada. A entrega e a integração continuam por confirmar.",
+            "Local decision recorded. Delivery and merge remain unconfirmed.",
+        ),
+        Some(super::decision::Response::Invalid) => {
+            t("Confirma o registo local.", "Check the local record.")
+        }
+        _ => next,
+    };
     let acceptance = match (run.state, run.acceptance) {
         (State::Unknown, _) | (_, None) => t("Sem resultado", "No result"),
         (_, Some(true)) => t("Passou", "Passed"),
@@ -126,18 +240,19 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
         .iter()
         .map(|(key, value)| format!("<div><dt>{key}</dt><dd>{value}</dd></div>"))
         .collect();
-    let pending = t("Por avaliar", "Not assessed");
     let quality: String = ["Crapper", "Dryer", "Mutator"]
         .iter()
-        .map(|name| format!("<div><dt>{name}</dt><dd>{pending}</dd></div>"))
+        .zip(results(&run.quality, t))
+        .map(|(name, result)| format!("<div><dt>{name}</dt><dd>{result}</dd></div>"))
         .collect();
     format!(
         r#"<dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
-    <small>{}</small><h2>{title}</h2><p class="next">{next}</p>
+    <small>{}</small><h2>{title}</h2><p class="next">{next}</p>{}
     <h3>{}</h3><dl>{stats}</dl><h3>{}</h3><dl>{quality}</dl>
     <h3>{}</h3><ol>{}</ol></dialog>"#,
         t("Fechar", "Close"),
         t("Detalhes da tarefa", "Task details"),
+        human_review(run, t),
         t("Última execução", "Latest run"),
         t("Qualidade", "Quality"),
         t("Histórico de tentativas", "Attempt history"),
@@ -192,7 +307,12 @@ fn lanes(tasks: &[Vec<Attempt>], t: Label) -> String {
     }).collect()
 }
 
-pub(super) fn render(tasks: Vec<Vec<Attempt>>, english: bool, watch: bool) -> String {
+pub(super) fn render(
+    tasks: Vec<Vec<Attempt>>,
+    english: bool,
+    watch: bool,
+    metrics: super::metrics::Summary,
+) -> String {
     let t: Label = if english { |_, en| en } else { |pt, _| pt };
     let lang = t("pt-PT", "en");
     let mode = if watch {
@@ -227,9 +347,10 @@ pub(super) fn render(tasks: Vec<Vec<Attempt>>, english: bool, watch: bool) -> St
 <title>{title} · AI Factory</title><style>{STYLE}</style></head>
 <body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
 <main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p></div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
-<div class="lanes">{}</div><footer>{}</footer></main>
+{}<div class="lanes">{}</div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         t("Só o que precisa de mim", "Only what needs me"),
+        metrics.html(tasks.len(), t),
         lanes(&tasks, t),
         t(
             "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
@@ -307,6 +428,13 @@ small{padding:3px 8px;border-radius:6px;letter-spacing:.3px}
 .metrics{border-top:1px solid #e6e9e6;padding-top:12px;font-size:13px;font-variant-numeric:tabular-nums}
 .more{margin-top:13px}
 .more span{font-size:16px}
+.insights{margin:0 0 22px;background:#fff;border:1px solid #dce3df;border-radius:12px;padding:14px 18px;font-size:14px}
+.insights summary{cursor:pointer;font-weight:600}
+.insights p{margin:10px 0 0;color:#455f58}
+.insights div{overflow-x:auto}
+.insights table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;white-space:nowrap}
+.insights th,.insights td{border-bottom:1px solid #e3e7e5;padding:8px;text-align:right}
+.insights th:first-child{text-align:left;padding-left:0}
 footer{padding:20px 0 32px}
 dialog{border:none;margin:0 0 0 auto;max-height:100%;height:100%;width:min(480px,100%);max-width:100%;padding:32px;color:inherit;background:white}
 dialog::backdrop{background:#0b211f61}
@@ -320,6 +448,10 @@ ol{list-style:none;padding:0}
 li{border-left:2px solid var(--c);padding-left:12px;margin:16px 0}
 li time{float:right;font-size:13px}
 code,li span{display:block;margin-top:3px}
+.decision p{margin:10px 0;font-size:14px}
+.decision code{overflow-wrap:anywhere;user-select:all}
+.decision details{padding:10px;border:1px solid #dfe5e1;border-radius:8px;margin:6px 0}
+.decision summary{font-weight:600;cursor:pointer}
 @media(max-width:1000px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}section{min-height:0}}
 @media(max-width:580px){.lanes{grid-template-columns:1fr}.wrap{width:91%}.top{margin:24px 0 18px}.top button{margin-top:10px}header b{font-size:16px}header span{font-size:12px}dialog{padding:22px}}
 "#;

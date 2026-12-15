@@ -93,7 +93,12 @@ impl Workspace {
             assert_eq!(hash.len(), 64);
             assert!(hash.bytes().all(|b| b.is_ascii_hexdigit()));
         }
-        for name in ["attempt.txt", "stages-v1.tsv"] {
+        let usage = format!("usage-{attempt}.tsv");
+        assert_eq!(
+            fs::read_to_string(dir.join(&usage)).unwrap(),
+            format!("v1\trun\t{attempt}\t-\n")
+        );
+        for name in ["attempt.txt", "stages-v1.tsv", &usage] {
             assert_eq!(
                 dir.join(name).metadata().unwrap().permissions().mode() & 0o777,
                 0o600
@@ -109,7 +114,7 @@ impl Workspace {
         ] {
             assert!(!report.contains(hidden) && !trace.contains(hidden));
         }
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
         assert!(!dir.join("report.txt").exists());
         (report, trace)
     }

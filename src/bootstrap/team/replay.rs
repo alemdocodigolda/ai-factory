@@ -95,7 +95,7 @@ fn build<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run<'a>>
         goal: case.goal.into(),
         evidence: None,
         test: test.into(),
-        ask: fixtures::team_reply,
+        simulate: Some(fixtures::team_reply),
         check: Profile::check,
     })
 }
@@ -176,7 +176,7 @@ fn specialist(
         "input_sha256={}",
         project::sha256(input.as_bytes())?
     )?;
-    trace.worker(member, || record_reply(run, member, task, dir, report))?;
+    trace.worker(member, |_| record_reply(run, member, task, dir, report))?;
     if let Task::Qa(fault) = task {
         reference(run, dir, report, trace, fault)?;
     }
@@ -231,7 +231,7 @@ fn available(run: &Run<'_>, task: &Task) -> bool {
 }
 
 fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io::Result<()> {
-    let mut trace = Trace::run(attempt, None)?;
+    let mut trace = Trace::replay(attempt)?;
     let dir = run.root.with_file_name("checks");
     fs::create_dir(&dir)?;
     let ready = available(run, task);
@@ -379,7 +379,7 @@ mod tests {
             REVIEWED,
         )
         .unwrap();
-        let mut trace = Trace::run(&temp.path, None).unwrap();
+        let mut trace = Trace::replay(&temp.path).unwrap();
         let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             evaluate(&run, &temp.path, &mut report, &mut trace, &task)
         }));

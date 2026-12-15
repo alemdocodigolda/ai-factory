@@ -1,19 +1,20 @@
-use super::{Member, Run};
+use super::{Call, Member, Run};
 use std::{
     fs,
-    io::{self, Error, Write},
+    io::{self, Write},
     path::Path,
 };
 
 impl Run<'_> {
     pub(super) fn request_review(
         &self,
-        member: &Member,
+        call: Call<'_>,
         patch: &str,
         report: &mut fs::File,
         protected: bool,
     ) -> io::Result<String> {
-        let answer = self.dispatch(member, patch, report);
+        let member = call.member;
+        let answer = self.dispatch(call, patch, report);
         if protected && member.role.id == "security" {
             if answer.is_ok() {
                 writeln!(
@@ -30,11 +31,12 @@ impl Run<'_> {
 
     pub(super) fn dispatch(
         &self,
-        member: &Member,
+        call: Call<'_>,
         context: &str,
         report: &mut fs::File,
     ) -> io::Result<String> {
         self.verify(self.root, &self.base)?;
+        let member = call.member;
         let role = member.role;
         let format = match role.id {
             "engineer" => {
@@ -49,7 +51,8 @@ impl Run<'_> {
         };
         let prompt = member.prompt(&self.goal, format, context);
         writeln!(report, "dispatch={}", role.id)?;
-        (self.ask)(member.adapter, &prompt)
+        call.ask(self.simulate, &prompt)
+            .map_err(super::stops::provider)
     }
 }
 
@@ -88,7 +91,7 @@ pub(super) fn decision(
     if record(member, answer, dir, report)? {
         return Ok(());
     }
-    Err(Error::other(format!("Sem aprovação de {}", member.role.id)))
+    Err(super::stops::refusal(answer, member.role.id))
 }
 
 pub(super) fn record(
