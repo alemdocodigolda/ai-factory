@@ -8,6 +8,8 @@
 
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
 
+- Added ten versioned reference cases with separate answer keys and offline checks for the Rust and Node examples.
+
 ## 1.0.0
 
 - Added `factory plan` to propose a criterion and eligible source paths from a GitHub issue using the configured Product and Architecture workers.
