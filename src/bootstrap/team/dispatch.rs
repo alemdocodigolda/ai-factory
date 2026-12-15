@@ -1,11 +1,34 @@
 use super::{Call, Member, Run};
 use std::{
     fs,
-    io::{self, Error, Write},
+    io::{self, Write},
     path::Path,
 };
 
 impl Run<'_> {
+    pub(super) fn request_review(
+        &self,
+        call: Call<'_>,
+        patch: &str,
+        report: &mut fs::File,
+        protected: bool,
+    ) -> io::Result<String> {
+        let member = call.member;
+        let answer = self.dispatch(call, patch, report);
+        if protected && member.role.id == "security" {
+            if answer.is_ok() {
+                writeln!(
+                    report,
+                    "security_patch_sha256={}",
+                    super::project::sha256(patch.as_bytes())?
+                )?;
+            } else {
+                writeln!(report, "security_decision=unavailable")?;
+            }
+        }
+        answer
+    }
+
     pub(super) fn dispatch(
         &self,
         call: Call<'_>,
@@ -29,6 +52,7 @@ impl Run<'_> {
         let prompt = member.prompt(&self.goal, format, context);
         writeln!(report, "dispatch={}", role.id)?;
         call.ask(self.simulate, &prompt)
+            .map_err(super::stops::provider)
     }
 }
 
@@ -74,7 +98,7 @@ pub(super) fn decision(
         return writeln!(report, "{key}=approved");
     }
     writeln!(report, "{key}=not_approved")?;
-    Err(Error::other(format!("Sem aprovação de {id}")))
+    Err(super::stops::refusal(answer, id))
 }
 
 #[cfg(test)]
