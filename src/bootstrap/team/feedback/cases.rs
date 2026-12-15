@@ -1,6 +1,6 @@
 mod draft;
 use super::super::replay::qualify;
-use super::{bounded, check_previous, open_regular, read_log, require, sha256};
+use super::{bounded, observation_body, open_regular, require, sha256};
 use crate::bootstrap::catalogue::{
     self,
     answers::KEY,
@@ -102,15 +102,37 @@ fn qualify(dir: &Path, id: &str, body: &str, name: &str, args: &[&str]) -> io::R
     }
 }
 
+pub(in super::super) fn qualified(
+    root: &Path,
+    row: &str,
+    guidance: &str,
+) -> io::Result<&'static str> {
+    let fields = row.split('\t').collect::<Vec<_>>();
+    let [name, run, report, id, attempt] = fields.as_slice() else {
+        return Err(Error::other("Referência inválida"));
+    };
+    let case = CASES
+        .iter()
+        .find(|c| c.id == *name && c.role == "qa")
+        .ok_or(Error::other("Caso de QA em falta"))?;
+    let (dir, scope, _) = super::select(root, run, report)?;
+    let body = observation_body(&dir, &scope, id)?;
+    draft::sanitise(id, &body, guidance)?;
+    let result = qualify(&dir, id, &body, name, &["--reuse", attempt])?;
+    require(
+        super::field(&result, "qualified")? == "true",
+        "Qualificação em falta",
+    )?;
+    Ok(case.id)
+}
+
 pub(super) fn review(dir: &Path, scope: &str, id: &str, args: &[OsString]) -> io::Result<String> {
-    let file = open_regular(&dir.join("feedback.tsv"), File::options().read(true))?;
-    let log = read_log(&file, scope)?;
-    let body = check_previous(&log, id)?;
+    let body = observation_body(dir, scope, id)?;
     let args = args
         .iter()
         .map(|arg| arg.to_str().unwrap_or_default())
         .collect::<Vec<_>>();
-    action(dir, id, body, &args)
+    action(dir, id, &body, &args)
 }
 
 fn action(dir: &Path, id: &str, body: &str, args: &[&str]) -> io::Result<String> {

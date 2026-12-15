@@ -100,7 +100,7 @@ if type(models) is dict and len(models) == 1:
 sys.stdout.buffer.write(('\n'.join(fields)+'\n\n'+(answer if valid else '')).encode('utf-8'))
 "#;
 
-pub(super) fn decode(id: &str, success: bool, raw: &str) -> io::Result<Reply> {
+pub(super) fn decode(id: &str, success: bool, raw: &str, exact: bool) -> io::Result<Reply> {
     let invalid = || Error::other("Resposta estruturada inválida");
     if raw.len() > 2 * 1024 * 1024 {
         return Err(invalid());
@@ -119,7 +119,11 @@ pub(super) fn decode(id: &str, success: bool, raw: &str) -> io::Result<Reply> {
     let (fields, text) = result.split_once("\n\n").ok_or_else(invalid)?;
     let accepted = fields.lines().next() == Some("ok");
     Ok(Reply {
-        answer: Adapter::answer(success && accepted, text),
+        answer: if exact && success && accepted {
+            Ok(text.to_owned())
+        } else {
+            Adapter::answer(success && accepted, text)
+        },
         fields: fields.to_string(),
     })
 }

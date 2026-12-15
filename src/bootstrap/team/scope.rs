@@ -19,10 +19,14 @@ fn guidance(row: &str) -> io::Result<(&str, String)> {
     let Some((binding, note)) = row.split_once(" | ") else {
         return Ok((row, String::new()));
     };
+    Ok((binding, project_guidance(note)?))
+}
+
+pub(super) fn project_guidance(note: &str) -> io::Result<String> {
     if note.trim().is_empty() || note.len() > 300 || note.chars().any(char::is_control) {
         return Err(Error::other("Orientação de projeto inválida"));
     }
-    Ok((binding, format!("Project guidance: {note}\n")))
+    Ok(format!("Project guidance: {note}\n"))
 }
 
 fn member(row: &str, role: &'static Role) -> io::Result<Member> {

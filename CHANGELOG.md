@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional `factory trial --guidance` for explicitly approved QA instructions and read-only `factory compare --guidance` for qualified target and reserved cases. Simulations stay descriptive and comparisons never activate instructions.
+
 - Added `factory feedback --review … --qualify` for separately approved offline regression checks and read-only reuse of evidence from the exact reviewed case.
 
 - Added optional `factory trial --model <id>` for three pinned Claude models in structured mode. Consent includes the requested model and a missing or mismatched identity stops the trial.

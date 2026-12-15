@@ -1,0 +1,245 @@
+use super::*;
+
+// Only a test already qualified for this exact catalogue case can earn credit.
+// Unknown tests remain private and are never executed here.
+pub(super) fn grade(a: &Attempt) -> io::Result<&'static str> {
+    let report = &a.report;
+    Ok(match (field(report, "state")?, field(report, "result")?) {
+        ("complete", "review_required")
+            if field(report, "qa_sha256")? == field(report, "acceptance_sha256")? =>
+        {
+            "pass"
+        }
+        ("failed", "invalid_reply")
+            if a.stages.ends_with("stop\tinvalid_response\n") && !report.contains("qa_sha256=") =>
+        {
+            "fail"
+        }
+        _ => "inconclusive",
+    })
+}
+
+type Pair<'a> = (&'a Key, &'a Trial, &'a Trial);
+
+fn group<'a>(case: &str, pairs: &[Pair<'a>], worker: &Worker) -> Result<Vec<Pair<'a>>> {
+    let rows = pairs
+        .iter()
+        .copied()
+        .filter(|(k, _, _)| k.case == case)
+        .collect::<Vec<_>>();
+    metrics::summary(worker, worker, &rows);
+    if rows.len() < 2 {
+        return Err("insufficient_pairs");
+    }
+    Ok(rows)
+}
+
+fn signal(target: &[Pair<'_>], reserved: &[Pair<'_>]) -> &'static str {
+    let mut all = target.iter().chain(reserved);
+    if all
+        .clone()
+        .any(|(_, a, b)| [a.process, b.process].contains(&"violation"))
+    {
+        return "process_violation";
+    }
+    if all
+        .clone()
+        .any(|(_, a, b)| metrics::change(a, b) == "regression")
+    {
+        return "regression";
+    }
+    if all.any(|(_, a, b)| metrics::change(a, b) == "inconclusive") {
+        return "inconclusive";
+    }
+    if !reserved.iter().all(|(_, _, b)| b.verified()) {
+        return "reserved_not_preserved";
+    }
+    if target
+        .iter()
+        .any(|(_, a, b)| metrics::change(a, b) == "gain")
+    {
+        return "target_gain";
+    }
+    "no_target_gain"
+}
+
+fn decision(signal: &str, origin: &str) -> &'static str {
+    match (signal, origin) {
+        ("regression" | "process_violation", _) => "blocked",
+        ("target_gain", "live") => "improved",
+        _ => "inconclusive",
+    }
+}
+
+fn matched<'a>(a: &'a Rows, b: &'a Rows) -> Result<Vec<Pair<'a>>> {
+    if !a.keys().eq(b.keys()) {
+        return Err("unmatched");
+    }
+    let mut pairs = Vec::new();
+    let mut environments = BTreeSet::new();
+    for (key, t) in a {
+        environments.insert(&key.environment);
+        pairs.push((key, t, &b[key]));
+    }
+    if environments.len() != 1 {
+        return Err("mixed_environment");
+    }
+    Ok(pairs)
+}
+
+fn read(
+    plan: &guidance::Revision,
+    path: &Path,
+    side: &str,
+    name: &str,
+    ids: &mut BTreeSet<String>,
+) -> Result<(Rows, Worker)> {
+    let version = plan.version(name).map_err(|_| "invalid_version")?;
+    let (rows, worker, origin) = input::read(path, side, "qa", ids, Some(&version))?;
+    if origin != plan.origin {
+        return Err("mixed_origin");
+    }
+    Ok((rows, worker))
+}
+
+fn compare(path: &Path, left: &Path, right: &Path) -> Result<()> {
+    let plan = guidance::Revision::read(path).map_err(|_| "invalid_revision")?;
+    let mut ids = BTreeSet::new();
+    let (a, wa) = read(&plan, left, "left", "current", &mut ids)?;
+    let (b, wb) = read(&plan, right, "right", "proposed", &mut ids)?;
+    if wa != wb || wa.model.is_none() {
+        return Err("worker_or_model_mismatch");
+    }
+    let pairs = matched(&a, &b)?;
+    println!(
+        "role=qa\norigin={}_declared\nwithheld_when_drafting=declared\ntarget={}",
+        plan.origin, plan.target
+    );
+    let target = group(plan.target, &pairs, &wa)?;
+    println!("reserved={}", plan.reserved);
+    let reserved = group(plan.reserved, &pairs, &wa)?;
+    let signal = signal(&target, &reserved);
+    println!(
+        "signal={signal}\nguidance={}",
+        decision(signal, &plan.origin)
+    );
+    Ok(())
+}
+
+pub(super) fn start(path: &Path, left: &Path, right: &Path) -> ExitCode {
+    let status = match compare(path, left, right) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(reason) => {
+            println!("guidance=inconclusive\nreason={reason}");
+            ExitCode::FAILURE
+        }
+    };
+    println!("activated=false");
+    status
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use metrics::tests::trial;
+
+    #[test]
+    fn only_a_confirmed_malformed_answer_can_count_as_a_failure() {
+        let mut a = Attempt {
+            case: super::super::super::CASES[2],
+            report: "state=failed\nresult=invalid_reply\n".into(),
+            stages: "stop\ttimeout\n".into(),
+        };
+        assert_eq!(grade(&a).unwrap(), "inconclusive");
+        a.stages = "stop\tinvalid_response\n".into();
+        assert_eq!(grade(&a).unwrap(), "fail");
+        a.report.push_str("qa_sha256=unverified\n");
+        assert_eq!(grade(&a).unwrap(), "inconclusive");
+        a.report = "state=complete\nresult=review_required\nacceptance_sha256=verified\n".into();
+        assert!(grade(&a).is_err());
+        a.report.push_str("qa_sha256=other\n");
+        assert_eq!(grade(&a).unwrap(), "inconclusive");
+        a.report = a.report.replace("other", "verified");
+        assert_eq!(grade(&a).unwrap(), "pass");
+    }
+
+    fn key(case: &str, repetition: u32) -> Key {
+        Key {
+            case: case.into(),
+            version: 1,
+            repetition,
+            environment: "fixed".into(),
+        }
+    }
+
+    #[test]
+    fn decisions_require_proven_gain_and_no_mandatory_regression() {
+        let target = key("target", 1);
+        let reserve = key("reserved", 1);
+        let good = trial("pass", "pass");
+        let bad = trial("fail", "pass");
+        let unknown = trial("inconclusive", "pass");
+        let violation = trial("pass", "violation");
+        let gain = (&target, &bad, &good);
+        let preserved = (&reserve, &good, &good);
+        let loss = (&reserve, &good, &bad);
+        let win = signal(&[gain, gain], &[preserved, preserved]);
+        assert_eq!(win, "target_gain");
+        assert_eq!(decision(win, "live"), "improved");
+        assert_eq!(decision(win, "simulated"), "inconclusive");
+        let tie = signal(&[gain], &[loss]);
+        assert_eq!(tie, "regression");
+        assert_eq!(decision(tie, "live"), "blocked");
+        let blocked = signal(&[gain, (&target, &bad, &violation)], &[loss]);
+        assert_eq!(blocked, "process_violation");
+        assert_eq!(decision(blocked, "live"), "blocked");
+        assert_eq!(
+            signal(&[gain], &[(&reserve, &violation, &good)]),
+            "process_violation"
+        );
+        assert_eq!(
+            signal(&[gain, (&target, &good, &bad)], &[preserved]),
+            "regression"
+        );
+        assert_eq!(
+            signal(&[gain], &[(&reserve, &good, &unknown)]),
+            "inconclusive"
+        );
+        assert_eq!(
+            signal(&[gain], &[(&reserve, &bad, &bad)]),
+            "reserved_not_preserved"
+        );
+        assert_eq!(
+            signal(&[(&target, &bad, &bad)], &[(&reserve, &bad, &good)]),
+            "no_target_gain"
+        );
+        assert_eq!(decision("no_target_gain", "live"), "inconclusive");
+    }
+
+    #[test]
+    fn each_case_needs_two_complete_repetitions_in_the_same_environment() {
+        let worker = Worker {
+            digest: String::new(),
+            adapter: String::new(),
+            provider: String::new(),
+            model: Some("fixed"),
+        };
+        let mut rows = Rows::new();
+        let new = || trial("pass", "pass");
+        rows.insert(key("target", 1), new());
+        assert!(matched(&rows, &Rows::new()).is_err());
+        assert!(group("target", &matched(&rows, &rows).unwrap(), &worker).is_err());
+        rows.insert(key("target", 2), new());
+        let pairs = matched(&rows, &rows).unwrap();
+        assert_eq!(group("target", &pairs, &worker).unwrap().len(), 2);
+        assert!(group("reserved", &pairs, &worker).is_err());
+        rows.insert(
+            Key {
+                environment: "other".into(),
+                ..key("reserved", 1)
+            },
+            new(),
+        );
+        assert!(matched(&rows, &rows).is_err());
+    }
+}

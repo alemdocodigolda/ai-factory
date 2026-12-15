@@ -1,6 +1,7 @@
 mod cases;
 mod history;
 mod recurring;
+pub(super) use cases::qualified;
 
 use super::{
     evidence::{bounded, field, open_regular, read_report, require, run_dir, valid_digest},
@@ -208,11 +209,15 @@ pub(super) struct Observation {
     pub criterion: Option<String>,
 }
 
-pub(super) fn observation(dir: &Path, scope: &str, id: &str) -> io::Result<Observation> {
+fn observation_body(dir: &Path, scope: &str, id: &str) -> io::Result<String> {
     let file = open_regular(&dir.join("feedback.tsv"), File::options().read(true))?;
     let log = read_log(&file, scope)?;
-    let body = check_previous(&log, id)?;
-    labels(&data(body, scope)?)
+    check_previous(&log, id).map(str::to_owned)
+}
+
+pub(super) fn observation(dir: &Path, scope: &str, id: &str) -> io::Result<Observation> {
+    let body = observation_body(dir, scope, id)?;
+    labels(&data(&body, scope)?)
 }
 
 fn data(body: &str, scope: &str) -> io::Result<String> {

@@ -320,3 +320,43 @@ Run the additional host checks from the checkout root after a release build, wit
 CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qualify_host.rs -o target/qualify-host
 ./target/qualify-host qualify_
 ```
+
+## Compare a change to QA guidance
+
+Use this check for one project's QA stage. Choose a target case and a different, relevant case that the author did not see while drafting. The operator confirms this separation and the origin of the trials. The CLI cannot independently prove either declaration. The current supported pair is `qa-deadline` and `qa-order`, in either order. The latter uses the Node catalogue origin `docs/examples/catalog/tests/catalog.test.mjs`.
+
+1. Link [two reviewed observations](#review-an-observation) from the same project to the two catalogue cases. [Qualify each case](#qualify-one-reviewed-regression-case) separately. Keep both attempt IDs. The examples below only reuse those results, checking the same report, observation, review, case, checks and successful process again. A new build that changes check inputs requires fresh qualification.
+2. Record both versions in a new private file directly under that project's `.factory/`. Use mode 0600, UTF-8, exactly six LF-terminated lines and literal tabs between the five reference fields. Each reference gives the case, run ID, report SHA-256, feedback ID and qualification attempt ID. Replace all placeholders below. Keep the prior file and the original team unchanged.
+
+```text
+origin=simulated
+withheld_when_drafting=true
+current=Inspect the visible contract.
+proposed=Check an observable boundary.
+target=qa-deadline	<run-a>	<report-sha-a>	<feedback-id-a>	<qualification-a>
+reserved=qa-order	<run-b>	<report-sha-b>	<feedback-id-b>	<qualification-b>
+```
+
+Use the exact current project instruction, or an empty `current=` for the default. Review both lines as material that may be sent to a provider. The new instruction must differ and be nonblank. The [team guidance limits](teams.md) apply to each instruction. The CLI blocks literal private observation values and answer-key fields. A person still needs to check for paraphrases, hints, secrets and relevance. Only the chosen instruction enters the normal QA prompt. The plan, feedback, answer key and test fixtures stay local.
+
+From the Factory checkout, preview one attempt with a [specific model](#request-a-specific-model).
+
+```sh
+plan=/path/to/project/.factory/revision.tsv
+FACTORY_USAGE=structured ./target/release/factory trial --case qa-deadline --version 1 --role qa --adapter claude --max-calls 1 --model claude-sonnet-4-6 --guidance "$plan" current
+```
+
+Inspect the worker, model, input, project, version, guidance and revision digests. The guidance digest covers the exact value after the equals sign without the LF. The revision digest covers the entire file. A private `guidance.tsv` snapshot beside the preview preserves both versions. Only after approving **this one invocation**, repeat the same command with `--attempt <id> --approve <approval_sha256>`. Each approval can start one client and may incur costs. Declaring `simulated` does **not** substitute a test double. Use an isolated PATH containing only trusted doubles for simulations. Declare `live` only for separately authorised and independently confirmed service trials.
+
+Assign repetition numbers before testing. Collect at least two complete pairs per case, each pair using a new `current` and a new `proposed` attempt. This means at least eight separate previews and approvals. Keep the environment, worker, verified model, role, collaborators, scope and checks fixed. Save two [private manifests](#compare-matched-trials) with all attempts, including failures. Preserve the environment description, plan, manifests and attempt directories until the review ends. Compare without making any further calls.
+
+```sh
+./target/release/factory compare --guidance "$plan" --left current.tsv --right proposed.tsv
+```
+
+- The report identifies the two manifests and versions by digest and lists each repetition, reliability, time and available costs per case. Plain `compare --role` refuses guided records. Older unbound trials cannot prove the guidance. Unknown prices remain unavailable.
+- A returned QA test earns credit only if its bytes after `ACCEPTANCE` and the first LF match the independently qualified test exactly. This includes the final LF. A different test remains inconclusive and is never executed. A confirmed model returning a malformed answer with the recorded invalid-response stop counts as a failure.
+- A process violation or any paired regression gives `guidance=blocked`, even if totals tie or cost drops. A target gain requires a previously unsuccessful attempt to become verified, no unresolved pairs and verified proposed results on every reserved repetition. It can yield `guidance=improved` only for declared live evidence. A simulated gain gives `signal=target_gain` and `guidance=inconclusive`.
+- Exit 0 means the comparison ran. Missing, stale, unpaired, conflicting or insufficient evidence yields an inconclusive verdict and exit 1. Invalid arguments exit 2. A verdict never grants approval. The command leaves the prior instructions in place and prints `activated=false`.
+
+To reproduce the simulation only, run `./target/qualify-host guidance::` after the host build above. The test uses temporary projects and a fake client. It demonstrates a gain, a tied total with a new failure, a process violation and a test missing its final LF.

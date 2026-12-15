@@ -38,7 +38,7 @@ fn separate<'a>(content: &str, hidden: impl Iterator<Item = &'a str>) -> io::Res
     Ok(())
 }
 
-fn sanitise(id: &str, body: &str, content: &str) -> io::Result<()> {
+pub(super) fn sanitise(id: &str, body: &str, content: &str) -> io::Result<()> {
     let private = body
         .split('\t')
         .filter_map(|field| field.split_once('='))

@@ -84,8 +84,29 @@ fn usage(e: &Entry<'_>, role: &str, w: &Worker) -> Result<metrics::Usage> {
     metrics::parse(values, role, w).ok_or("stale_usage")
 }
 
-fn observe(e: &Entry<'_>, a: &Attempt, w: &Worker) -> Result<Trial> {
-    let outcome = outcome::compare(a).map_err(|_| "stale_evidence")?.0;
+fn quality(a: &Attempt, id: &str, version: Option<&guidance::Version<'_>>) -> Result<&'static str> {
+    if let Some(v) = version {
+        v.validate(&Path::new("target/replays").join(id), &a.report)
+            .map_err(|_| "invalid_guidance")?;
+    } else if a.report.lines().any(|s| s.starts_with("guidance_")) {
+        return Err("unexpected_guidance");
+    }
+    let outcome = outcome::compare(a, version)
+        .map_err(|_| "stale_evidence")?
+        .0;
+    if version.is_some() {
+        return revisions::grade(a).map_err(|_| "invalid_guidance");
+    }
+    Ok(outcome)
+}
+
+fn observe(
+    e: &Entry<'_>,
+    a: &Attempt,
+    w: &Worker,
+    version: Option<&guidance::Version<'_>>,
+) -> Result<Trial> {
+    let outcome = quality(a, e.id, version)?;
     let process = match process::assess(a) {
         process::Verdict::Pass(_) => "pass",
         process::Verdict::Violation(..) => "violation",
@@ -126,15 +147,23 @@ pub(super) fn read(
     side: &str,
     role: &str,
     ids: &mut BTreeSet<String>,
+    version: Option<&guidance::Version<'_>>,
 ) -> Result<(Rows, Worker, String)> {
     let text = private(path).map_err(|_| "manifest")?;
+    if let Some(v) = version {
+        println!(
+            "{side}_manifest_sha256={}\n{}",
+            project::sha256(text.as_bytes()).map_err(|_| "manifest")?,
+            v.header.trim_end()
+        );
+    }
     if !text.ends_with('\n') {
         return Err("manifest");
     }
     let mut rows = Rows::new();
     let mut config = None;
     for (index, line) in text.lines().enumerate() {
-        let v = insert(&mut rows, &mut config, ids, role, line);
+        let v = insert(&mut rows, &mut config, ids, role, line, version);
         if v.is_err() {
             println!("manifest={side} line={}", index + 1);
         }
@@ -150,12 +179,16 @@ fn insert(
     ids: &mut BTreeSet<String>,
     role: &str,
     line: &str,
+    version: Option<&guidance::Version<'_>>,
 ) -> Result<()> {
     let e = entry(line).ok_or("manifest")?;
     if !ids.insert(e.id.into()) {
         return Err("duplicate_attempt");
     }
     let Some(a) = attempt(&e, role)? else {
+        if version.is_some() {
+            return Err("wrong_role");
+        }
         return Ok(());
     };
     let w = worker(&a.report).map_err(|_| "stale_evidence")?;
@@ -165,7 +198,7 @@ fn insert(
         repetition: e.repetition,
         environment: e.environment.into(),
     };
-    let trial = observe(&e, &a, &w)?;
+    let trial = observe(&e, &a, &w, version)?;
     if rows.insert(key, trial).is_some() {
         return Err("duplicate_case");
     }
