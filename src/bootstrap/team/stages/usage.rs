@@ -10,7 +10,7 @@ use std::{
 // answer, so a failed process or a refused proposal cannot erase known usage.
 pub(in crate::bootstrap::team) struct Call<'a> {
     pub member: &'a Member,
-    pub(super) file: &'a mut File,
+    pub(super) file: Option<&'a mut File>,
 }
 
 impl Call<'_> {
@@ -40,6 +40,7 @@ impl Call<'_> {
     }
 
     fn complete(self, answer: io::Result<String>, facts: &[(&str, &str)]) -> io::Result<String> {
+        let Some(file) = self.file else { return answer };
         let adapter = self.member.adapter;
         let counts = tokens(adapter.id, facts);
         let model = facts
@@ -48,7 +49,7 @@ impl Call<'_> {
             .map_or("-", |f| f.1);
         // Neither current protocol supplies a verified monetary charge.
         writeln!(
-            self.file,
+            file,
             "worker\t{}\t{}\t{}\t{model}\t{}\t-\t-",
             self.member.role.id,
             adapter.id,

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
+
 - Added `factory feedback --project <dir> --recurring` to compare distinct attempts and tasks, verify matching stop references and keep ambiguous evidence and human challenges separate from problem counts.
 
 - Added `factory recommend` for offline role selection, with separate planning, QA and execution limits, explicit specialist and reviewer constraints, and reasons for blocked recommendations.

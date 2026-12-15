@@ -88,17 +88,27 @@ pub(super) fn decision(
     dir: &Path,
     report: &mut fs::File,
 ) -> io::Result<()> {
+    if record(member, answer, dir, report)? {
+        return Ok(());
+    }
+    Err(super::stops::refusal(answer, member.role.id))
+}
+
+pub(super) fn record(
+    member: &Member,
+    answer: &str,
+    dir: &Path,
+    report: &mut fs::File,
+) -> io::Result<bool> {
     let id = member.role.id;
     let (key, approved) = if id == "reviewer" {
         (String::from("review"), answer == "APPROVE")
     } else {
         (format!("{id}_decision"), save_note(dir, id, answer)?)
     };
-    if approved {
-        return writeln!(report, "{key}=approved");
-    }
-    writeln!(report, "{key}=not_approved")?;
-    Err(super::stops::refusal(answer, id))
+    let result = if approved { "approved" } else { "not_approved" };
+    writeln!(report, "{key}={result}")?;
+    Ok(approved)
 }
 
 #[cfg(test)]

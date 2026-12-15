@@ -14,6 +14,7 @@ pub(super) use usage::Call;
 pub(super) struct Trace {
     file: File,
     usage: File,
+    evaluation: bool,
 }
 
 fn id(dir: &Path) -> io::Result<&str> {
@@ -42,6 +43,13 @@ impl Trace {
         Self::open(dir, "stages-v1.tsv", "run", id(dir)?, plan.unwrap_or("-"))
     }
 
+    pub(super) fn replay(dir: &Path) -> io::Result<Self> {
+        Ok(Self {
+            evaluation: true,
+            ..Self::run(dir, None)?
+        })
+    }
+
     fn open(dir: &Path, name: &str, phase: &str, attempt: &str, plan: &str) -> io::Result<Self> {
         let create = |name: &str| -> io::Result<File> {
             let mut file = File::options()
@@ -53,6 +61,7 @@ impl Trace {
             Ok(file)
         };
         Ok(Self {
+            evaluation: false,
             file: create(name)?,
             usage: create(&format!("usage-{attempt}.tsv"))?,
         })
@@ -69,7 +78,8 @@ impl Trace {
     ) -> io::Result<T> {
         let call = Call {
             member,
-            file: &mut self.usage,
+            // Simulated collaborators have stages but never incur adapter usage.
+            file: (!self.evaluation).then_some(&mut self.usage),
         };
         Self::measure(
             &mut self.file,

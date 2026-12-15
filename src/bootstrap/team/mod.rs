@@ -8,6 +8,7 @@ pub mod feedback;
 mod github;
 pub(super) mod plan;
 mod quality;
+pub(super) mod replay;
 mod scope;
 mod stages;
 pub(super) mod stops;
@@ -198,6 +199,9 @@ impl Run<'_> {
         self.describe(&mut report)?;
         let result = self
             .check_security(protected, &mut report)
+            .and_then(|ready| {
+                evidence::require(ready, "A equipa não inclui a revisão de segurança exigida")
+            })
             .and_then(|_| Trace::run(&dir, plan))
             .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected));
         if let Err(error) = &result {
@@ -206,17 +210,15 @@ impl Run<'_> {
         super::outcome(&mut report, started, result)
     }
 
-    fn check_security(&self, protected: bool, report: &mut fs::File) -> io::Result<()> {
+    fn check_security(&self, protected: bool, report: &mut fs::File) -> io::Result<bool> {
         if protected {
             writeln!(report, "security_required=true")?;
             if !self.members.iter().any(|m| m.role.id == "security") {
                 writeln!(report, "security_status=missing_worker")?;
-                return Err(Error::other(
-                    "A equipa não inclui a revisão de segurança exigida",
-                ));
+                return Ok(false);
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     fn describe(&self, report: &mut fs::File) -> io::Result<()> {
@@ -275,6 +277,20 @@ impl Run<'_> {
         trace: &mut Trace,
         protected: bool,
     ) -> io::Result<&'static str> {
+        let Some((files, patch)) = self.evaluate(dir, report, trace, protected)? else {
+            return Ok("already_satisfied");
+        };
+        review::publish(dir, &files, report, &patch)?;
+        Ok("review_required")
+    }
+
+    fn evaluate(
+        &self,
+        dir: &Path,
+        report: &mut fs::File,
+        trace: &mut Trace,
+        protected: bool,
+    ) -> io::Result<Option<(Files, String)>> {
         let before = trace.checks("base", || {
             let result = self.assess(dir, "base", &self.base, report)?;
             self.verify(self.root, &self.base)?;
@@ -282,15 +298,15 @@ impl Run<'_> {
         })?;
         if before.satisfied {
             trace.satisfied()?;
-            return Ok("already_satisfied");
+            return Ok(None);
         }
         let mut members = self.members.iter();
         let files = self.implement(dir, &mut members, report, trace, protected)?;
         trace.checks("candidate", || {
             self.validate_candidate(dir, &files, report, before.passed)
         })?;
-        self.review(dir, &files, members, report, trace, protected)?;
-        Ok("review_required")
+        let patch = self.review(dir, &files, members, report, trace, protected)?;
+        Ok(Some((files, patch)))
     }
 
     fn validate_candidate(
@@ -357,7 +373,7 @@ impl Run<'_> {
         report: &mut fs::File,
         trace: &mut Trace,
         protected: bool,
-    ) -> io::Result<()> {
+    ) -> io::Result<String> {
         self.verify(&dir.join("base"), &self.base)?;
         let patch = review::diff(dir, &self.base, files)?;
         for member in members {
@@ -365,7 +381,7 @@ impl Run<'_> {
         }
         self.verify(self.root, &self.base)?;
         self.verify(&dir.join("candidate"), files)?;
-        review::publish(dir, files, report, &patch)
+        Ok(patch)
     }
 }
 
