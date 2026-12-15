@@ -44,8 +44,8 @@ const REVIEW: Reason = Reason(
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Stop {
-    stage: &'static str,
-    reason: Reason,
+    pub(super) stage: &'static str,
+    pub(super) reason: Reason,
 }
 
 impl fmt::Display for Stop {
@@ -57,6 +57,10 @@ impl fmt::Display for Stop {
 impl std::error::Error for Stop {}
 
 impl Reason {
+    pub(super) fn code(self) -> &'static str {
+        self.0
+    }
+
     pub(super) fn error(self) -> Error {
         Error::other(Stop {
             stage: "preflight",
@@ -125,7 +129,7 @@ pub(super) fn record(file: &mut impl Write, error: &Error) -> io::Result<()> {
     )
 }
 
-fn recorded(text: &str) -> Option<Stop> {
+pub(super) fn recorded(text: &str) -> Option<Stop> {
     let raw = field(text, "stop_stage").ok()?;
     let stage = ROLES
         .iter()
@@ -133,7 +137,13 @@ fn recorded(text: &str) -> Option<Stop> {
         .chain(["base", "candidate", "preflight"])
         .find(|s| *s == raw)?;
     let code = field(text, "stop_reason").ok()?;
-    let reason = [
+    let reason = reason(code).filter(|r| r.0 != UNKNOWN.0)?;
+    Some(Stop { stage, reason })
+}
+
+pub(super) fn reason(code: &str) -> Option<Reason> {
+    [
+        UNKNOWN,
         UNAVAILABLE,
         TIMEOUT,
         INVALID,
@@ -143,8 +153,7 @@ fn recorded(text: &str) -> Option<Stop> {
         REVIEW,
     ]
     .into_iter()
-    .find(|r| r.0 == code)?;
-    Some(Stop { stage, reason })
+    .find(|r| r.0 == code)
 }
 
 fn summary(text: &str) -> String {

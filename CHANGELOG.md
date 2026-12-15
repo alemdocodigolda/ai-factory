@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory feedback --project <dir> --recurring` to compare distinct attempts and tasks, verify matching stop references and keep ambiguous evidence and human challenges separate from problem counts.
+
 - Added bilingual proposal review details and `factory decide` to record one local operator decision per issue run. Declines and requests for changes block delivery. Approval still requires a separate explicit delivery command.
 
 - Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.

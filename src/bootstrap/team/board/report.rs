@@ -74,7 +74,7 @@ fn adapter(text: &str, role: &str) -> Option<&'static str> {
     agent_ids().find(|id| *id == name)
 }
 
-fn task_key(text: &str, id: &str) -> (String, Option<i32>) {
+pub(in super::super) fn task_key(text: &str, id: &str) -> (String, Option<i32>) {
     if let (Ok(repo), Ok(number)) = (field(text, "repository"), field(text, "issue"))
         && let Some(n) = github::number(number)
         && let Some(repo) = github::slug(repo)
@@ -231,7 +231,7 @@ fn attempt(root: &Path, id: &str) -> (String, Attempt) {
     (key, item)
 }
 
-fn ids(root: &Path) -> io::Result<Vec<String>> {
+pub(in super::super) fn ids(root: &Path) -> io::Result<Vec<String>> {
     let dir = root.join(".factory");
     if !dir.symlink_metadata()?.is_dir() {
         return Err(io::Error::other("Invalid directory"));

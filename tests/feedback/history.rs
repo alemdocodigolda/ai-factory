@@ -5,7 +5,7 @@ const SECOND: &str = "factory.Example124";
 const PLAN: &str = "factory.Example125";
 
 impl Project {
-    fn request(&self, run: &str, flag: &str, value: &str) -> Command {
+    pub(super) fn request(&self, run: &str, flag: &str, value: &str) -> Command {
         let dir = self.0.join(".factory").join(run);
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_factory"));
         cmd.current_dir(&self.0).env("PATH", &self.0).args([

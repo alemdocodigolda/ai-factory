@@ -1,5 +1,7 @@
 #[path = "feedback/history.rs"]
 mod history;
+#[path = "feedback/recurring.rs"]
+mod recurring;
 
 use std::{
     fs,
