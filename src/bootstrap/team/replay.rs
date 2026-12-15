@@ -1,5 +1,7 @@
 pub(super) mod attempt;
 mod fixtures;
+mod outcome;
+pub(in super::super) use outcome::evaluate_attempt;
 pub(in super::super) mod process;
 
 use super::{
@@ -78,6 +80,12 @@ fn output(id: &str) -> io::Result<PathBuf> {
 }
 
 fn build<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run<'a>> {
+    let run = definition(case, root, test)?;
+    project::save(root, &run.base)?;
+    Ok(run)
+}
+
+fn definition<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run<'a>> {
     let profile = match case.profile {
         "Rust" => Profile::Rust,
         "Node" => Profile::Node,
@@ -87,7 +95,6 @@ fn build<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run<'a>>
     let selected = scope::select(&base, &[case.scope])?;
     let preset = if case.role == "qa" { "full" } else { "default" };
     let members = Config::Preset(roles::template(preset).unwrap()).members()?;
-    project::save(root, &base)?;
     Ok(Run {
         root,
         profile,
@@ -98,14 +105,45 @@ fn build<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run<'a>>
         evidence: None,
         test: test.into(),
         ask: fixtures::team_reply,
-        check: Profile::check,
+        check: checked,
     })
+}
+
+// Only the pinned tests can select an assertion. Other failure locations are not evidence.
+fn assertion(test: &str) -> Option<(&'static str, usize)> {
+    [
+        ("agents-count", "base", 5),
+        ("count-names", "base", 5),
+        ("qa-deadline", "candidate", 2),
+        ("qa-order", "candidate", 4),
+    ]
+    .into_iter()
+    .find_map(|(id, stage, line)| {
+        let (_, reviewed) = fixtures::simulator(id)?;
+        (reviewed == test).then_some((stage, line))
+    })
+}
+
+fn checked(profile: Profile, source: &Path, test: &str) -> io::Result<super::ResultSet> {
+    profile.check_at(source, test, assertion_line(source, test))
+}
+
+fn assertion_line(source: &Path, test: &str) -> Option<usize> {
+    let (stage, line) = assertion(test)?;
+    (source.file_name()? == stage).then_some(line)
 }
 
 fn reviewed_test<'a>(response: &'a str, expected: &str) -> io::Result<&'a str> {
     let test = plan::qa::case(response)?;
     require(test == expected, "Teste sem revisão")?;
     Ok(test)
+}
+
+fn defect(run: &Run<'_>, fault: &str) -> Files {
+    let mut faulty = run.base.clone();
+    let name = run.selected.keys().next().unwrap();
+    faulty.insert(name.clone(), fault.into());
+    faulty
 }
 
 fn reference(
@@ -115,9 +153,7 @@ fn reference(
     trace: &mut Trace,
     fault: &str,
 ) -> io::Result<()> {
-    let mut faulty = run.base.clone();
-    let name = run.selected.keys().next().unwrap();
-    faulty.insert(name.clone(), fault.into());
+    let faulty = defect(run, fault);
     writeln!(report, "faulty_sha256={}", project::digest(&faulty)?)?;
     for (stage, files) in [("base", &run.base), ("candidate", &faulty)] {
         trace.checks(stage, || run.assess(dir, stage, files, report))?;
@@ -143,7 +179,7 @@ fn record_reply(
 ) -> io::Result<()> {
     writeln!(report, "dispatch={}", member.role.id)?;
     match task {
-        Task::Review(answer) => {
+        Task::Review(answer) if matches!(*answer, "APPROVE" | "REQUEST_CHANGES") => {
             dispatch::record(member, answer, dir, report)?;
         }
         Task::Qa(_) => {
@@ -193,6 +229,11 @@ fn team(
     protected: bool,
 ) -> io::Result<()> {
     if let Some((files, patch)) = run.evaluate(dir, report, trace, protected)? {
+        writeln!(
+            report,
+            "scope_verified={}",
+            run.selected.keys().next().unwrap().display()
+        )?;
         writeln!(report, "candidate_sha256={}", project::digest(&files)?)?;
         writeln!(
             report,
@@ -232,10 +273,19 @@ fn available(run: &Run<'_>, task: &Task) -> bool {
     runtime && Path::new("/usr/bin/sandbox-exec").is_file()
 }
 
+fn record_assertion(run: &Run<'_>, task: &Task, report: &mut File) -> io::Result<()> {
+    if matches!(task, Task::Engineer | Task::Qa(_)) {
+        let (stage, line) = assertion(&run.test).ok_or(Error::other("Asserção sem revisão"))?;
+        writeln!(report, "assertion={stage}:{line}")?;
+    }
+    Ok(())
+}
+
 fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io::Result<()> {
     let mut trace = Trace::run(attempt, None)?;
     let dir = run.root.with_file_name("checks");
     fs::create_dir(&dir)?;
+    record_assertion(run, task, report)?;
     let ready = available(run, task);
     let outcome = require(ready, "Pré-requisito ausente")
         .and_then(|_| evaluate(run, &dir, report, &mut trace, task))
@@ -245,13 +295,23 @@ fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io:
         (_, false) => "unavailable",
         _ => "failed",
     };
+    finish(attempt, report, state)?;
+    outcome
+}
+
+fn proof(body: &str, state: &str) -> io::Result<String> {
+    project::sha256(format!("{body}state={state}\n").as_bytes())
+}
+
+fn finish(attempt: &Path, report: &mut File, state: &str) -> io::Result<()> {
     let stages = fs::read(attempt.join("stages-v1.tsv"))?;
+    writeln!(report, "stages_sha256={}", project::sha256(&stages)?)?;
+    let body = project::regular(&attempt.join("attempt.txt"))?;
     writeln!(
         report,
-        "stages_sha256={}\nstate={state}",
-        project::sha256(&stages)?
-    )?;
-    outcome
+        "proof_sha256={}\nstate={state}",
+        proof(&body, state)?
+    )
 }
 
 fn begin(dir: &Path, id: &str, case: Input<'_>, digest: &str, config: &str) -> io::Result<File> {

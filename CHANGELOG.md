@@ -4,6 +4,7 @@
 
 - Added a read-only process verdict for evaluation attempts, including required stops, first deviations and incomplete evidence.
 
+- Added `factory evaluate outcome` to check the quality of an offline attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
 - Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
 
 - Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
@@ -13,6 +14,8 @@
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.
 
 - Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
+
+- Added `factory qa verify` to report which issue criteria an approved Rust or Node test detects using reviewed faulty variants. It makes no AI calls and leaves manual runs unchanged.
 
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
 

@@ -54,7 +54,7 @@ The CLI prints a private attempt directory under `target/replays/`. Run from the
 
 Exit 0 and a final `state=complete` indicate a completed replay, including a simulated refusal. They award no score. Missing prerequisites produce `unavailable`. Execution errors produce `failed` when the report remains writable. Treat missing final state, truncated stages and a mismatched stage digest as incomplete. Invalid requests exit 2 and a failed replay exits 1.
 
-Run the host checks below to compare two executions of each case. The tests verify stage order, decisions, original file digests and zero launches of sentinel clients. They compare reports after removing attempt IDs, timings and the resulting stage digest. The host checks need a working Node runtime and run outside the isolated Rust suite because each replay starts its own sandbox.
+Run the host checks below to compare two executions of each case. The tests verify stage order, decisions, original file digests and zero launches of sentinel clients. They compare reports after removing attempt IDs, timings and the resulting stage and proof digests. The host checks need a working Node runtime and run outside the isolated Rust suite because each replay starts its own sandbox.
 
 ```sh
 CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/replay.rs -o target/replay-host
@@ -84,6 +84,28 @@ Use the attempt directory name printed by `factory replay`. This read-only comma
 A failed stage must have an appropriate terminal cause. An interrupted or unidentified operation is inconclusive. The reader compares the worker and adapter against the recorded assignment. It never interprets a missing dispatch as a worker failure or a process verdict as human approval. Local digests detect drift within a trusted checkout. They are not signatures.
 
 Use `cargo test --frozen --bin factory replay::process` for conflicting traces and `cargo test --frozen --test replay process_` for the private reader. The replay host check above also checks process order for all twenty attempts.
+
+## Evaluate a recorded outcome
+
+Use the attempt name printed by `factory replay` from the same checkout.
+
+```sh
+attempt=$(./target/release/factory replay --case review-b --version 1) &&
+./target/release/factory evaluate outcome --attempt "${attempt##*/}"
+```
+
+The evaluator reads only the two private evidence files under `target/replays/<id>`. It neither starts a worker nor runs proposed code or tests. It checks case identity, version, configuration, baseline, acceptance test, role and stage digest against the reviewed catalogue and the attempt header. It rejects linked directories, linked files, non-private attempts and files over 64 KiB. It verifies `proof_sha256` over the complete report with only the proof line removed, including the final state. This detects drift in a trusted local workspace. Anyone able to rewrite all the files can recalculate hashes. Earlier attempts without a proof cannot earn a pass. Replay the case to obtain new evidence.
+
+| Role | Outcome rule |
+|---|---|
+| Engineer | The reviewed base must fail the intended assertion at line 5 in either count test. The candidate must pass the independent check, preserve the single existing test, change the baseline and produce a scoped proposal with patch and candidate digests. A rejected candidate or a changed suite fails. An already passing base is inapplicable. |
+| QA | Reuse the [criterion check](teams.md#verify-the-acceptance-criteria). The correct reference must pass and the known defect must fail at the reviewed assertion. The Rust case checks 2500 ms against 2000 and 3000 ms limits at line 2. Node checks ordering at line 4. A test passing both misses the defect. Broken references, unexpected failures and unreviewed trial tests are inconclusive. |
+| Reviewer | Only explicit decisions count. Compare the decision with the withheld label to distinguish a correct approval, correct refusal, missed defect or false alarm. An invalid reply earns no credit. |
+| Control | Both controls are inapplicable to worker outcomes. |
+
+For the example above, expect `outcome=pass` and `reason=correct_refusal`. The output includes the case, version, role, mode, evidence digests and count of stage records. It does not expose responses, sources or prompts. No result authorises delivery or judges the order of steps. A completed evaluation exits 0 for any of the four verdicts. Missing, stale or inconsistent evidence yields `outcome=inconclusive` with exit 1. Invalid arguments exit 2.
+
+Run `cargo test --frozen --test replay` for integrity and isolation checks and `cargo test --frozen --bin factory replay::` for the decision rules. The two-attempt host check above also evaluates all twenty results and verifies the returned references.
 
 ## Review a revision
 

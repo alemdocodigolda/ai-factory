@@ -32,49 +32,112 @@ impl Profile {
     }
 
     pub fn check(self, source: &Path, test: &str) -> io::Result<ResultSet> {
+        self.check_at(source, test, None)
+    }
+
+    pub(super) fn check_at(
+        self,
+        source: &Path,
+        test: &str,
+        assertion: Option<usize>,
+    ) -> io::Result<ResultSet> {
         let build = Temp::new()?;
         let passed = match self {
             Self::Rust => validate::suite(source, &build.path)?,
-            Self::Node => node(source, &build.path, None)?.0,
+            Self::Node => {
+                let (status, out) = node(source, &build.path, "tests/**/*.test.mjs")?;
+                tap(status.code(), &out, false)?.0
+            }
         };
-        let satisfied = self.acceptance(source, test)?;
+        let satisfied = self.acceptance(self.snapshot(source)?, test, assertion)?;
         Ok(ResultSet { passed, satisfied })
     }
 
-    fn acceptance(self, source: &Path, test: &str) -> io::Result<bool> {
+    pub(super) fn acceptance(
+        self,
+        mut files: Files,
+        test: &str,
+        assertion: Option<usize>,
+    ) -> io::Result<bool> {
         let witness = match self {
             Self::Rust => "tests/factory_acceptance.rs",
             Self::Node => "tests/factory_acceptance.test.mjs",
         };
         let probe = Temp::new()?;
         let path = probe.path.join("input");
-        let mut files = self.snapshot(source)?;
         if files.insert(witness.into(), test.into()).is_some() {
             return Err(Error::other("Nome de teste reservado"));
         }
         project::save(&path, &files)?;
-        self.probe(&path, witness)
+        let (status, out) = self.probe(&path, witness)?;
+        self.verdict(status.code(), &out, witness, assertion)
     }
 
-    fn probe(self, path: &Path, witness: &str) -> io::Result<bool> {
+    fn probe(self, path: &Path, witness: &str) -> io::Result<(std::process::ExitStatus, String)> {
         let build = Temp::new()?;
         match self {
-            Self::Node => Ok(node(path, &build.path, Some(witness))?.1),
-            Self::Rust => {
-                let (exit, out) = capture(
-                    validate::isolated(path, &build.path).args([
-                        "/opt/homebrew/bin/cargo",
-                        "test",
-                        "--frozen",
-                        "--test",
-                        "factory_acceptance",
-                    ]),
-                    b"",
-                    Duration::from_secs(90),
-                )?;
-                rust_verdict(exit.code(), &out)
+            Self::Node => node(path, &build.path, witness),
+            Self::Rust => capture(
+                validate::isolated(path, &build.path).args([
+                    "/opt/homebrew/bin/cargo",
+                    "test",
+                    "--frozen",
+                    "--test",
+                    "factory_acceptance",
+                ]),
+                b"",
+                Duration::from_secs(90),
+            ),
+        }
+    }
+
+    fn verdict(
+        self,
+        code: Option<i32>,
+        out: &str,
+        witness: &str,
+        assertion: Option<usize>,
+    ) -> io::Result<bool> {
+        let passed = match self {
+            Self::Node => tap(code, out, true)?.1,
+            Self::Rust => rust_verdict(code, out)?,
+        };
+        if !passed && let Some(line) = assertion {
+            super::evidence::require(
+                self.at_assertion(out, witness, line),
+                "A falha não identifica a asserção revista",
+            )?;
+        }
+        Ok(passed)
+    }
+
+    fn at_assertion(self, output: &str, witness: &str, line: usize) -> bool {
+        let location = format!("{witness}:{line}:");
+        match self {
+            Self::Rust => output
+                .lines()
+                .zip(output.lines().skip(1))
+                .any(|(panic, detail)| {
+                    panic.starts_with("thread '")
+                        && panic.contains(&format!("panicked at {location}"))
+                        && detail.starts_with("assertion ")
+                }),
+            Self::Node => {
+                output.lines().any(|s| s.trim() == "code: 'ERR_ASSERTION'")
+                    && output
+                        .split_once("\n  stack: |-\n")
+                        .and_then(|(_, stack)| stack.lines().next())
+                        .is_some_and(|frame| frame.contains(&format!("/{location}")))
             }
         }
+    }
+}
+
+pub(super) fn criterion(fault: Option<io::Result<bool>>) -> &'static str {
+    match fault {
+        Some(Ok(false)) => "verified",
+        Some(Ok(true)) => "insufficient",
+        _ => "inconclusive",
     }
 }
 
@@ -88,15 +151,18 @@ fn rust_verdict(code: Option<i32>, output: &str) -> io::Result<bool> {
     }
 }
 
-fn node(source: &Path, build: &Path, witness: Option<&str>) -> io::Result<(usize, bool)> {
+fn node(
+    source: &Path,
+    build: &Path,
+    pattern: &str,
+) -> io::Result<(std::process::ExitStatus, String)> {
     let runtime = crate::doctor::checks::executable("node")
         .ok_or(Error::other("Node indisponível"))?
         .canonicalize()?;
     let mut command = validate::with_runtime(source, build, &runtime);
     command.arg(runtime).args(["--test", "--test-reporter=tap"]);
-    command.arg(witness.unwrap_or("tests/**/*.test.mjs"));
-    let (status, out) = capture(&mut command, b"", Duration::from_secs(90))?;
-    tap(status.code(), &out, witness.is_some())
+    command.arg(pattern);
+    capture(&mut command, b"", Duration::from_secs(90))
 }
 
 fn tap_count(output: &str, key: &str) -> io::Result<usize> {
@@ -187,5 +253,41 @@ mod tests {
         ] {
             assert!(tap(Some(0), &bad, false).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn rust_probe_requires_the_reviewed_assertion_failure() {
+        let path = "tests/factory_acceptance.rs";
+        let red = "thread 'case' (42) panicked at tests/factory_acceptance.rs:10:2:\nassertion failed: x\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out;";
+        let check = |text: &str| Profile::Rust.verdict(Some(101), text, path, Some(10));
+        assert!(!check(red).unwrap());
+        for other in [
+            red.replace(":10:", ":100:"),
+            red.replace("assertion failed", "unrelated panic"),
+            red.replace("thread 'case'", "message"),
+        ] {
+            assert!(check(&other).is_err());
+        }
+        assert!(!Profile::Rust.verdict(Some(101), red, path, None).unwrap());
+    }
+
+    #[test]
+    fn node_probe_requires_the_assertion_code_and_first_stack_frame() {
+        let path = "tests/factory_acceptance.test.mjs";
+        let red = "  code: 'ERR_ASSERTION'\n  stack: |-\n    at (file:///tmp/tests/factory_acceptance.test.mjs:4:8)\n# tests 1\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0";
+        let check = |text: &str| Profile::Node.verdict(Some(1), text, path, Some(4));
+        assert!(!check(red).unwrap());
+        assert!(check(&red.replace("ERR_ASSERTION", "ERR_OTHER")).is_err());
+        assert!(check(&red.replace("    at", "    function\n    at")).is_err());
+        let passed = red.replace("pass 0", "pass 1").replace("fail 1", "fail 0");
+        assert!(
+            Profile::Node
+                .verdict(Some(0), &passed, path, Some(1))
+                .unwrap()
+        );
+        let two = passed
+            .replace("tests 1", "tests 2")
+            .replace("pass 1", "pass 2");
+        assert!(Profile::Node.verdict(Some(0), &two, path, Some(1)).is_err());
     }
 }
