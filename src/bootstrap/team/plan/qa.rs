@@ -1,7 +1,7 @@
 mod verify;
 
 use super::super::{
-    Adapter, Run,
+    Run,
     evidence::{field, profile, require, run_dir},
     stops,
 };
@@ -154,15 +154,15 @@ impl Plan {
                 "Já existe um teste ou revisão",
             )?;
         }
-        super::super::Trace::qa(path)?.worker(qa, || {
-            let answer = self.request_test(qa)?;
+        super::super::Trace::qa(path)?.worker(qa, |call| {
+            let answer = self.request_test(call)?;
             let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
             self.inputs.verify(root)?;
             self.save(path, test)
         })
     }
 
-    fn request_test(&self, qa: &Member) -> io::Result<String> {
+    fn request_test(&self, qa: super::super::Call<'_>) -> io::Result<String> {
         let format = match self.inputs.profile {
             Profile::Rust => {
                 "Rust integration test in tests/factory_acceptance.rs. For a CLI use env!(\"CARGO_BIN_EXE_<binary>\") with the actual binary name."
@@ -220,7 +220,7 @@ impl Plan {
             members,
             base: self.inputs.base,
             selected: self.selected,
-            ask: Adapter::propose,
+            simulate: None,
             check: Profile::check,
         })
     }
@@ -345,7 +345,7 @@ mod tests {
                 satisfied: fs::read_to_string(dir.join("src/a.mjs"))? == "new\n",
             })
         };
-        run.ask = |adapter, prompt| {
+        run.simulate = Some(|adapter, prompt| {
             assert!(!prompt.contains("PRIVATE"));
             assert!(prompt.contains("Count names\nAcceptance criterion: three names"));
             Ok(if adapter.id == "codex" {
@@ -354,7 +354,7 @@ mod tests {
                 "APPROVE"
             }
             .into())
-        };
+        });
         for _ in 0..2 {
             run.start(Some("factory.0123456789"), false).unwrap();
         }
@@ -367,6 +367,9 @@ mod tests {
             let metadata = project::regular(&attempt.join("stages-v1.tsv")).unwrap();
             let id = attempt.file_name().unwrap().to_str().unwrap();
             assert!(metadata.starts_with(&format!("v1\trun\t{id}\tfactory.0123456789\n")));
+            let usage = project::regular(&attempt.join(format!("usage-{id}.tsv"))).unwrap();
+            assert_eq!(usage.lines().next(), metadata.lines().next());
+            assert_eq!(usage.lines().skip(1).count(), 2);
         }
         let dir = &dirs[0];
         let report = project::regular(&dir.join("report.txt")).unwrap();

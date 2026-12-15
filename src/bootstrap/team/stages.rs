@@ -1,3 +1,4 @@
+mod usage;
 use super::{Member, evidence::validate_id};
 use crate::bootstrap::process::Temp;
 use std::{
@@ -7,9 +8,11 @@ use std::{
     path::Path,
     time::Instant,
 };
+pub(super) use usage::Call;
 
 pub(super) struct Trace {
     file: File,
+    usage: File,
 }
 
 fn id(dir: &Path) -> io::Result<&str> {
@@ -39,13 +42,19 @@ impl Trace {
     }
 
     fn open(dir: &Path, name: &str, phase: &str, attempt: &str, plan: &str) -> io::Result<Self> {
-        let mut file = File::options()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(dir.join(name))?;
-        writeln!(file, "v1\t{phase}\t{attempt}\t{plan}")?;
-        Ok(Self { file })
+        let create = |name: &str| -> io::Result<File> {
+            let mut file = File::options()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(dir.join(name))?;
+            writeln!(file, "v1\t{phase}\t{attempt}\t{plan}")?;
+            Ok(file)
+        };
+        Ok(Self {
+            file: create(name)?,
+            usage: create(&format!("usage-{attempt}.tsv"))?,
+        })
     }
 
     pub(super) fn satisfied(&mut self) -> io::Result<()> {
@@ -55,14 +64,19 @@ impl Trace {
     pub(super) fn worker<T>(
         &mut self,
         member: &Member,
-        work: impl FnOnce() -> io::Result<T>,
+        work: impl FnOnce(Call<'_>) -> io::Result<T>,
     ) -> io::Result<T> {
-        self.measure(
+        let call = Call {
+            member,
+            file: &mut self.usage,
+        };
+        Self::measure(
+            &mut self.file,
             "worker",
             member.role.id,
             member.adapter.id,
             Instant::now,
-            work,
+            || work(call),
         )
     }
 
@@ -71,25 +85,25 @@ impl Trace {
         name: &'static str,
         work: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
-        self.measure(name, "-", "-", Instant::now, work)
+        Self::measure(&mut self.file, name, "-", "-", Instant::now, work)
     }
 
     fn measure<T>(
-        &mut self,
+        file: &mut File,
         stage: &'static str,
         role: &'static str,
         adapter: &str,
         mut now: impl FnMut() -> Instant,
         work: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
-        writeln!(self.file, "begin\t{stage}\t{role}\t{adapter}")?;
+        writeln!(file, "begin\t{stage}\t{role}\t{adapter}")?;
         let start = now();
         let result = work();
         let ms = now().duration_since(start).as_millis();
         let outcome = if result.is_ok() { "ok" } else { "failed" };
-        writeln!(self.file, "end\t{outcome}\t{ms}")?;
+        writeln!(file, "end\t{outcome}\t{ms}")?;
         let label = if role == "-" { stage } else { role };
-        result.map_err(|error| super::stops::finish(&mut self.file, label, error))
+        result.map_err(|error| super::stops::finish(file, label, error))
     }
 }
 
@@ -105,15 +119,15 @@ mod tests {
         let now = Instant::now();
         let mut times = [0, 0, 60000, 60007].into_iter();
         for name in ["base", "candidate"] {
-            trace
-                .measure(
-                    name,
-                    "-",
-                    "-",
-                    || now + Duration::from_millis(times.next().unwrap()),
-                    || Ok(()),
-                )
-                .unwrap();
+            Trace::measure(
+                &mut trace.file,
+                name,
+                "-",
+                "-",
+                || now + Duration::from_millis(times.next().unwrap()),
+                || Ok(()),
+            )
+            .unwrap();
         }
         let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             trace.checks::<()>("base", || panic!("interrupted"))

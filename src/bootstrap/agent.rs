@@ -1,8 +1,9 @@
+mod structured;
 use super::process::{Temp, capture};
 use std::{
     io::{self, Error},
     path::PathBuf,
-    process::Command,
+    process::{Command, ExitStatus},
     time::Duration,
 };
 
@@ -10,6 +11,11 @@ pub struct Adapter {
     pub id: &'static str,
     pub provider: &'static str,
     pub args: &'static [&'static str],
+}
+
+pub(super) struct Reply {
+    pub answer: io::Result<String>,
+    pub fields: String,
 }
 
 impl Adapter {
@@ -27,11 +33,45 @@ impl Adapter {
     }
 
     fn invoke(&self, program: PathBuf, prompt: &str) -> io::Result<String> {
+        let (status, out) = self.execute(program, prompt, self.args)?;
+        Self::answer(status.success(), &out)
+    }
+
+    pub(super) fn team_args(&self) -> io::Result<Vec<&'static str>> {
+        match std::env::var("FACTORY_USAGE") {
+            Err(std::env::VarError::NotPresent) => Ok(self.args.to_vec()),
+            Ok(mode) if mode == "text" => Ok(self.args.to_vec()),
+            Ok(mode) if mode == "structured" => structured::arguments(self),
+            _ => Err(Error::other("Modo de utilização inválido")),
+        }
+    }
+
+    pub(super) fn team_reply(&self, program: PathBuf, prompt: &str) -> io::Result<Reply> {
+        let args = self.team_args()?;
+        let (status, out) = self.execute(program, prompt, &args)?;
+        if args == self.args {
+            return Ok(Reply {
+                answer: Self::answer(status.success(), &out),
+                fields: String::new(),
+            });
+        }
+        structured::decode(self.id, status.success(), &out)
+    }
+
+    fn execute(
+        &self,
+        program: PathBuf,
+        prompt: &str,
+        args: &[&str],
+    ) -> io::Result<(ExitStatus, String)> {
         let temp = Temp::new()?;
         let mut cmd = Command::new(program);
-        cmd.current_dir(&temp.path).args(self.args);
-        let (exit, out) = capture(&mut cmd, prompt.as_bytes(), Duration::from_secs(180))?;
-        if !exit.success() {
+        cmd.current_dir(&temp.path).args(args);
+        capture(&mut cmd, prompt.as_bytes(), Duration::from_secs(180))
+    }
+
+    fn answer(success: bool, out: &str) -> io::Result<String> {
+        if !success {
             return Err(Error::other("O agente não concluiu o pedido"));
         }
         let answer = out.trim();

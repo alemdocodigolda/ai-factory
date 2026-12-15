@@ -11,7 +11,7 @@ mod quality;
 mod scope;
 mod stages;
 pub(super) mod stops;
-use stages::Trace;
+use stages::{Call, Trace};
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
 use checks::Profile;
@@ -139,7 +139,7 @@ pub(super) fn start(mut args: Vec<OsString>) -> ExitCode {
     let Some(request) = parse(&args) else {
         return ExitCode::from(2);
     };
-    match run(request, protected, Adapter::propose, Profile::check) {
+    match run(request, protected, None, Profile::check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Execução interrompida. {}", stops::describe(&e));
@@ -159,11 +159,16 @@ struct Run<'a> {
     members: Vec<Member>,
     base: Files,
     selected: Files,
-    ask: Propose,
+    simulate: Option<Propose>,
     check: Check,
 }
 
-fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io::Result<()> {
+fn run(
+    request: Request<'_>,
+    protected: bool,
+    simulate: Option<Propose>,
+    check: Check,
+) -> io::Result<()> {
     let members = request.config.members()?;
     let test = project::regular(request.test)?;
     let base = request.profile.snapshot(request.root)?;
@@ -178,7 +183,7 @@ fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io:
         members,
         base,
         selected,
-        ask,
+        simulate,
         check,
     }
     .start(None, protected)
@@ -319,8 +324,8 @@ impl Run<'_> {
                 &context
             };
             if member.role.id == "engineer" {
-                return trace.worker(member, || {
-                    let answer = self.dispatch(member, data, report)?;
+                return trace.worker(member, |call| {
+                    let answer = self.dispatch(call, data, report)?;
                     scope::candidate(&self.base, &self.selected, &answer).map_err(stops::invalid)
                 });
             }
@@ -338,8 +343,8 @@ impl Run<'_> {
         trace: &mut Trace,
         protected: bool,
     ) -> io::Result<()> {
-        trace.worker(member, || {
-            let answer = self.request_review(member, context, report, protected)?;
+        trace.worker(member, |call| {
+            let answer = self.request_review(call, context, report, protected)?;
             dispatch::decision(member, &answer, dir, report)
         })
     }
