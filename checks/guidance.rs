@@ -54,7 +54,14 @@ fn output(p: &Project, args: &[&str], code: i32) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_factory"))
         .current_dir(&p.0)
         .env("PATH", &p.0)
-        .env("FACTORY_USAGE", "structured")
+        .env(
+            "FACTORY_USAGE",
+            if args[0] == "plan" {
+                "text"
+            } else {
+                "structured"
+            },
+        )
         .args(args)
         .output()
         .unwrap();
@@ -369,5 +376,109 @@ fn guidance_preview_never_creates_a_journal_before_an_explicit_decision() {
             .lines()
             .count(),
         8
+    );
+    check_selected_use(&p, id, &journal);
+}
+
+fn check_selected_use(p: &Project, approval: &str, journal: &Path) {
+    // The test PATH contains only the project fixtures, including git and gh.
+    fs::create_dir_all(p.0.join("src/doctor")).unwrap();
+    fs::create_dir(p.0.join("tests")).unwrap();
+    for file in [
+        "Cargo.lock",
+        "README.md",
+        "src/main.rs",
+        "src/doctor/tools.rs",
+    ] {
+        private(p, file, "");
+    }
+    private(p, "issue", "team/tool\nmain\nabc\n13\nCheck the deadline\n");
+    private(
+        p,
+        "team",
+        &format!(
+            "product p codex\narchitect a codex\nengineer e codex\nqa qa-01 claude | {CURRENT}\nreviewer r claude\n"
+        ),
+    );
+    for (name, body) in [
+        (
+            "git",
+            r#"case "$*" in
+        "rev-parse HEAD") echo abc;;
+        "remote get-url --all origin") echo https://github.com/team/tool.git;;
+        "rev-parse --show-prefix"|"status --porcelain --untracked-files=no"|"ls-files --others -- src tests") ;;
+        *) exit 1;;
+        esac"#,
+        ),
+        ("gh", "/bin/cat issue"),
+        (
+            "codex",
+            r#"read -r role
+        /bin/cat >/dev/null
+        case "$role" in
+        "Role: Product Engineer") printf 'APPROVE\nCheck time';;
+        "Role: Software Architect") printf 'APPROVE\nsrc/doctor/tools.rs';;
+        *) exit 1;;
+        esac"#,
+        ),
+    ] {
+        let path = p.0.join(name);
+        fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let plan = "plan --project . --profile rust --team team --issue 13";
+    let out = invoke(p, &plan.split_ascii_whitespace().collect::<Vec<_>>(), 0);
+    let path = Path::new(field(&out, "Plano: "));
+    let id = path
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let hash = field(&out, "plan_sha256=");
+    let request = format!(
+        "preview qa --lang en --baseline full --max-calls 1 \
+         --allow claude@Anthropic --limit claude@Anthropic --model qa=claude-sonnet-4-6 \
+         --issue-file issue --guidance qa-deadline {approval} {PLAN} before after \
+         -- --project . --team team --plan {id} --approve {hash}"
+    );
+    let mut args = request.split_ascii_whitespace().collect::<Vec<_>>();
+    let preview = output(p, &args, 0);
+    assert_eq!(field(&preview, "guidance_approval_sha256="), approval);
+    assert_eq!(fs::read_to_string(journal).unwrap().lines().count(), 1);
+    let key = field(&preview, "selection_sha256=");
+    args.splice(..1, ["select", "--approve", key]);
+    private(
+        p,
+        "claude.answer",
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"ACCEPTANCE\n#[test] fn deadline() {}","modelUsage":{"claude-sonnet-4-6":{"outputTokens":2}}}"#,
+    );
+    let done = output(p, &args, 0);
+    let review = digest(&p.0.join(path.with_file_name("review.txt")));
+    assert!(done.contains(&format!("review_sha256={review}")));
+    let sent = fs::read_to_string(p.0.join("claude.input")).unwrap();
+    assert_eq!(sent.matches(PROPOSED).count(), 1);
+    for data in [
+        CURRENT,
+        approval,
+        "PRIVATE_NOTE",
+        "ORDER_NOTE",
+        "assert.deepEqual",
+    ] {
+        assert!(!sent.contains(data));
+    }
+    let receipt = p.0.join(format!(".factory/selection-{key}.tsv"));
+    let history = fs::read_to_string(journal).unwrap();
+    assert_eq!(history.lines().count(), 2);
+    assert!(history.contains(&format!("\tuse\t{approval}\t{key}\t{}\t", digest(&receipt))));
+    output(p, &args, 1);
+    assert_eq!(fs::read_to_string(journal).unwrap(), history);
+    assert_eq!(
+        fs::read_to_string(p.0.join("claude.calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        9
     );
 }
