@@ -109,7 +109,7 @@ fn fetch(root: &Path, slug: &str, number: i32) -> io::Result<String> {
     )
 }
 
-fn parse(data: &str, slug: &str, revision: &str, number: i32) -> io::Result<Issue> {
+pub(super) fn parse(data: &str, slug: &str, revision: &str, number: i32) -> io::Result<Issue> {
     let fields = data.splitn(5, '\n').collect::<Vec<_>>();
     let [repo, branch, oid, id, text] = fields.as_slice() else {
         return Err(Error::other("É necessária uma issue aberta no GitHub"));

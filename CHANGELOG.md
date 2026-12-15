@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory preview` to check a stage, data destinations, model choices and call limits offline. The review digest grants no permission to run.
+
 - Added `factory recommend model` to compare two eligible model configurations by cost per verified success or median duration. Trials now record their start time for the 30-day evidence window. Existing comparisons remain readable.
 
 - Added optional `factory trial --guidance` for explicitly approved QA instructions and read-only `factory compare --guidance` for qualified target and reserved cases. Simulations stay descriptive and comparisons never activate instructions.

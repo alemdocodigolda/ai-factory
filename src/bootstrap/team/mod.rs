@@ -7,6 +7,7 @@ mod evidence;
 pub mod feedback;
 mod github;
 pub(super) mod plan;
+pub(super) mod preview;
 mod quality;
 pub(super) mod replay;
 mod scope;
@@ -170,24 +171,37 @@ fn run(
     simulate: Option<Propose>,
     check: Check,
 ) -> io::Result<()> {
-    let members = request.config.members()?;
-    let test = project::regular(request.test)?;
-    let base = request.profile.snapshot(request.root)?;
-    let selected = scope::select(&base, &request.files).map_err(|_| stops::SCOPE.error())?;
-    let (goal, evidence) = request.goal.resolve(request.root)?;
-    Run {
-        root: request.root,
-        profile: request.profile,
-        goal,
-        evidence,
-        test,
-        members,
-        base,
-        selected,
-        simulate,
-        check,
+    let root = request.root;
+    request
+        .prepare(|goal| goal.resolve(root), simulate, check)?
+        .start(None, protected)
+}
+
+impl<'a> Request<'a> {
+    fn prepare(
+        self,
+        resolve: impl FnOnce(&Goal<'_>) -> io::Result<(String, Option<String>)>,
+        simulate: Option<Propose>,
+        check: Check,
+    ) -> io::Result<Run<'a>> {
+        let members = self.config.members()?;
+        let test = project::regular(self.test)?;
+        let base = self.profile.snapshot(self.root)?;
+        let selected = scope::select(&base, &self.files).map_err(|_| stops::SCOPE.error())?;
+        let (goal, evidence) = resolve(&self.goal)?;
+        Ok(Run {
+            root: self.root,
+            profile: self.profile,
+            goal,
+            evidence,
+            test,
+            members,
+            base,
+            selected,
+            simulate,
+            check,
+        })
     }
-    .start(None, protected)
 }
 
 impl Run<'_> {

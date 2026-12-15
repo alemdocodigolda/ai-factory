@@ -1,3 +1,6 @@
+#[path = "planning/preview.rs"]
+mod preview;
+
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
