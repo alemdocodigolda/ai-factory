@@ -7,6 +7,7 @@ mod evidence;
 pub mod feedback;
 mod github;
 pub(super) mod plan;
+mod quality;
 mod scope;
 mod stages;
 pub(super) mod stops;
@@ -298,7 +299,8 @@ impl Run<'_> {
         evidence::require(
             after.satisfied && after.passed == baseline,
             "Critérios da proposta não cumpridos",
-        )
+        )?;
+        self.quality(files, after.passed, report)
     }
 
     fn implement(

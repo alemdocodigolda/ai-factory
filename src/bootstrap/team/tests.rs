@@ -223,6 +223,7 @@ fn swaps_adapters_and_stops_for_human_review() {
         "reviewer=qa-1 codex OpenAI",
         "base_passed=3\nbase_satisfied=false",
         "candidate_passed=3\ncandidate_satisfied=true",
+        "quality=unsupported",
         "review=approved",
         "patch_sha256=",
     ] {
@@ -566,7 +567,7 @@ fn protected_security_approves_the_exact_tested_diff_before_final_review() {
         "review_required",
     );
     assert_eq!(calls(&report), ["engineer", "security", "reviewer"]);
-    assert!(report.contains("candidate_satisfied=true\ndispatch=security\n"));
+    assert!(report.contains("candidate_satisfied=true\nquality=unsupported\ndispatch=security\n"));
     assert!(report.contains("security_decision=approved\ndispatch=reviewer\nreview=approved"));
     assert!(report.contains("security_required=true\n"));
     assert_eq!(

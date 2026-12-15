@@ -212,7 +212,14 @@ fn verified_patch(dir: &Path, report: &str, base: &Files, candidate: &Files) -> 
     Ok(patch)
 }
 
-pub(super) fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
+fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
+    if profile(report)? == Profile::Rust {
+        super::quality::approved(report)?;
+    }
+    inspect(root, dir, report)
+}
+
+pub(super) fn inspect(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
     let (base, candidate) = snapshots(root, dir, report, gates(report)?)?;
     let changed = changes(&base, &candidate, report)?;
     let patch = verified_patch(dir, report, &base, &candidate)?;

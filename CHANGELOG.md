@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added automatic Crapper, Dryer and Mutator checks for changed Rust team proposals. The local board shows numeric summaries and delivery requires passing evidence for the reviewed candidate and test.
+
 - Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
 
 - Added `factory eligible` to list matching workers and exclusions for a stage, role and data scope without starting clients or changing manual team selection.

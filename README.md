@@ -55,7 +55,7 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 
 The newest report by modification time represents each repository and issue pair. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
 
-The board reads only regular `report.txt` and optional `decision.txt` files up to 64 KiB each in local run directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. Unavailable quality measurements remain unassessed.
+The board reads only regular `report.txt` and optional `decision.txt` files up to 64 KiB each in local run directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
 
 For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
 

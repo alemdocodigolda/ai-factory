@@ -120,7 +120,7 @@ fn save(root: &Path, id: &str, choice: &str, token: &str) -> io::Result<()> {
     require(project_dir(root), "Projeto inválido")?;
     let dir = run_dir(root, id)?;
     let text = confirm(root, id, choice, token)?;
-    delivery::proposal(root, &dir, &text)?;
+    delivery::inspect(root, &dir, &text)?;
     require(report::pending(root, id)? == text, "Relatório alterado")?;
     let line = format!("{id} review {choice} {token}\n");
     OpenOptions::new()
