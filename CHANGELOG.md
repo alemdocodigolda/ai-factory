@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a read-only `factory compare` command for matched trials of one role, showing changes by case, process violations, duration and usage coverage by currency.
+
 - Added `factory evaluate outcome` to check the quality of a recorded attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
 
 - Added a read-only process verdict for evaluation attempts, including required stops, first deviations and incomplete evidence.

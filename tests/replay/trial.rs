@@ -27,14 +27,14 @@ pub(crate) fn client(w: &Workspace, name: &str, answer: &str) -> PathBuf {
     path
 }
 
-fn field(text: &str, key: &str) -> String {
+pub(super) fn field(text: &str, key: &str) -> String {
     text.lines()
         .find_map(|s| s.strip_prefix(&format!("{key}=")))
         .unwrap()
         .to_string()
 }
 
-fn approve<'a>(args: &[&'a str], id: &'a str, hash: &'a str) -> Vec<&'a str> {
+pub(super) fn approve<'a>(args: &[&'a str], id: &'a str, hash: &'a str) -> Vec<&'a str> {
     let mut args = args.to_owned();
     args.extend(["--attempt", id, "--approve", hash]);
     args

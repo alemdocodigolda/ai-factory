@@ -1,0 +1,128 @@
+use super::{attempt::Attempt, outcome, process, project};
+use crate::bootstrap::team::{
+    evidence::{field, valid_digest},
+    stages::reader,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::OsString,
+    io,
+    path::Path,
+    process::ExitCode,
+};
+
+mod input;
+mod metrics;
+
+type Result<T> = std::result::Result<T, &'static str>;
+
+// The reader pins the case, input, checks and collaborators to the catalogue.
+// A comparison only needs the matching key, the one variable and observations.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Key {
+    case: String,
+    version: u16,
+    repetition: u32,
+    environment: String,
+}
+
+#[derive(PartialEq)]
+struct Worker {
+    digest: String,
+    adapter: String,
+    provider: String,
+}
+
+struct Trial {
+    id: String,
+    outcome: &'static str,
+    process: &'static str,
+    failed: bool,
+    timeout: bool,
+    elapsed: Option<u64>,
+    usage: metrics::Usage,
+}
+
+impl Trial {
+    fn verified(&self) -> bool {
+        self.outcome == "pass" && self.process == "pass"
+    }
+
+    fn detail(&self) -> String {
+        let state = if self.timeout {
+            "timeout"
+        } else if self.failed {
+            "failed"
+        } else {
+            "complete"
+        };
+        format!("{}/{}/{}/{state}", self.id, self.outcome, self.process)
+    }
+}
+
+type Rows = BTreeMap<Key, Trial>;
+
+fn compare(role: &str, left: &Path, right: &Path) -> Result<bool> {
+    let mut ids = BTreeSet::new();
+    let (a, wa, source) = input::read(left, "left", role, &mut ids)?;
+    let (b, wb, other) = input::read(right, "right", role, &mut ids)?;
+    if source != other {
+        return Err("mixed_origin");
+    }
+    if wa.digest == wb.digest {
+        return Err("same_worker");
+    }
+    println!("role={role}\norigin={source}_declared\nhuman_acceptance=not_assessed");
+    paired(&a, &b, &wa, &wb)
+}
+
+fn paired(a: &Rows, b: &Rows, wa: &Worker, wb: &Worker) -> Result<bool> {
+    let mut pairs = Vec::new();
+    for (key, t) in a {
+        if let Some(other) = b.get(key) {
+            pairs.push((key, t, other));
+        } else {
+            unmatched("left", key, t);
+        }
+    }
+    for (key, t) in b {
+        if !a.contains_key(key) {
+            unmatched("right", key, t);
+        }
+    }
+    if pairs.is_empty() {
+        return Err("unmatched");
+    }
+    metrics::summary(wa, wb, &pairs);
+    Ok(pairs.len() == a.len() && pairs.len() == b.len())
+}
+
+fn unmatched(side: &str, key: &Key, trial: &Trial) {
+    println!(
+        "unmatched={side} case={} version={} repetition={} attempt={}",
+        key.case,
+        key.version,
+        key.repetition,
+        trial.detail()
+    );
+}
+
+pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
+    let [flag, role, l, left, r, right] = args else {
+        return ExitCode::from(2);
+    };
+    let Some(role @ ("reviewer" | "engineer" | "qa")) = role.to_str() else {
+        return ExitCode::from(2);
+    };
+    if flag != "--role" || l != "--left" || r != "--right" {
+        return ExitCode::from(2);
+    }
+    match compare(role, Path::new(left), Path::new(right)) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(reason) => {
+            println!("comparison=invalid\nreason={reason}");
+            ExitCode::FAILURE
+        }
+    }
+}

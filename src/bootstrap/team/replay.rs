@@ -1,4 +1,5 @@
 pub(super) mod attempt;
+pub(in crate::bootstrap) mod compare;
 mod fixtures;
 mod outcome;
 pub(in super::super) mod process;
