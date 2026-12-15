@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory evaluate outcome` to check the quality of an offline attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
+
 - Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
 
 - Added `factory feedback --project <dir> --recurring` to compare distinct attempts and tasks, verify matching stop references and keep ambiguous evidence and human challenges separate from problem counts.

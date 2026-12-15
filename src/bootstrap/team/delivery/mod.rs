@@ -1,7 +1,7 @@
 use super::super::{Files, process::Temp};
 use super::{
     Profile,
-    evidence::{field, profile, require, run_dir},
+    evidence::{digest, field, profile, require, run_dir},
     github::{self, Issue, git, invoke},
     project, review, scope,
 };
@@ -118,15 +118,6 @@ fn decisions(report: &str) -> io::Result<()> {
     )?;
     security_evidence(report)?;
     team_review(report)
-}
-
-fn digest<'a>(report: &'a str, name: &str) -> io::Result<&'a str> {
-    let hash = field(report, name)?;
-    require(
-        hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
-        "Identificador SHA-256 inválido",
-    )?;
-    Ok(hash)
 }
 
 fn test_evidence(report: &str) -> io::Result<()> {

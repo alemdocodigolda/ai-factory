@@ -149,11 +149,8 @@ fn assess<'a>(
     if !cases.is_empty() {
         let passed = matches!(probe(good, None), Ok(true));
         for (id, (line, bad)) in cases {
-            let status = match passed.then(|| probe(bad, Some(line))) {
-                Some(Ok(false)) => "verified",
-                Some(Ok(true)) => "insufficient",
-                _ => "inconclusive",
-            };
+            let status =
+                crate::bootstrap::team::checks::criterion(passed.then(|| probe(bad, Some(line))));
             report.insert(id, status);
         }
     }

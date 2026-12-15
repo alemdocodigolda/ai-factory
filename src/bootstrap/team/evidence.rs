@@ -19,6 +19,12 @@ pub(super) fn field<'a>(report: &'a str, name: &str) -> io::Result<&'a str> {
     Ok(value)
 }
 
+pub(super) fn digest<'a>(report: &'a str, name: &str) -> io::Result<&'a str> {
+    let hash = field(report, name)?;
+    require(valid_digest(hash), "Identificador SHA-256 inválido")?;
+    Ok(hash)
+}
+
 pub(super) fn profile(report: &str) -> io::Result<Profile> {
     match field(report, "profile")? {
         "Rust" => Ok(Profile::Rust),
