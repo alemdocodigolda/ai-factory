@@ -1,4 +1,5 @@
 mod fixtures;
+pub(in crate::bootstrap) mod trial;
 
 use super::{
     Adapter, Config, Files, Profile, Run, Trace, dispatch, evidence::require, plan, project, roles,
@@ -48,7 +49,7 @@ fn verify(case: Input<'_>, configuration: &str) -> io::Result<String> {
     Ok(hash)
 }
 
-fn output(id: &str) -> io::Result<PathBuf> {
+fn output_root() -> io::Result<PathBuf> {
     require(
         project::regular(Path::new("Cargo.toml"))? == include_str!("../../../Cargo.toml"),
         "Use a raiz da Factory",
@@ -70,8 +71,12 @@ fn output(id: &str) -> io::Result<PathBuf> {
         root.symlink_metadata()?.is_dir(),
         "Diretório de avaliação inválido",
     )?;
-    let dir = root.join(id);
-    builder.create(&dir)?;
+    Ok(root)
+}
+
+fn output(id: &str) -> io::Result<PathBuf> {
+    let dir = output_root()?.join(id);
+    fs::DirBuilder::new().mode(0o700).create(&dir)?;
     Ok(dir)
 }
 
@@ -124,6 +129,9 @@ fn reference(
 }
 
 fn worker_input(run: &Run<'_>, member: &super::Member) -> String {
+    if member.role.id == "engineer" {
+        return member.dispatch_prompt(&run.goal, &scope::context(&run.selected));
+    }
     let instruction = if member.role.id == "qa" {
         "Return ACCEPTANCE and one test."
     } else {
@@ -171,6 +179,9 @@ fn specialist(
         .find(|m| m.role.id == role)
         .ok_or(Error::other("Simulador em falta"))?;
     let input = worker_input(run, member);
+    if let Some(permit) = &member.permit {
+        return trace.worker(member, || permit.specialist(member, &input, dir, report));
+    }
     writeln!(
         report,
         "input_sha256={}",
@@ -224,6 +235,7 @@ fn evaluate(
 fn available(run: &Run<'_>, task: &Task) -> bool {
     let runtime = match (task, run.profile) {
         (Task::Review(_) | Task::Protected, _) => return true,
+        (Task::Qa(_), _) if run.members.iter().any(|m| m.permit.is_some()) => return true,
         (_, Profile::Node) => crate::doctor::checks::executable("node").is_some(),
         (_, Profile::Rust) => Path::new("/opt/homebrew/bin/cargo").is_file(),
     };
@@ -241,6 +253,7 @@ fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io:
     let state = match (&outcome, ready) {
         (Ok(()), _) => "complete",
         (_, false) => "unavailable",
+        (Err(e), _) if e.kind() == io::ErrorKind::NotFound => "unavailable",
         _ => "failed",
     };
     let stages = fs::read(attempt.join("stages-v1.tsv"))?;
@@ -252,13 +265,17 @@ fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io:
     outcome
 }
 
-fn begin(dir: &Path, id: &str, case: Input<'_>, digest: &str, config: &str) -> io::Result<File> {
-    println!("{}", dir.display());
-    let mut report = File::options()
+fn private(path: &Path) -> io::Result<File> {
+    File::options()
         .create_new(true)
         .write(true)
         .mode(0o600)
-        .open(dir.join("attempt.txt"))?;
+        .open(path)
+}
+
+fn begin(dir: &Path, id: &str, case: Input<'_>, digest: &str, config: &str) -> io::Result<File> {
+    println!("{}", dir.display());
+    let mut report = private(&dir.join("attempt.txt"))?;
     writeln!(
         report,
         "format=1\nmode=offline\nattempt={id}\ncase={}\nversion={}\nrole={}\ncase_sha256={digest}\nconfiguration_sha256={config}",

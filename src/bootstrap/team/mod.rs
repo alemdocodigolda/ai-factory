@@ -209,7 +209,7 @@ impl Run<'_> {
         Ok(true)
     }
 
-    fn describe(&self, report: &mut fs::File) -> io::Result<()> {
+    fn describe(&self, report: &mut impl Write) -> io::Result<()> {
         writeln!(report, "profile={:?}", self.profile)?;
         if let Some(evidence) = &self.evidence {
             report.write_all(evidence.as_bytes())?;

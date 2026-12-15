@@ -210,3 +210,6 @@ fn missing_runtime_and_missing_security_worker_have_distinct_zero_dispatch_outco
     assert!(!protected.contains("dispatch="));
     assert_eq!(stages.lines().count(), 1);
 }
+
+#[path = "replay/trial.rs"]
+pub(crate) mod trial;

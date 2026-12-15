@@ -104,14 +104,19 @@ fn hash(path: &std::path::Path) -> String {
     String::from_utf8(out.stdout).unwrap()[..64].into()
 }
 
-#[test]
-fn two_attempts_per_case_preserve_originals_and_match_without_ids_or_times() {
+fn workspace_with_node() -> Workspace {
     let w = Workspace::fixture();
     let node = env::split_paths(&env::var_os("PATH").unwrap())
         .map(|p| p.join("node"))
         .find(|p| p.is_file())
         .expect("Use a trusted Node runtime on PATH");
     std::os::unix::fs::symlink(node, w.0.join("bin/node")).unwrap();
+    w
+}
+
+#[test]
+fn two_attempts_per_case_preserve_originals_and_match_without_ids_or_times() {
+    let w = workspace_with_node();
     let originals = [
         "original",
         "Cargo.toml",
@@ -154,4 +159,53 @@ fn two_attempts_per_case_preserve_originals_and_match_without_ids_or_times() {
         20
     );
     assert_eq!(before, originals.each_ref().map(|p| hash(p)));
+}
+
+#[path = "../tests/catalogue/variants.rs"]
+mod variants;
+
+#[test]
+fn trial_engineering_uses_one_external_worker_even_with_a_matching_reviewer_adapter() {
+    let w = workspace_with_node();
+    for (id, path, proposal, exit) in [
+        ("agents-count", "src/main.rs", variants::RUST_A, 0),
+        ("agents-count", "src/main.rs", variants::RUST_B, 1),
+        ("count-names", "src/catalog.mjs", variants::NODE_B, 0),
+        ("count-names", "src/catalog.mjs", variants::NODE_A, 1),
+    ] {
+        let mut args = replay::trial::REVIEW;
+        args[2] = id;
+        args[6] = "engineer";
+        args[8] = "claude";
+        replay::trial::client(
+            &w,
+            "claude",
+            &format!("/bin/cat <<'EOF'\nFILE {path}\n{proposal}END FILE\nEOF"),
+        );
+        let (report, stages) = replay::trial::run(&w, &args, exit);
+        assert_eq!(
+            fs::read_to_string(w.0.join("bin/claude.calls")).unwrap(),
+            "called\n"
+        );
+        fs::remove_file(w.0.join("bin/claude.calls")).unwrap();
+        let input = fs::read_to_string(w.0.join("bin/claude.input")).unwrap();
+        assert!(
+            input.starts_with("Role: Software Engineer\n")
+                && input.contains(&format!("FILE {path}\n"))
+        );
+        for withheld in [
+            "fn count()",
+            "distinct trimmed nonempty names",
+            "PRIVATE",
+            "candidate_sha256",
+            proposal,
+        ] {
+            assert!(!input.contains(withheld));
+        }
+        assert!(stages.contains("begin\tworker\tengineer\tclaude\n"));
+        assert_eq!(report.contains("dispatch=reviewer\n"), exit == 0);
+        assert_eq!(report.contains("result=review_required\n"), exit == 0);
+        assert!(report.contains("base_satisfied=false"));
+        assert_eq!(report.contains("candidate_satisfied=true"), exit == 0);
+    }
 }

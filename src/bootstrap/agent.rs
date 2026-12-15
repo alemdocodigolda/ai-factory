@@ -24,7 +24,7 @@ impl Adapter {
         self.invoke(program, prompt)
     }
 
-    fn invoke(&self, program: PathBuf, prompt: &str) -> io::Result<String> {
+    pub(super) fn invoke(&self, program: PathBuf, prompt: &str) -> io::Result<String> {
         let temp = Temp::new()?;
         let mut cmd = Command::new(program);
         cmd.current_dir(&temp.path).args(self.args);

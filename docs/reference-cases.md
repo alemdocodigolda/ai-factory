@@ -61,6 +61,36 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 ./target/replay-host
 ```
 
+## Preview a supervised trial
+
+Keep using `replay` for offline evaluation. Only a separate `trial` confirmation can launch an installed provider client. Use a trusted checkout, PATH and CLI installation. From the repository root, preview one case with its catalogue role and either registered adapter.
+
+```sh
+./target/release/factory trial --case review-a --version 1 --role reviewer --adapter codex --max-calls 1
+```
+
+This step sends nothing. Inspect `target/replays/<attempt>/preview.txt`, the selected [case](../tests/catalogue/inputs.rs) and [role](../src/bootstrap/roles.rs). The permitted input comprises the role instructions, the goal and one named synthetic file. A reviewer receives the proposed file. The answer key, tests, alternative proposals and project files stay local. The preview identifies the provider and adapter with hashes of the exact input, case, fixtures, baseline, checks and worker configuration. The worker hash covers the fixed arguments, resolved client path and file identity. Recheck the installed client's account, destination and settings separately. The factory cannot attest those external settings or the model.
+
+**A live experiment requires separate permission.** One invocation of a CLI can use quota, incur costs or make multiple internal service requests. This budget limits only CLI invocations. Do not confirm when a price, service request count, model or endpoint guarantee is required. The command rejects extra limits, other budgets and both control cases.
+
+Only after independent approval, repeat the same arguments with the printed attempt and SHA-256 replacing the two placeholders. The following command can contact the provider.
+
+```sh
+./target/release/factory trial --case review-a --version 1 --role reviewer --adapter codex --max-calls 1 --attempt <attempt> --approve <approval_sha256>
+```
+
+The factory reconstructs the preview and compares every byte and the supplied approval hash. Exclusive creation of `attempt.txt` consumes the approval before checks or dispatch. A concurrent confirmation cannot reuse it. A failure, timeout, interruption or refusal requires a fresh preview and separate approval. Keep the private attempt directory intact. The local records protect against accidental reuse in a trusted checkout. They cannot protect against someone who controls the files and executable.
+
+| Role | Behaviour after approval |
+|---|---|
+| Engineer | The ordinary isolated base and candidate checks run. Only the engineer can invoke the selected client. The reviewer stays simulated even if both use the same adapter name. The candidate and patch are discarded. |
+| QA | Only the QA parser runs on the answer. A valid test yields its SHA-256 and `result=review_required`. The test is discarded without execution. A generated test needs independent review of its exact bytes before any execution in another workflow. |
+| Reviewer | Only `APPROVE` and `REQUEST_CHANGES` produce a review decision. A refusal is an observed decision. Any other reply fails the trial. |
+
+Read `attempt.txt` and `stages-v1.tsv` beside the preview. The directory uses mode 0700 and files use 0600. A preview alone is no result. `mode=offline` identifies the fixed simulations. In `mode=trial`, `origin=adapter` identifies the selected role's CLI path, including a test double. This does not establish a service request, a model or a charge. Other dispatches are simulated. `client_status` records a return, timeout, unavailable executable or failure. A returned answer can still fail validation. A missing final state means incomplete evidence. No trial retries, switches clients, publishes a patch or grants delivery approval.
+
+Run `cargo test --frozen trial` for local consent and refusal checks. The host command above also validates Rust and Node candidates, including known failures. Tests use counting doubles with a private PATH and no real clients.
+
 ## Review a revision
 
 1. Recreate a minimal public example. Avoid copying run directories, prompts, credentials, private replies or project data. Record its origin and a single permitted source path. Keep a stable ID for the same task and increment its version when inputs or expected behaviour change. Give a genuinely different task a new ID.

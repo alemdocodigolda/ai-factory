@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
+
 - Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
 
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
