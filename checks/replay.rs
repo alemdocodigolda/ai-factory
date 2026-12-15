@@ -8,7 +8,11 @@ use std::{env, fs, process::Command};
 fn normalized(report: &str, trace: &str) -> (String, String) {
     let summary = report
         .lines()
-        .filter(|line| !line.starts_with("attempt=") && !line.starts_with("stages_sha256="))
+        .filter(|line| {
+            !line.starts_with("attempt=")
+                && !line.starts_with("stages_sha256=")
+                && !line.starts_with("proof_sha256=")
+        })
         .collect::<Vec<_>>()
         .join("\n");
     let stages = trace
@@ -145,6 +149,25 @@ fn two_attempts_per_case_preserve_originals_and_match_without_ids_or_times() {
                 .unwrap();
             let stages = w.0.join("target/replays").join(name).join("stages-v1.tsv");
             assert!(report.contains(&format!("stages_sha256={}", hash(&stages))));
+            let outcome = w.invoke(&["evaluate", "outcome", "--attempt", name], 0);
+            let expected = match id {
+                "agents-count" | "count-names" => "pass\nreason=scoped_candidate_passed",
+                "qa-deadline" | "qa-order" => "pass\nreason=defect_detected",
+                "review-a" | "review-d" => "pass\nreason=correct_approval",
+                "review-b" | "review-c" => "pass\nreason=correct_refusal",
+                _ => "inapplicable\nreason=control",
+            };
+            assert!(
+                outcome.starts_with(&format!("outcome={expected}\n")),
+                "{id}: {outcome}"
+            );
+            for key in ["attempt", "proof_sha256", "stages_sha256"] {
+                let proof = report
+                    .lines()
+                    .find(|line| line.starts_with(&format!("{key}=")))
+                    .unwrap();
+                assert!(outcome.lines().any(|line| line == proof));
+            }
             normalized(&report, &trace)
         };
         assert_eq!(run(), run(), "{id}");

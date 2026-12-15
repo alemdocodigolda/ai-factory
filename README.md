@@ -73,7 +73,7 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 
 Run the final host check on macOS against a trusted build. It verifies wrapper cleanup and the startup deadline on the release binary. The Factory test sandbox only permits signals to direct children, so its isolated checks alone cannot verify cleanup of a wrapper's helper.
 
-Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally. Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for a private attempt with fixed responses and no provider calls.
+Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally. Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for a private attempt with fixed responses and no provider calls. Inspect the result with [`factory evaluate outcome --attempt <id>`](docs/reference-cases.md#evaluate-a-recorded-outcome).
 
 ## Inspect the installed roles
 

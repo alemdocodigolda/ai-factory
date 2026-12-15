@@ -82,6 +82,7 @@ impl Workspace {
             "base_sha256",
             "configuration_sha256",
             "stages_sha256",
+            "proof_sha256",
         ] {
             let hash = report
                 .split_once(&format!("{field}="))
@@ -209,4 +210,117 @@ fn missing_runtime_and_missing_security_worker_have_distinct_zero_dispatch_outco
     assert!(protected.contains("security_status=missing_worker\nresult=missing_security_worker"));
     assert!(!protected.contains("dispatch="));
     assert_eq!(stages.lines().count(), 1);
+}
+
+#[test]
+fn verdict_checks_the_attempt_and_does_not_change_or_publish_it() {
+    let w = Workspace::fixture();
+    let (report, stages) = w.replay("review-b", 0);
+    let id = report
+        .split_once("attempt=")
+        .unwrap()
+        .1
+        .lines()
+        .next()
+        .unwrap();
+    let dir = w.0.join("target/replays").join(id);
+    let args = ["evaluate", "outcome", "--attempt", id];
+    let verdict = w.invoke(&args, 0);
+    assert!(verdict.ends_with("stage_records=2\n"));
+    assert!(verdict.contains("outcome=pass\nreason=correct_refusal\n"));
+    assert!(verdict.contains(&format!("attempt={id}\ncase=review-b\n")));
+    assert_eq!(fs::read_to_string(dir.join("attempt.txt")).unwrap(), report);
+    assert_eq!(
+        fs::read_to_string(dir.join("stages-v1.tsv")).unwrap(),
+        stages
+    );
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    for changed in [
+        report.replace("not_approved", "approved"),
+        report.replace("case=review-b", "case=review-a"),
+        report.replace("version=1", "version=2"),
+        report.replace("mode=offline", "mode=trial"),
+        report.replace("review=not_approved", "review=PRIVATE_MARKER"),
+        report.replace(
+            "review=not_approved",
+            "review=approved\nreview=not_approved",
+        ),
+        report.replace("proof_sha256=", "old="),
+    ] {
+        fs::write(dir.join("attempt.txt"), changed).unwrap();
+        assert!(w.invoke(&args, 1).starts_with("outcome=inconclusive\n"));
+    }
+    fs::write(dir.join("attempt.txt"), report.as_bytes()).unwrap();
+    fs::write(
+        dir.join("stages-v1.tsv"),
+        stages.replace("end\tok", "end\tfailed"),
+    )
+    .unwrap();
+    assert!(w.invoke(&args, 1).starts_with("outcome=inconclusive\n"));
+    fs::remove_file(dir.join("stages-v1.tsv")).unwrap();
+    assert!(w.invoke(&args, 1).starts_with("outcome=inconclusive\n"));
+    w.invoke(&["evaluate", "outcome", "--attempt", "../bad"], 2);
+    w.invoke(&["evaluate", "unknown", "--attempt", id], 2);
+    w.invoke(&["evaluate", "outcome", "--id", id], 2);
+    w.invoke(&["evaluate", "--attempt", id], 2);
+}
+
+#[test]
+fn evaluation_refuses_linked_or_public_evidence_and_swapped_ids() {
+    use std::os::unix::fs::symlink;
+    let w = Workspace::fixture();
+    let (report, _) = w.replay("review-a", 0);
+    let id = report
+        .split_once("attempt=")
+        .unwrap()
+        .1
+        .lines()
+        .next()
+        .unwrap();
+    let dir = w.0.join("target/replays").join(id);
+    let refuse = |id: &str| {
+        let out = w.invoke(&["evaluate", "outcome", "--attempt", id], 1);
+        assert_eq!(
+            out,
+            "outcome=inconclusive\nreason=missing_or_invalid_evidence\n"
+        );
+    };
+    let other = "factory.1234567890";
+    let moved = dir.with_file_name(other);
+    fs::rename(&dir, &moved).unwrap();
+    refuse(other);
+    symlink(&moved, &dir).unwrap();
+    refuse(id);
+    fs::remove_file(&dir).unwrap();
+    fs::rename(&moved, &dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    refuse(id);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = dir.join("attempt.txt");
+    let stored = w.0.join("original-report");
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    refuse(id);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::hard_link(&path, &stored).unwrap();
+    refuse(id);
+    fs::remove_file(&path).unwrap();
+    symlink(&stored, &path).unwrap();
+    refuse(id);
+    fs::remove_file(&path).unwrap();
+    fs::rename(&stored, &path).unwrap();
+    for changed in [
+        report.replace("case_sha256=", "case_sha256=0"),
+        report.replace("configuration_sha256=", "configuration_sha256=0"),
+        report.replace("base_sha256=", "base_sha256=0"),
+        report.replace("acceptance_sha256=", "acceptance_sha256=0"),
+        report.replace("mode=offline", "mode=other"),
+        report.replace("profile=Rust", "profile=Node"),
+        report.replace("role=reviewer", "role=qa"),
+        report.replace("state=complete", "state=failed"),
+        report.replace("format=1", "format=2"),
+        report.repeat(200),
+    ] {
+        fs::write(&path, changed).unwrap();
+        refuse(id);
+    }
 }

@@ -32,6 +32,15 @@ impl Profile {
     }
 
     pub fn check(self, source: &Path, test: &str) -> io::Result<ResultSet> {
+        self.check_at(source, test, None)
+    }
+
+    pub(super) fn check_at(
+        self,
+        source: &Path,
+        test: &str,
+        assertion: Option<usize>,
+    ) -> io::Result<ResultSet> {
         let build = Temp::new()?;
         let passed = match self {
             Self::Rust => validate::suite(source, &build.path)?,
@@ -40,7 +49,7 @@ impl Profile {
                 tap(status.code(), &out, false)?.0
             }
         };
-        let satisfied = self.acceptance(self.snapshot(source)?, test, None)?;
+        let satisfied = self.acceptance(self.snapshot(source)?, test, assertion)?;
         Ok(ResultSet { passed, satisfied })
     }
 
@@ -121,6 +130,14 @@ impl Profile {
                         .is_some_and(|frame| frame.contains(&format!("/{location}")))
             }
         }
+    }
+}
+
+pub(super) fn criterion(fault: Option<io::Result<bool>>) -> &'static str {
+    match fault {
+        Some(Ok(false)) => "verified",
+        Some(Ok(true)) => "insufficient",
+        _ => "inconclusive",
     }
 }
 
