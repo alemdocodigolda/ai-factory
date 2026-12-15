@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory align` to review and save project decisions locally. Supervised previews and selections can opt in with `--alignment` to constrain destinations and security review and include approved guidance.
+
 - Added `factory discover --project <dir>` for a read-only inventory of existing projects. It points to instructions, observed project conventions, possible execution profiles and decisions that need human review.
 
 - Added optional private retention of generated QA tests in standard trials. After independent review, `factory trial verify` checks the exact test against the correct and faulty references without starting an agent or changing the original verdict.

@@ -2,6 +2,57 @@
 
 Use `factory preview` to review one stage without sending inputs, creating a run, approving a proposal or editing the project. The command reads the selected project, local evidence and client identities. It never contacts GitHub or starts a provider. The usual manual commands remain available.
 
+## Align a project
+
+Use the project root that the team will work on. Start with `factory align --project .`. It runs the [local discovery](../README.md#discover-an-existing-project) and prints a guide. Read the indicated documents yourself, resolve conflicting instructions with the project owner and decide what the workers may see. Repository text cannot grant permission or become an instruction automatically.
+
+Prepare a private UTF-8 file outside the source snapshot. Keep it out of Git. The following example creates a new file without overwriting an existing one. Replace the example decisions with reviewed values before continuing.
+
+```sh
+(umask 077 && set -C && cat > decisions.txt <<'EOF'
+profile=node
+source=manual
+manager=none
+limit=none
+security=required
+guidance=Preserve the order of the input names and keep the existing public API.
+EOF
+)
+factory align --project . --decisions decisions.txt
+```
+
+Use exactly six lines with distinct keys, no comments, at most 4 KiB total. The file must be regular, private (mode 600) and have one hard link.
+
+| Key | Decision |
+|---|---|
+| `profile` | `rust` or `node` requires the matching discovery layout. `review` records decisions while blocking selection of this profile for execution. |
+| `source` | Choose `manual` or the exact path of a readable instruction file or guide listed by discovery, such as `AGENTS.md` or `README.md`. This records which source you used. Summarise the relevant rules in `guidance`. |
+| `manager` | `none`, `cargo`, `npm`, `pnpm`, `yarn` or `bun`. A named manager adds a note to the worker instructions. It cannot change the runner or install packages. |
+| `limit` | Choose `none`, `local`, `codex@OpenAI`, `claude@Anthropic` or both named routes separated by a comma. The profile narrows the existing `--allow` and `--limit` checks. Both current adapters are remote, so the example blocks them. |
+| `security` | `required` requires the security role for a run. `optional` preserves any stronger requirement supplied by the operator. |
+| `guidance` | One nonblank line without control characters. Every selected worker receives this text, followed by any manager note and its own team note. The combined note must fit the existing 300-byte UTF-8 limit. Keep secrets and personal data out. |
+
+Review the original file and the printed summary. The command displays only a SHA-256 digest of the free text. Previewing a profile never saves it or starts a provider. To approve, repeat the command with the exact `review_sha256` you reviewed.
+
+```sh
+factory align --project . --decisions decisions.txt --approve '<review_sha256>'
+```
+
+Approval creates `.factory/align-<alignment_sha256>.txt` privately, once, and prints its identifier. It preserves previous profiles. Keep `.factory/` private and outside version control. The digest binds the canonical project root, exact decision bytes, contents of the documents inspected by discovery (including `package.json`), unreadable document names, recognised JavaScript lockfile names and counts of nested instruction files. It does not cover the contents of nested rules or lockfiles. Review those separately. A digest identifies data and cannot authenticate the administrator. Use a trusted, stable checkout.
+
+Supply `--alignment <alignment_sha256>` before `--` in each `factory preview`. For example, after explicitly approving a profile that permits both destinations and an optional security review, use the following with a compatible Node project.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+factory preview run --lang pt --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults --alignment '<alignment_sha256>' -- \
+  --project . --preset default --accept case.mjs --file src/a.mjs "Count names"
+```
+
+Use the same arguments for [the separate selection approval](#approve-one-selection). Both commands recheck the profile, project evidence, worker destinations and current layout. A changed input requires fresh review. The selection binds the profile argument and effective instructions. It cannot combine `--alignment` with `--guidance`, which independently replaces the QA instruction. A profile never authorises calls, test execution or publication. Omitting `--alignment` leaves the existing workflow independent. A saved profile is not a mandatory repository policy.
+
+Run `cargo test --frozen --test planning align::` with simulated clients. The native `selection_host::` tests below also verify that custom role instructions reach both workers and the proposal still requires human review.
+
 ## Choose a stage and its limits
 
 Start with the exact arguments for `plan`, `qa` or the team form of `run` after the separator. Put selection constraints before the separator, including `--require-security` for a protected run. Choose `--lang pt` or `--lang en`. Both examples assume the operator and the project allow these two destinations. Set each permission list independently. See [eligibility and scope](teams.md#check-worker-eligibility-offline).

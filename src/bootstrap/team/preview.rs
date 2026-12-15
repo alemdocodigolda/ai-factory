@@ -39,6 +39,7 @@ struct Options<'a> {
     models: BTreeMap<&'a str, Choice<'a>>,
     evidence: Vec<String>,
     guidance: Option<&'a [OsString]>,
+    alignment: Option<&'a str>,
     attempt: Option<&'a str>,
     en: bool,
     baseline: &'a str,
@@ -80,6 +81,7 @@ fn options(args: &[OsString]) -> io::Result<(&str, Options<'_>, &[OsString])> {
         models: BTreeMap::new(),
         evidence: Vec::new(),
         guidance: None,
+        alignment: None,
         attempt: None,
         en: english(language)?,
         baseline: preset.to_str().ok_or(Error::other("baseline"))?,
@@ -122,7 +124,12 @@ impl<'a> Options<'a> {
 
     fn pair(&mut self, flag: &OsString, args: &'a [OsString]) -> io::Result<&'a [OsString]> {
         let (value, tail) = args.split_first().ok_or(Error::other("option"))?;
-        self.option(flag, value)?;
+        if flag == "--alignment" {
+            let id = value.to_str().ok_or(Error::other("alignment"))?;
+            require(self.alignment.replace(id).is_none(), "alignment")?;
+        } else {
+            self.option(flag, value)?;
+        }
         Ok(tail)
     }
 
@@ -259,6 +266,14 @@ impl<'a> Options<'a> {
         })
     }
 
+    fn align(&self, root: &Path, job: &mut Job<'_>) -> io::Result<()> {
+        if let Some(id) = self.alignment {
+            require(self.guidance.is_none(), "alignment")?;
+            super::discover::align::apply(root, id, job).map_err(|_| Error::other("alignment"))?;
+        }
+        Ok(())
+    }
+
     fn describe(&self, stage: &str, job: &Job<'_>) -> io::Result<()> {
         require(!self.protected || stage == "run", "security_stage")?;
         let baseline = super::roles::template(self.baseline).ok_or(Error::other("baseline"))?;
@@ -377,6 +392,7 @@ impl Selection<'_> {
 pub(super) fn prepare(args: &[OsString]) -> io::Result<Selection<'_>> {
     let (stage, mut opt, command) = options(args)?;
     let (root, mut job) = Job::read(stage, command, opt.issue, opt.protected)?;
+    opt.align(root, &mut job)?;
     opt.describe(stage, &job)?;
     let workers = opt.assignments(stage, &job)?;
     let guidance = opt
@@ -421,6 +437,7 @@ fn reason(error: &io::Error) -> &'static str {
         "financial_cap" => "financial_cap",
         "unresolved" => "unresolved",
         "ineligible" => "ineligible",
+        "alignment" => "alignment",
         "unverified_model" => "unverified_model",
         _ => "invalid_selection",
     }

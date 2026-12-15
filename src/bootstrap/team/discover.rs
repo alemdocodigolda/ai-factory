@@ -1,4 +1,5 @@
 //! Local observations only. No project text becomes a command, permission or output label.
+pub(in crate::bootstrap) mod align;
 use super::{
     Profile,
     evidence::{bounded, open_regular, require},
@@ -97,6 +98,7 @@ struct Inventory {
     counts: BTreeMap<&'static str, usize>,
     topics: BTreeSet<(&'static str, usize, &'static str)>,
     incomplete: BTreeSet<&'static str>,
+    documents: super::Files,
 }
 
 pub fn discover(args: &[OsString]) -> ExitCode {
@@ -106,18 +108,23 @@ pub fn discover(args: &[OsString]) -> ExitCode {
     if flag != "--project" {
         return ExitCode::from(2);
     }
-    let mut inventory = Inventory::default();
-    if inventory.visit(Path::new(path), Path::new("")).is_err() {
+    let Ok(inventory) = Inventory::read(Path::new(path)) else {
         eprintln!(
             "Descoberta interrompida. Confirme a pasta, as permissões e os limites de leitura."
         );
         return ExitCode::FAILURE;
-    }
+    };
     inventory.report();
     ExitCode::SUCCESS
 }
 
 impl Inventory {
+    fn read(root: &Path) -> io::Result<Self> {
+        let mut inventory = Self::default();
+        inventory.visit(root, Path::new(""))?;
+        Ok(inventory)
+    }
+
     fn count(&mut self, label: &'static str) {
         *self.counts.entry(label).or_default() += 1;
     }
@@ -228,6 +235,7 @@ impl Inventory {
             POLICY
         };
         let lower = text.to_lowercase();
+        self.documents.insert(marker.into(), text);
         for (label, terms) in topics {
             if let Some(line) = lower
                 .lines()

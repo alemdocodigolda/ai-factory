@@ -24,8 +24,7 @@ pub(super) fn destination(adapter: &Adapter) -> Option<&'static str> {
     }
 }
 
-fn routes(value: &OsString) -> Option<Vec<&str>> {
-    let value = value.to_str()?;
+pub(super) fn routes(value: &str) -> Option<Vec<&str>> {
     if matches!(value, "local" | "none") {
         return Some(vec![value]);
     }
@@ -119,8 +118,8 @@ impl<'a> Limits<'a> {
         }
         Some((
             Self {
-                allow: routes(allowed)?,
-                limit: routes(project)?,
+                allow: routes(allowed.to_str()?)?,
+                limit: routes(project.to_str()?)?,
             },
             options,
         ))

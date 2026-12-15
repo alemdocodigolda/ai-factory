@@ -53,6 +53,12 @@ The walk skips symbolic links, hidden directories except the root `.github/`, an
 
 Use `cargo test --frozen --test discover` to check a mixed project, missing evidence, incompatible layouts, read limits and isolation from local executables.
 
+## Align a team with an existing project
+
+Run `./target/debug/factory align --project .` to review the local inventory and the six decisions for the administrator. The guide makes no changes. Choose the source of instructions, execution profile, package manager, destinations, security review and the specific guidance safe to share with workers. A project outside the supported layouts can record decisions with `profile=review`.
+
+Follow [the local review and approval steps](docs/preview.md#align-a-project) to save a private profile. Choose it explicitly with `--alignment <sha256>` on each supervised preview and selection. Existing workflows keep their current behaviour when the option is absent.
+
 ## Follow local tasks
 
 Run the board from a terminal after the debug build above. Open the printed HTML file locally, keep the command running and press Enter to stop and remove the temporary page.

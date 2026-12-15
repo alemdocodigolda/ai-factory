@@ -1,3 +1,5 @@
+#[path = "planning/align.rs"]
+mod align;
 #[path = "planning/preview.rs"]
 mod preview;
 #[path = "planning/selection.rs"]
