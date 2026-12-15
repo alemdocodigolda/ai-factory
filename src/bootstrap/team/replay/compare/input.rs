@@ -103,7 +103,7 @@ fn observe(e: &Entry<'_>, a: &Attempt, w: &Worker) -> Result<Trial> {
     })
 }
 
-fn attempt(e: &Entry<'_>, role: &str) -> Result<Option<Attempt>> {
+fn attempt(e: &Entry<'_>, role: &str) -> Result<Option<Attempt<'static>>> {
     let a = Attempt::read(e.id).map_err(|_| "stale_evidence")?;
     if project::sha256(a.report.as_bytes()).map_err(|_| "stale_evidence")? != e.report {
         return Err("stale_evidence");

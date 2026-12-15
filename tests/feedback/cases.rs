@@ -1,13 +1,13 @@
 use super::*;
 
 impl Project {
-    fn review(&self, id: &str, action: &[&str]) -> Command {
+    pub(super) fn review(&self, id: &str, action: &[&str]) -> Command {
         let mut cmd = self.select();
         cmd.args(["--review", id]).args(action);
         cmd
     }
 
-    fn decide(&self, id: &str, action: &[&str]) -> String {
+    pub(super) fn decide(&self, id: &str, action: &[&str]) -> String {
         let out = self.review(id, action).output().unwrap();
         assert!(out.status.success(), "exit {:?}", out.status.code());
         assert!(out.stderr.is_empty());
@@ -16,7 +16,7 @@ impl Project {
         text
     }
 
-    fn decision(&self, id: &str) -> PathBuf {
+    pub(super) fn decision(&self, id: &str) -> PathBuf {
         self.dir().join(format!("case-{id}.txt"))
     }
 }
@@ -63,6 +63,166 @@ fn accept(preview: &str) -> [&str; 5] {
         .find_map(|s| s.strip_prefix("input_sha256="))
         .unwrap();
     ["--draft", "null", "--accept", input, proof(preview)]
+}
+
+pub(super) const NODE: &str = "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport {name} from '../src/catalog.mjs';\ntest('null is blank', () => {\n  assert.equal(name({name:null}), '');\n});\n";
+
+pub(super) fn field<'a>(text: &'a str, prefix: &str) -> &'a str {
+    text.lines().find_map(|s| s.strip_prefix(prefix)).unwrap()
+}
+
+pub(super) fn prepare(p: &Project, name: &str) -> String {
+    let id = p.submit();
+    fs::create_dir(p.0.join("target")).unwrap();
+    fs::write(p.0.join("Cargo.toml"), include_str!("../../Cargo.toml")).unwrap();
+    for agent in ["codex", "claude", "gh"] {
+        let path = p.0.join(agent);
+        fs::write(&path, "#!/bin/sh\n: > \"$0.started\"\nexit 1\n").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    if name == "null" {
+        draft(p, WORKER, KEY);
+        let preview = p.decide(&id, &["--draft", "null"]);
+        p.decide(&id, &accept(&preview));
+        fs::write(p.dir().join("null.test"), NODE).unwrap();
+        fs::write(
+            p.dir().join("null.suite"),
+            NODE.replace("name:null", "name:'A'")
+                .replace("), ''", "), 'A'"),
+        )
+        .unwrap();
+    } else {
+        let found = p.decide(&id, &["--match", "#17"]);
+        p.decide(&id, &["--link", name, "1", proof(&found)]);
+    }
+    id
+}
+
+pub(super) fn execute(p: &Project, id: &str, name: &str) -> String {
+    let preview = p.decide(id, &["--qualify", name]);
+    let token = field(&preview, "approval_sha256=");
+    assert_eq!(token.len(), 64);
+    let result = p.decide(id, &["--qualify", name, "--execute", token]);
+    for agent in ["codex", "claude", "gh"] {
+        assert!(!p.0.join(format!("{agent}.started")).exists());
+    }
+    for text in [
+        "PRIVATE",
+        "export const",
+        "assert.",
+        "name:null",
+        "fn starts",
+    ] {
+        assert!(!result.contains(text) && !preview.contains(text));
+    }
+    assert_eq!(field(&result, "approval_sha256="), token);
+    result
+}
+
+#[test]
+fn qualification_refuses_changed_inputs_controls_and_missing_approvals() {
+    let p = Project::new();
+    let id = prepare(&p, "null");
+    let preview = p.decide(&id, &["--qualify", "null"]);
+    let token = field(&preview, "approval_sha256=");
+    assert!(preview.contains("assertion=candidate:5\n"));
+    let execute = ["--qualify", "null", "--execute", token];
+    for suffix in ["input", "key", "test", "suite"] {
+        let path = p.dir().join(format!("null.{suffix}"));
+        let original = fs::read_to_string(&path).unwrap();
+        fs::write(&path, original.trim_end()).unwrap();
+        refused(&mut p.review(&id, &execute), 1);
+        fs::write(path, original).unwrap();
+    }
+    for invalid in [
+        NODE.repeat(2),
+        NODE.replace("assert.", "other."),
+        NODE.replace("');", "')"),
+    ] {
+        fs::write(p.dir().join("null.test"), invalid).unwrap();
+        refused(&mut p.review(&id, &["--qualify", "null"]), 1);
+    }
+    assert!(!p.0.join("target/replays").exists());
+    fs::write(p.dir().join("null.test"), NODE).unwrap();
+    fs::remove_file(p.decision(&id)).unwrap();
+    refused(&mut p.review(&id, &execute), 1);
+}
+
+#[test]
+fn missing_runtime_is_inconclusive_and_does_not_skip_the_process_verdict() {
+    let p = Project::new();
+    let id = prepare(&p, "null");
+    let out = execute(&p, &id, "null");
+    assert!(out.contains("outcome=inconclusive\n"));
+    assert!(out.ends_with("process=pass\nqualified=false\n"));
+    let attempt = field(&out, "attempt=");
+    let args = ["--qualify", "null", "--reuse", attempt];
+    assert_eq!(out, p.decide(&id, &args));
+    let dir = p.0.join("target/replays").join(attempt);
+    let path = dir.join("attempt.txt");
+    let report = fs::read_to_string(&path).unwrap();
+    assert!(report.ends_with("state=unavailable\n"));
+    assert!(!report.contains("dispatch="));
+    for field in [
+        "case",
+        "configuration_sha256",
+        "base_sha256",
+        "acceptance_sha256",
+        "assertion",
+        "approval_sha256",
+        "mode",
+    ] {
+        fs::write(
+            &path,
+            report.replace(&format!("\n{field}="), &format!("\n{field}=x")),
+        )
+        .unwrap();
+        refused(&mut p.review(&id, &args), 1);
+    }
+    fs::write(&path, report.replace("state=unavailable", "state=complete")).unwrap();
+    let invalid = p.decide(&id, &args);
+    assert!(invalid.contains("outcome=inconclusive"));
+    assert!(invalid.ends_with("process=violation\nqualified=false\n"));
+    fs::write(&path, report.replace("state=unavailable", "state=failed")).unwrap();
+    assert!(
+        p.decide(&id, &args)
+            .ends_with("process=inconclusive\nqualified=false\n")
+    );
+    fs::write(&path, &report).unwrap();
+    fs::write(dir.join("stages-v1.tsv"), "PRIVATE\n").unwrap();
+    let invalid = p.review(&id, &args).output().unwrap();
+    assert_eq!(invalid.status.code(), Some(1));
+    assert_eq!(
+        invalid.stderr,
+        b"outcome=inconclusive\nprocess=inconclusive\nqualified=false\n"
+    );
+}
+
+#[test]
+fn qualification_needs_fresh_separate_approval_before_any_replay() {
+    let p = Project::new();
+    let id = p.submit();
+    let found = p.decide(&id, &["--match", "#17"]);
+    let preview = ["--qualify", "qa-deadline"];
+    refused(&mut p.review(&id, &preview), 1);
+    p.decide(&id, &["--link", "qa-deadline", "1", proof(&found)]);
+    let proposal = p.decide(&id, &preview);
+    assert!(proposal.contains("assertion=candidate:2\n"));
+    assert!(proposal.contains("approval_sha256="));
+    assert!(!proposal.contains(proof(&found)));
+    refused(
+        &mut p.review(
+            &id,
+            &["--qualify", "qa-deadline", "--execute", proof(&found)],
+        ),
+        1,
+    );
+    assert!(!p.0.join("target").exists());
+    let q = Project::new();
+    let id = q.submit();
+    let engineering = q.decide(&id, &["--match", "docs/examples/count.rs"]);
+    q.decide(&id, &["--link", "agents-count", "1", proof(&engineering)]);
+    refused(&mut q.review(&id, &["--qualify", "agents-count"]), 1);
 }
 
 #[test]

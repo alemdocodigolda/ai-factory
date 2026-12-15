@@ -15,7 +15,7 @@ use std::{
 
 type Verdict = (&'static str, &'static str);
 
-fn integrity(report: &str) -> io::Result<&str> {
+pub(super) fn integrity(report: &str) -> io::Result<&str> {
     let state = field(report, "state")?;
     let hash = field(report, "proof_sha256")?;
     let body = report
@@ -76,7 +76,7 @@ fn references(report: &str, run: &Run<'_>, fault: &str) -> io::Result<()> {
     )
 }
 
-fn qa(report: &str, run: &Run<'_>, fault: &str) -> io::Result<Verdict> {
+pub(super) fn qa(report: &str, run: &Run<'_>, fault: &str) -> io::Result<Verdict> {
     references(report, run, fault)?;
     let correct = observation(report, "base_satisfied")?;
     let status = criterion(correct.then(|| observation(report, "candidate_satisfied")));
@@ -189,7 +189,12 @@ fn evidence(report: &str, case: Input<'_>, run: &Run<'_>) -> io::Result<()> {
     verify_input(report, case, run, supervised)
 }
 
-fn verify_input(report: &str, case: Input<'_>, run: &Run<'_>, supervised: bool) -> io::Result<()> {
+pub(super) fn verify_input(
+    report: &str,
+    case: Input<'_>,
+    run: &Run<'_>,
+    supervised: bool,
+) -> io::Result<()> {
     if supervised || matches!(case.role, "qa" | "reviewer") {
         let member = run
             .members

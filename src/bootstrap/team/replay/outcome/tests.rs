@@ -14,7 +14,7 @@ fn invalid_simulator_reply_cannot_be_recorded_as_a_refusal() {
     let path = dir.path.join("attempt.txt");
     let mut report = fs::File::create_new(&path).unwrap();
     for answer in ["", "APPROVE extra", "PRIVATE"] {
-        assert!(record_reply(&run, member, &Task::Review(answer), &dir.path, &mut report).is_err());
+        assert!(record_reply(&run, member, Some(answer), &dir.path, &mut report).is_err());
     }
     let observed = fs::read_to_string(path).unwrap();
     assert!(!observed.contains("review="));

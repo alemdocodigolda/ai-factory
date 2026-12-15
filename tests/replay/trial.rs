@@ -357,7 +357,16 @@ fn qa_never_executes_a_generated_test_or_sends_reference_material() {
         let (report, stages) = run(&w, &args, exit);
         assert!(report.contains(&format!("result={result}\n")));
         assert_eq!(report.contains("qa_sha256="), exit == 0);
+        assert_eq!(report.matches("\ndispatch=").count(), 1);
+        assert!(report.contains("\ndispatch=qa\n"));
+        assert!(!report.contains("assertion=") && !report.contains("faulty_sha256="));
+        assert!(!stages.contains("begin\tbase\t") && !stages.contains("begin\tcandidate\t"));
         if exit == 0 {
+            // Exact test bytes after removing the ACCEPTANCE envelope.
+            assert_eq!(
+                field(&report, "qa_sha256"),
+                "32964f514c3421d75ecae9ea974c51e5faff65df17e304d0c7e87a8d868466c8"
+            );
             let verdict = w.invoke(
                 &[
                     "evaluate",

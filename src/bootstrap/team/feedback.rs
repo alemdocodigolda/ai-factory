@@ -17,7 +17,7 @@ use std::{
     process::ExitCode,
 };
 
-pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>])";
+pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>] | --qualify <case-or-draft> [--execute <approval-sha256> | --reuse <attempt-id>])";
 const MAX_LOG: u64 = 1_048_576;
 
 pub fn start(args: &[OsString]) -> ExitCode {
@@ -68,10 +68,18 @@ fn for_run(args: &[OsString]) -> ExitCode {
         let text = read_input(&dir, Path::new(param))?;
         save(&dir, &scope, &text).map(|id| format!("feedback_id={id}"))
     });
+    respond(result, tail)
+}
+
+fn respond(result: io::Result<String>, tail: &[OsString]) -> ExitCode {
     match result {
         Ok(entry) => {
             println!("{entry}");
             ExitCode::SUCCESS
+        }
+        Err(_) if tail.first().is_some_and(|action| action == "--qualify") => {
+            eprintln!("outcome=inconclusive\nprocess=inconclusive\nqualified=false");
+            ExitCode::FAILURE
         }
         Err(_) => {
             eprintln!("Feedback recusado. Confirme a execução, o relatório e a observação.");

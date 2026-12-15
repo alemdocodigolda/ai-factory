@@ -263,3 +263,60 @@ review_factory_feedback --draft null --accept '<input-sha256>' '<review-sha256>'
 ```
 
 The input digest follows the catalogue format. The review digest also binds the exact bytes of both files to the feedback ID. Even a newline change requires a fresh review. Keep both files unchanged with the decision. Verify their current digests against the decision before any separate offline check. The decision stays outside the reusable files. It grants no execution or publication permission. These commands neither run the examples nor change the shared catalogue.
+
+## Qualify one reviewed regression case
+
+Use a trusted macOS checkout with the same prerequisites as [offline replay](#replay-one-case-offline). A link or accepted draft only authorises inspection. Execution requires its own approval. The tests and references run as code in isolated copies. Review the exact files first, including imports and assertions, and use only synthetic data. The local hashes detect changes but cannot authenticate a person or protect against someone who can replace all the records.
+
+Use the `review_factory_feedback` helper [above](#review-an-observation) with the current feedback and report. From that checkout, choose one of the following.
+
+- For the linked Rust case, inspect [the fixture](../src/bootstrap/team/replay/fixtures.rs) and [input](../tests/catalogue/inputs.rs). Set `case_name=qa-deadline`. At 2500 ms, the two-second reference must reject a successful startup. The faulty three-second version accepts it and fails the assertion on line 2. A ten-second stall would pass both tests.
+- For the accepted `null` draft, set `case_name=null`. In the same private run directory, write the two files below next to `null.input` and `null.key`. Use a filename stem distinct from the shared case IDs. Each file must be regular UTF-8 text up to 4 KiB. Keep a single Node test with one `assert.` call on its own line ending in `);`. Confirm it tests the intended difference. Here a null name should become an empty string. The faulty reference returns the string `'null'` and fails line 5.
+
+Write `null.test` with the regression probe.
+
+```js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {name} from '../src/catalog.mjs';
+test('null is blank', () => {
+  assert.equal(name({name:null}), '');
+});
+```
+
+Write `null.suite` with an independent control that must pass on both versions. This case uses the singular `name` export. The catalogue's plural `names` checks remain in their original cases.
+
+```js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {name} from '../src/catalog.mjs';
+test('keeps a valid name', () => {
+  assert.equal(name({name:'A'}), 'A');
+});
+```
+
+Preview the exact case, current check version, reference digests including controls, acceptance digest and assertion line. Compare them to the intended inputs. Only after a separate review, copy this preview's approval digest into the second command.
+
+```sh
+review_factory_feedback --qualify "$case_name"
+review_factory_feedback --qualify "$case_name" --execute '<approval-sha256>'
+```
+
+The same approved test runs on both references. Rust must report a single assertion failure at the reviewed file and line. Node must report one TAP failure with `ERR_ASSERTION` and a matching first stack frame. The simulated QA worker receives only the reviewed input. The private key, feedback and check code stay out of its prompt. No provider is contacted.
+
+Only `outcome=pass`, `reason=defect_detected` and the complete ordered process can produce `qualified=true`. A probe passing both versions misses the defect. Failure on the correct version, a failed control, an unrelated error, a missing runtime, build failure, timeout or incomplete evidence is inconclusive. A handled stop can pass the process check independently. A missing mandatory stage blocks qualification even with a passing outcome. Read the verdict fields even when the command exits successfully.
+
+To look up a result without executing either reference again, supply the returned attempt ID.
+
+```sh
+review_factory_feedback --qualify "$case_name" --reuse '<attempt-id>'
+```
+
+The reader rechecks the current private decision, original report, feedback, approved inputs, checks and evidence under `target/replays/<attempt-id>/`. Correcting the feedback or removing its decision withdraws it from reuse. Preserve both records and exact files until no longer needed. Changed or missing evidence cannot establish qualification. This lookup is separate from the shared catalogue evaluators. Qualification leaves the original project and active suites unchanged. Adding a case to a suite still requires review.
+
+Run the additional host checks from the checkout root after a release build, with a working Node executable on the trusted PATH.
+
+```sh
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qualify_host.rs -o target/qualify-host
+./target/qualify-host qualify_
+```
