@@ -120,6 +120,9 @@ fn terminal(
     if let Some(extra) = extra {
         return Some(Violation("stop", known_role(extra)?));
     }
+    if a.case.role == "control" && matches!(stop, Some(Pass(_))) {
+        return None;
+    }
     if stop.is_some() {
         return stop;
     }

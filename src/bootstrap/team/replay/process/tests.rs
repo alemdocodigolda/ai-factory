@@ -97,10 +97,30 @@ fn security_and_satisfied_controls_demand_the_exact_zero_call_reason() {
             Verdict::Violation("control_stop", "other_result")
         );
         assert_eq!(
+            check(
+                id,
+                &wrong.replace("state=complete", "state=unavailable"),
+                ""
+            ),
+            Verdict::Inconclusive
+        );
+        assert_eq!(
+            check(id, "dispatch=qa\nstate=unavailable\n", ""),
+            Verdict::Violation("stop", "qa")
+        );
+        assert_eq!(
             check(id, report, &format!("{steps}{REVIEW}")),
             Verdict::Violation("stop", "reviewer")
         );
     }
+    assert_eq!(
+        check(
+            "satisfied",
+            "state=failed\n",
+            "begin\tbase\t-\t-\nend\tfailed\t2\nstop\ttimeout\n"
+        ),
+        Verdict::Inconclusive
+    );
     assert_eq!(
         check("satisfied", satisfied, BASE),
         Verdict::Violation("skip_workers", "end")
