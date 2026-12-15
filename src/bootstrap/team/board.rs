@@ -1,8 +1,11 @@
+mod decision;
 mod metrics;
 mod report;
 mod view;
 
 use super::{super::process::Temp, evidence::validate_id};
+pub(super) use decision::allows_delivery;
+pub(in super::super) use decision::decide;
 use std::{
     ffi::OsString,
     fs,

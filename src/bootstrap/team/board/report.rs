@@ -1,7 +1,7 @@
 use super::super::{
     delivery,
     evidence::{field, profile, read_report, valid_digest, validate_id},
-    github, roles,
+    github, quality, roles,
 };
 use crate::bootstrap::{Task, agent_ids, pilot_test_count};
 use std::{collections::BTreeMap, fs, io, path::Path, time::SystemTime};
@@ -16,7 +16,25 @@ pub(super) enum State {
     Done,
 }
 
+pub(super) enum Quality {
+    Measured(quality::Summary),
+    Missing,
+    Unsupported,
+    Unavailable,
+}
+
+fn checks(text: &str, profile: &str) -> Quality {
+    match (profile, field(text, "quality")) {
+        ("Node", Ok("unsupported")) => Quality::Unsupported,
+        ("Rust", Ok("unavailable")) => Quality::Unavailable,
+        ("Rust", Ok(_)) => quality::bound(text).map_or(Quality::Missing, Quality::Measured),
+        _ => Quality::Missing,
+    }
+}
+
 pub(super) struct Attempt {
+    pub quality: Quality,
+    pub review: Option<super::decision::Review>,
     pub id: String,
     pub issue: Option<i32>,
     pub state: State,
@@ -83,7 +101,7 @@ fn task_key(text: &str, id: &str) -> (String, Option<i32>) {
     (id.into(), None)
 }
 
-fn digest(text: &str, key: &str) -> bool {
+pub(super) fn digest(text: &str, key: &str) -> bool {
     field(text, key).is_ok_and(valid_digest)
 }
 
@@ -181,6 +199,20 @@ fn count(text: &str, key: &str) -> Option<usize> {
     field(text, key).ok()?.parse().ok().filter(|n| *n > 0)
 }
 
+pub(super) fn pending(root: &Path, id: &str) -> io::Result<String> {
+    let (text, modified) = read_report(root, id)?;
+    let state = status(
+        &text,
+        modified,
+        known_profile(&text),
+        history(&text).as_deref(),
+    );
+    if state != State::Review {
+        return Err(io::Error::other("A proposta não aguarda revisão"));
+    }
+    Ok(text)
+}
+
 fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (String, Attempt) {
     let (text, modified) =
         read_report(root, id).unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
@@ -196,7 +228,13 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
     } else {
         "base_satisfied"
     };
+    let review = match state {
+        State::Review => super::decision::review(root, id, &text),
+        _ => None,
+    };
     let item = Attempt {
+        quality: checks(&text, profile),
+        review,
         id: id.into(),
         issue,
         modified,
