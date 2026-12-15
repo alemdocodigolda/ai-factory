@@ -77,7 +77,7 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 
 Run the final host check on macOS against a trusted build. It verifies wrapper cleanup and the startup deadline on the release binary. The Factory test sandbox only permits signals to direct children, so its isolated checks alone cannot verify cleanup of a wrapper's helper.
 
-Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally. Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for a private attempt with fixed responses and no provider calls.
+Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally. Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for a private attempt with fixed responses and no provider calls. Inspect the result with [`factory evaluate outcome --attempt <id>`](docs/reference-cases.md#evaluate-a-recorded-outcome).
 
 ## Inspect the installed roles
 
@@ -105,6 +105,8 @@ Use the path to your built binary in place of `factory` if it is outside PATH. T
 To start with an issue and no file selection, [prepare a plan](docs/teams.md#plan-an-issue) with Product and Architecture. This step shares eligible paths with Architecture and keeps source contents local.
 
 After you inspect the plan, [ask QA for an independent test](docs/teams.md#review-a-plan-and-test). `factory qa` needs the plan digest before it shares the proposed sources. Inspect the generated test, then use `factory run --plan` with the separate review digest to test the base and request a change. The manual `--accept` workflow remains available.
+
+You can also [verify individual criteria](docs/teams.md#verify-the-acceptance-criteria) with `factory qa verify`. It compares a reviewed reference and known faulty variants in isolated copies without contacting AI providers.
 
 For a GitHub.com project, you can replace the final goal with `--issue 42` to use the title and description of an open issue. Review the [GitHub run requirements](docs/teams.md#start-from-a-github-issue) before sharing content with providers. After inspecting a successful issue run, an operator can [publish the approved patch as a draft PR](docs/teams.md#deliver-an-approved-issue-run) with a separate `factory deliver` command.
 
