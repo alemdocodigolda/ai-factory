@@ -1,4 +1,4 @@
-use super::super::{Call, evidence::validate_id};
+use super::super::{Call, evidence::validate_id, stops};
 use super::*;
 use crate::bootstrap::AGENTS;
 use std::{cell::Cell, os::unix::fs::MetadataExt};
@@ -39,7 +39,14 @@ fn client_status(answer: &io::Result<String>) -> &'static str {
     match answer {
         Ok(_) => "returned",
         Err(e) if e.kind() == io::ErrorKind::TimedOut => "timeout",
-        Err(e) if e.kind() == io::ErrorKind::NotFound => "unavailable",
+        Err(e)
+            if matches!(
+                e.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            "unavailable"
+        }
         Err(_) => "failed",
     }
 }
@@ -78,10 +85,10 @@ impl Permit {
 
     fn response(role: &str, report: &mut File, answer: io::Result<String>) -> io::Result<String> {
         writeln!(report, "client_status={}", client_status(&answer))?;
-        let answer = answer?;
+        let answer = answer.map_err(stops::provider)?;
         if answer == "REQUEST_CHANGES" && role != "reviewer" {
             writeln!(report, "result=refused")?;
-            return Err(Error::other("Pedido recusado"));
+            return Err(stops::refusal(&answer, role));
         }
         Ok(answer)
     }
@@ -115,7 +122,7 @@ impl Permit {
 
 fn invalid_reply(report: &mut File) -> io::Result<()> {
     writeln!(report, "result=invalid_reply")?;
-    Err(Error::other("Resposta inválida"))
+    Err(stops::INVALID.error())
 }
 
 struct Trial<'a> {

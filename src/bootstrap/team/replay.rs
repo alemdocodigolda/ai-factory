@@ -1,4 +1,6 @@
+pub(super) mod attempt;
 mod fixtures;
+pub(in super::super) mod process;
 pub(in crate::bootstrap) mod trial;
 
 use super::{
@@ -253,7 +255,7 @@ fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io:
     let state = match (&outcome, ready) {
         (Ok(()), _) => "complete",
         (_, false) => "unavailable",
-        (Err(e), _) if e.kind() == io::ErrorKind::NotFound => "unavailable",
+        (Err(e), _) if super::stops::unavailable(e) => "unavailable",
         _ => "failed",
     };
     let stages = fs::read(attempt.join("stages-v1.tsv"))?;

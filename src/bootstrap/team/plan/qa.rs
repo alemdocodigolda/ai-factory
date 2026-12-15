@@ -1,6 +1,7 @@
 use super::super::{
     Adapter, Run,
     evidence::{field, profile, require, run_dir},
+    stops,
 };
 use super::{Config, Files, Inputs, Member, Profile, github, member, project, propose, scope};
 use std::{
@@ -37,7 +38,7 @@ pub fn start(args: &[OsString], step: Step) -> ExitCode {
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("Plano interrompido. {err}");
+            eprintln!("Plano interrompido. {}", stops::describe(&err));
             ExitCode::FAILURE
         }
     }
@@ -103,10 +104,9 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
     let members = team.members()?;
     match step {
         Step::Generate => {
-            require(
-                approval == record.digest,
-                "A aprovação não corresponde ao plano",
-            )?;
+            if approval != record.digest {
+                return Err(stops::APPROVAL.error());
+            }
             let qa = member(&members, "qa")?;
             record.validate(root)?.generate(root, &record.path, qa)
         }
@@ -149,7 +149,7 @@ impl Plan {
         }
         super::super::Trace::qa(path)?.worker(qa, |call| {
             let answer = self.request_test(call)?;
-            let test = case(&answer)?;
+            let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
             self.inputs.verify(root)?;
             self.save(path, test)
         })
@@ -244,15 +244,13 @@ fn manifest(digest: &str, test: &str) -> io::Result<String> {
 
 fn reviewed(path: &Path, digest: &str, approval: &str) -> io::Result<String> {
     let evidence = project::regular(&path.with_file_name("review.txt"))?;
-    require(
-        project::sha256(evidence.as_bytes())? == approval,
-        "A aprovação não corresponde à revisão",
-    )?;
+    if project::sha256(evidence.as_bytes())? != approval {
+        return Err(stops::APPROVAL.error());
+    }
     let test = project::regular(path)?;
-    require(
-        evidence == manifest(digest, &test)?,
-        "O teste ou o plano mudou",
-    )?;
+    if evidence != manifest(digest, &test)? {
+        return Err(stops::APPROVAL.error());
+    }
     Ok(test)
 }
 

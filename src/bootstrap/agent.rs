@@ -20,7 +20,9 @@ impl Adapter {
     }
 
     pub fn propose(&self, prompt: &str) -> io::Result<String> {
-        let program = self.path().ok_or(Error::other("Agente indisponível"))?;
+        let program = self
+            .path()
+            .ok_or(Error::new(io::ErrorKind::NotFound, "Agente indisponível"))?;
         self.invoke(program, prompt)
     }
 

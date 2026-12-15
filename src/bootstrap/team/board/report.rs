@@ -51,7 +51,7 @@ fn open_report(root: &Path, id: &str) -> io::Result<(fs::File, SystemTime)> {
     Ok((file, opened.modified()?))
 }
 
-fn read(root: &Path, id: &str) -> io::Result<(String, SystemTime)> {
+pub(in super::super) fn read(root: &Path, id: &str) -> io::Result<(String, SystemTime)> {
     let (file, modified) = open_report(root, id)?;
     let mut text = String::new();
     file.take(65537).read_to_string(&mut text)?;

@@ -26,6 +26,7 @@ use task::Task;
 pub use team::board::board;
 pub use team::delivery::deliver;
 pub use team::plan::plan;
+pub use team::stops::explain;
 use validate::ResultSet;
 
 pub fn agent_ids() -> impl Iterator<Item = &'static str> {
@@ -54,9 +55,16 @@ pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
     if command == "trial" {
         return team::replay::trial::start(&args);
     }
+    if command == "evaluate" {
+        return team::replay::process::start(&args);
+    }
     if command == "replay" {
         return team::replay::start(&args);
     }
+    run_command(args)
+}
+
+fn run_command(args: Vec<OsString>) -> ExitCode {
     if args
         .get(2)
         .is_some_and(|arg| arg == "--team" || arg == "--preset")

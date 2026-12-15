@@ -1,3 +1,4 @@
+pub(super) mod reader;
 mod usage;
 use super::{Member, evidence::validate_id};
 use crate::bootstrap::process::Temp;
@@ -100,8 +101,8 @@ impl Trace {
 
     fn measure<T>(
         file: &mut File,
-        stage: &str,
-        role: &str,
+        stage: &'static str,
+        role: &'static str,
         adapter: &str,
         mut now: impl FnMut() -> Instant,
         work: impl FnOnce() -> io::Result<T>,
@@ -112,7 +113,8 @@ impl Trace {
         let ms = now().duration_since(start).as_millis();
         let outcome = if result.is_ok() { "ok" } else { "failed" };
         writeln!(file, "end\t{outcome}\t{ms}")?;
-        result
+        let label = if role == "-" { stage } else { role };
+        result.map_err(|error| super::stops::finish(file, label, error))
     }
 }
 

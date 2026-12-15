@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
+- Added a read-only process verdict for evaluation attempts, including required stops, first deviations and incomplete evidence.
 
 - Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
+
+- Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
+
+- Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
 
 - Added private per-worker usage records linked to team attempts. Both configured text clients mark model, token and cost data unavailable.
 

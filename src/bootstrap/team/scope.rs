@@ -140,7 +140,7 @@ fn block<'a>(input: &'a str, allowed: &Files) -> io::Result<(&'a Path, &'a str)>
         .strip_prefix("FILE ")
         .ok_or(Error::other("Cabeçalho inválido"))?;
     if !safe_path(name) || !allowed.contains_key(Path::new(name)) || content.trim().is_empty() {
-        return Err(Error::other("Proposta fora do âmbito"));
+        return Err(super::stops::SCOPE.error());
     }
     Ok((Path::new(name), content))
 }

@@ -192,7 +192,7 @@ mod tests {
         let tmp = Temp::new().unwrap();
         let mut trace = Trace::run(&tmp.path, None).unwrap();
         let out = trace.worker(&team[0], |call| {
-            call.complete(
+            let answer = call.complete(
                 Err(Error::other("PRIVATE_ERROR")),
                 &[
                     ("input_tokens", "0"),
@@ -201,9 +201,12 @@ mod tests {
                     ("costUSD", "0.02"),
                     ("raw", "PRIVATE_PAYLOAD"),
                 ],
-            )
+            );
+            assert_eq!(answer.as_ref().unwrap_err().to_string(), "PRIVATE_ERROR");
+            answer
         });
-        assert_eq!(out.unwrap_err().to_string(), "PRIVATE_ERROR");
+        let stop = out.unwrap_err().to_string();
+        assert!(stop.starts_with("engineer unknown |") && !stop.contains("PRIVATE"));
         assert_eq!(
             observed(&tmp.path),
             "worker\tengineer\tclaude\tAnthropic\t-\t0\t7\t-\t-\t-\t-\n"

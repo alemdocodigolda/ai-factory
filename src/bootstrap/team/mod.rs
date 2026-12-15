@@ -8,6 +8,7 @@ pub(super) mod plan;
 pub(super) mod replay;
 mod scope;
 mod stages;
+pub(super) mod stops;
 use stages::{Call, Trace};
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
@@ -139,7 +140,7 @@ pub(super) fn start(mut args: Vec<OsString>) -> ExitCode {
     match run(request, protected, Adapter::propose, Profile::check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("Execução interrompida. {e}");
+            eprintln!("Execução interrompida. {}", stops::describe(&e));
             ExitCode::FAILURE
         }
     }
@@ -164,7 +165,7 @@ fn run(request: Request<'_>, protected: bool, ask: Propose, check: Check) -> io:
     let members = request.config.members()?;
     let test = project::regular(request.test)?;
     let base = request.profile.snapshot(request.root)?;
-    let selected = scope::select(&base, &request.files)?;
+    let selected = scope::select(&base, &request.files).map_err(|_| stops::SCOPE.error())?;
     let (goal, evidence) = request.goal.resolve(request.root)?;
     Run {
         root: request.root,
@@ -195,6 +196,9 @@ impl Run<'_> {
             })
             .and_then(|_| Trace::run(&dir, plan))
             .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected));
+        if let Err(error) = &result {
+            stops::record(&mut report, error)?;
+        }
         super::outcome(&mut report, started, result)
     }
 
@@ -329,7 +333,7 @@ impl Run<'_> {
             if member.role.id == "engineer" {
                 return trace.worker(member, |call| {
                     let answer = self.dispatch(call, data, report)?;
-                    scope::candidate(&self.base, &self.selected, &answer)
+                    scope::candidate(&self.base, &self.selected, &answer).map_err(stops::invalid)
                 });
             }
             self.decide(dir, member, data, report, trace, protected)?;

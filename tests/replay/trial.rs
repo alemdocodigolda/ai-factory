@@ -110,6 +110,19 @@ pub(crate) fn run(w: &Workspace, args: &[&str], exit: i32) -> (String, String) {
     assert!(report.contains("mode=trial\norigin=adapter\n"));
     assert!(report.contains("worker_sha256=") && !report.contains("PRIVATE"));
     assert!(!stages.contains("PRIVATE"));
+    let unknown = report.contains("client_status=failed");
+    let result = w.invoke(
+        &["evaluate", "process", "--attempt", &id],
+        i32::from(unknown),
+    );
+    assert!(
+        result.starts_with(if unknown {
+            "process=inconclusive\n"
+        } else {
+            "process=pass\n"
+        }),
+        "{result}"
+    );
     (report, stages)
 }
 
@@ -208,9 +221,19 @@ fn two_confirmations_consume_one_approval_even_for_a_refusal() {
 
 #[test]
 fn client_failures_and_invalid_reviews_have_no_fallback() {
-    for (reply, status, detail) in [
-        ("echo PRIVATE_REPLY", "returned", "result=invalid_reply"),
-        ("echo PRIVATE_ERROR; exit 1", "failed", "state=failed"),
+    for (reply, status, detail, stop) in [
+        (
+            "echo PRIVATE_REPLY",
+            "returned",
+            "result=invalid_reply",
+            "invalid_response",
+        ),
+        (
+            "echo PRIVATE_ERROR; exit 1",
+            "failed",
+            "state=failed",
+            "unknown",
+        ),
     ] {
         let w = Workspace::fixture();
         client(&w, "codex", reply);
@@ -223,6 +246,7 @@ fn client_failures_and_invalid_reviews_have_no_fallback() {
             "called\n"
         );
         assert!(stages.contains("end\tfailed\t"));
+        assert!(stages.ends_with(&format!("stop\t{stop}\n")));
     }
     let w = Workspace::fixture();
     fs::remove_file(w.0.join("bin/codex")).unwrap();
@@ -231,6 +255,7 @@ fn client_failures_and_invalid_reviews_have_no_fallback() {
         report.contains("client_status=unavailable\n") && report.ends_with("state=unavailable\n")
     );
     assert!(stages.contains("end\tfailed\t"));
+    assert!(stages.ends_with("stop\tprovider_unavailable\n"));
 }
 
 #[test]
@@ -254,7 +279,13 @@ fn qa_never_executes_a_generated_test_or_sends_reference_material() {
         assert!(report.contains(&format!("result={result}\n")));
         assert_eq!(report.contains("qa_sha256="), exit == 0);
         assert!(!report.contains("base_passed") && !report.contains("candidate"));
-        assert_eq!(stages.lines().count(), 3);
+        let stops: &[&str] = match result {
+            "refused" => &["stop\tapproval_refused"],
+            "invalid_reply" => &["stop\tinvalid_response"],
+            _ => &[],
+        };
+        assert_eq!(stages.lines().count(), 3 + stops.len());
+        assert_eq!(stages.lines().skip(3).collect::<Vec<_>>(), stops);
         assert!(stages.contains("begin\tworker\tqa\tclaude\n"));
         assert_eq!(
             fs::read_to_string(w.0.join("bin/claude.calls")).unwrap(),

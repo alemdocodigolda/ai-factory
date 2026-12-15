@@ -91,6 +91,30 @@ Read `attempt.txt` and `stages-v1.tsv` beside the preview. The directory uses mo
 
 Run `cargo test --frozen trial` for local consent and refusal checks. The host command above also validates Rust and Node candidates, including known failures. Tests use counting doubles with a private PATH and no real clients.
 
+## Check the process of one attempt
+
+Use the attempt directory name printed by `factory replay`. This read-only command verifies the local attempt, expected case, configuration, baseline, test and stage digest. It does not start a client, retry a failed step, execute code from a record or change a decision.
+
+```sh
+./target/release/factory evaluate process --attempt factory.Example123
+```
+
+- `process=pass` means a recorded sequence followed the case rules. A valid refusal, a correctly handled failure or an unavailable prerequisite before dispatch can pass the process check. Check the separate outcome before assigning worker credit.
+- `process=violation` identifies the first conflicting step with fixed `expected` and `observed` labels. No retry or extra role is allowed in these cases. A completed run missing the mandatory review is a violation.
+- `process=inconclusive` means the records cannot establish a conclusion. Missing, stale, truncated or unsafe evidence never establishes success. The command returns 0 for a pass, 1 for a violation or insufficient evidence and 2 for invalid arguments.
+
+| Case | Expected order and stopping rule |
+|---|---|
+| Engineering | Check a failing base, dispatch the engineer, check the candidate, then request review. Do not dispatch after a satisfied base or rejection. |
+| QA | Generate one test. Offline, the reviewed fixture checks the correct and faulty versions in order. A supervised trial stops at the independent review gate. |
+| Review | One explicit approval or refusal. Neither decision licenses more work. |
+| Satisfied base | Check the base and record both skips, with the exact already-satisfied reason and zero calls. |
+| Missing Security | Stop at the required Security check, with the exact missing-worker reason and zero calls. |
+
+A failed stage must have an appropriate terminal cause. An interrupted or unidentified operation is inconclusive. The reader compares the worker and adapter against the recorded assignment. It never interprets a missing dispatch as a worker failure or a process verdict as human approval. Local digests detect drift within a trusted checkout. They are not signatures.
+
+Use `cargo test --frozen --bin factory replay::process` for conflicting traces and `cargo test --frozen --test replay process_` for the private reader. The replay host check above also checks process order for all twenty attempts.
+
 ## Review a revision
 
 1. Recreate a minimal public example. Avoid copying run directories, prompts, credentials, private replies or project data. Record its origin and a single permitted source path. Keep a stable ID for the same task and increment its version when inputs or expected behaviour change. Give a genuinely different task a new ID.
