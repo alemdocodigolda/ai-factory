@@ -448,6 +448,29 @@ The command prints a read-only summary. A different project, changed report, sup
 
 `missing` indicates absent or unavailable evidence. `stale` marks an optional link that failed validation, including a copied decision, mismatched plan or unsafe file. Untrusted free text, note contents, credentials, raw paths and confirmation tokens stay out of the summary. The reader accepts only bounded local files, up to 64 KiB each or 1 MiB for the feedback journal. It does not write evidence, contact GitHub or call a provider.
 
+## Compare recurring observations
+
+Use the real project directory to compare its local attempts. A single observation is enough to appear. The summary is read-only and needs no signed-in client.
+
+```sh
+./target/debug/factory feedback --project . --recurring
+```
+
+Each group reports distinct attempts and tasks. A task is the same case-insensitive repository and issue number used by the board. A manual run without that pair counts as its own task. Two runs on issue 17 and one on issue 22 give three attempts and two tasks in the same group. The result is recomputed from local evidence. It ignores identical retries and removes superseded observations. Different groups can include the same attempt, so do not sum their counts as a project total.
+
+| Group | Meaning |
+|---|---|
+| `problem` | A recorded stage and a specific criterion, or a confirmed terminal stop. Groups keep profiles, stages, categories, criteria and stop codes separate. |
+| `challenge` | A specific human objection to a satisfied base or an expected scope, approval or review refusal. Routine controls alone do not count as problems. |
+| `positive` | A useful result with enough context. It cannot consume a failure reference. |
+| `unresolved` | Missing, inconsistent or ambiguous evidence. A damaged journal can leave only an unresolved run ID. |
+
+For feedback, set `role` to the worker you saw in the trace and `criterion` to the applicable CA number. The same role alone says nothing about the cause. The comparison also requires the exact same expected and observed text, checked privately by digest. Different wording may produce separate groups with similar labels. No similarity search or attribution is performed.
+
+To identify a worker stop, write the exact saved code, for example `observed=timeout`, and its matching `role` in the private note. The failed report must agree with the final failed stage and the terminal `stop` row. Exactly one matching objection combines both references into one event. Ambiguous objections stay unresolved and the confirmed stop still counts once. No part of a free-text description is interpreted as a stop.
+
+The lines under a group identify each run, opaque task key, report digest, feedback ID and stop code where known. Use [the history command](#trace-one-observation) for a feedback ID or `factory explain` for a stop. The summary omits raw notes, private comparison digests, repository names, paths, prompts, code and replies. It creates no evidence files and grants no approval or publication permission.
+
 ## Inspect stage timings
 
 Inspect the private directory of a team plan or run. Each has a separate `stages-v1.tsv` file. Each QA generation attempt that starts a worker creates its own `qa-<attempt>.tsv` beside the plan. These local files have mode 0600. A failed planning attempt can now leave a directory with stage evidence but no approved plan. There is no change to the single-agent pilot.
