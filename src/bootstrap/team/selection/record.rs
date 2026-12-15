@@ -44,7 +44,7 @@ fn runtime(profile: Profile, data: &mut Vec<u8>) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn start(file: &mut File, s: &Selection<'_>) -> io::Result<()> {
+pub(super) fn start(file: &mut impl Write, s: &Selection<'_>) -> io::Result<()> {
     let profile = s.job.profile();
     let env = environment(profile, s.stage).unwrap_or_else(|_| "-".into());
     writeln!(
