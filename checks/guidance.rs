@@ -19,7 +19,7 @@ fn private(p: &Project, name: &str, text: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-fn prepare_revision(p: &Project) -> String {
+fn prepare_revision(p: &Project, origin: &str) -> String {
     let id = prepare(p, "qa-deadline");
     node(p);
     let first = execute(p, &id, "qa-deadline");
@@ -41,7 +41,7 @@ fn prepare_revision(p: &Project) -> String {
     let second = execute(p, &other, "qa-order");
     let report = digest(&p.report());
     let plan = format!(
-        "origin=simulated\nwithheld_when_drafting=true\ncurrent={CURRENT}\nproposed={PROPOSED}\ntarget=qa-deadline\t{ID}\t{report}\t{id}\t{}\nreserved=qa-order\t{ID}\t{report}\t{other}\t{}\n",
+        "origin={origin}\nwithheld_when_drafting=true\ncurrent={CURRENT}\nproposed={PROPOSED}\ntarget=qa-deadline\t{ID}\t{report}\t{id}\t{}\nreserved=qa-order\t{ID}\t{report}\t{other}\t{}\n",
         field(&first, "attempt="),
         field(&second, "attempt=")
     );
@@ -50,7 +50,7 @@ fn prepare_revision(p: &Project) -> String {
     plan
 }
 
-fn invoke(p: &Project, args: &[&str], code: i32) -> String {
+fn output(p: &Project, args: &[&str], code: i32) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_factory"))
         .current_dir(&p.0)
         .env("PATH", &p.0)
@@ -66,14 +66,20 @@ fn invoke(p: &Project, args: &[&str], code: i32) -> String {
     for note in [
         "PRIVATE_NOTE",
         "ORDER_NOTE",
-        CURRENT,
-        PROPOSED,
         "assert.deepEqual",
         "true, 2500",
     ] {
         assert!(!data.contains(note));
     }
     assert_eq!(out.status.code(), Some(code), "{data}");
+    data
+}
+
+fn invoke(p: &Project, args: &[&str], code: i32) -> String {
+    let data = output(p, args, code);
+    for note in [CURRENT, PROPOSED] {
+        assert!(!data.contains(note));
+    }
     data
 }
 
@@ -149,17 +155,18 @@ fn trial(p: &Project, case: &str, side: &str, n: u8, answer: &str) -> String {
     let data = fs::read_to_string(&usage).unwrap();
     fs::write(&usage, data.replace("\t-\t-\n", "\t1.00\tUSD\n")).unwrap();
     format!(
-        "{id}\t{}\t{}\t{}\t{n}\tsimulated\n",
+        "{id}\t{}\t{}\t{}\t{n}\t{}\n",
         digest(&dir.join("attempt.txt")),
         digest(&usage),
-        "a".repeat(64)
+        "a".repeat(64),
+        field(&preview, "guidance_origin=")
     )
 }
 
 #[test]
 fn revision_compares_independent_cases_and_never_activates_a_simulation() {
     let p = Project::new();
-    let plan = prepare_revision(&p);
+    let plan = prepare_revision(&p, "simulated");
     let mut args = args("qa-deadline", "current");
     let mut unbound = args.clone();
     unbound.drain(11..13);
@@ -312,5 +319,55 @@ fn revision_compares_independent_cases_and_never_activates_a_simulation() {
             .lines()
             .count(),
         12
+    );
+}
+
+#[test]
+fn guidance_preview_never_creates_a_journal_before_an_explicit_decision() {
+    // Exercise the operator declaration with fresh synthetic records only.
+    // The temporary PATH contains a counting client double, never a provider.
+    let p = Project::new();
+    prepare_revision(&p, "live");
+    let (mut before, mut after) = (String::new(), String::new());
+    for i in 1..=2 {
+        before += &trial(&p, "qa-deadline", "current", i, "BAD");
+        before += &trial(&p, "qa-order", "current", i, &reply("ORDER"));
+        after += &trial(&p, "qa-deadline", "proposed", i, &reply("DEADLINE"));
+        after += &trial(&p, "qa-order", "proposed", i, &reply("ORDER"));
+    }
+    private(&p, "before", &before);
+    private(&p, "after", &after);
+    let mut args = COMPARE.to_vec();
+    args[..2].copy_from_slice(&["guidance", "--plan"]);
+    let journal = p.0.join(".factory/guidance-qa-deadline.tsv");
+    let preview = output(&p, &args, 0);
+    assert_eq!(field(&preview, "guidance="), "optional");
+    assert_eq!(field(&preview, "origin="), "live_declared");
+    assert_eq!(field(&preview, "reason="), "target_gain");
+    assert_eq!(field(&preview, "current="), CURRENT);
+    assert_eq!(field(&preview, "proposed="), PROPOSED);
+    assert_eq!(field(&preview, "replaces="), "-");
+    assert!(!journal.try_exists().unwrap());
+    assert_eq!(output(&p, &args, 0), preview);
+    let token = field(&preview, "review_sha256=");
+    args.extend(["--automatic", token]);
+    invoke(&p, &args, 2);
+    assert!(!journal.try_exists().unwrap());
+    args[7] = "--approve";
+    let decision = invoke(&p, &args, 0);
+    assert_eq!(field(&decision, "guidance="), "approve");
+    let id = field(&decision, "approval_sha256=");
+    let saved = fs::read(&journal).unwrap();
+    let next = output(&p, &args[..7], 0);
+    assert_eq!(field(&next, "replaces="), id);
+    assert_ne!(field(&next, "review_sha256="), token);
+    assert_eq!(invoke(&p, &args, 1), "guidance=unavailable\n");
+    assert_eq!(fs::read(&journal).unwrap(), saved);
+    assert_eq!(
+        fs::read_to_string(p.0.join("claude.calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        8
     );
 }
