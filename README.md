@@ -98,6 +98,8 @@ factory teams show full
 
 Use the path to your built binary in place of `factory` if it is outside PATH. The default pairs an engineer with a reviewer. The full template also includes product, architecture, QA, security and release. A template lists the role, worker name and suggested adapter on each line. Only running a task can contact providers.
 
+[Check worker eligibility offline](docs/teams.md#check-worker-eligibility-offline) with `factory eligible` to compare candidates for one role against your permissions and project restrictions.
+
 ## Give the team a task
 
 To start with an issue and no file selection, [prepare a plan](docs/teams.md#plan-an-issue) with Product and Architecture. This step shares eligible paths with Architecture and keeps source contents local.

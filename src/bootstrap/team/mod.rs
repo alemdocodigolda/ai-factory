@@ -2,6 +2,7 @@ pub(super) mod board;
 mod checks;
 pub(super) mod delivery;
 mod dispatch;
+pub(super) mod eligibility;
 mod evidence;
 mod github;
 pub(super) mod plan;

@@ -23,6 +23,7 @@ use std::{
 };
 use task::Task;
 pub use team::board::board;
+pub use team::eligibility::eligible;
 pub use team::plan::plan;
 use validate::ResultSet;
 
