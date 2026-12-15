@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added local Kanban metrics for distinct tasks and attempts, stage durations, stop reasons and per-provider usage coverage in Portuguese and English.
+
 - Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
 
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.

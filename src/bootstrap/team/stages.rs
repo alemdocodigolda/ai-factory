@@ -1,3 +1,5 @@
+pub(super) mod reader;
+
 use super::{Member, evidence::validate_id};
 use crate::bootstrap::process::Temp;
 use std::{

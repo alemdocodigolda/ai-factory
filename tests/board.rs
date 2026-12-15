@@ -463,3 +463,6 @@ fn watch_publishes_changes_privately_and_stops_on_enter() {
     assert!(child.wait().unwrap().success());
     assert!(!page.exists());
 }
+
+#[path = "board/metrics.rs"]
+mod metrics;
