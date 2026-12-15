@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added `factory recommend` for offline role selection, with separate planning, QA and execution limits, explicit specialist and reviewer constraints, and reasons for blocked recommendations.
 - Added local Kanban metrics for distinct tasks and attempts, stage durations, stop reasons and per-provider usage coverage in Portuguese and English.
 
 - Added private per-worker usage records linked to team attempts. Plain text remains the default. Optional `FACTORY_USAGE=structured` reads Codex JSONL and Claude JSON in the same invocation, preserving known counts and marking missing evidence unavailable.

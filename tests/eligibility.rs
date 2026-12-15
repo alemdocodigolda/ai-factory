@@ -30,10 +30,14 @@ impl Fixture {
     }
 
     fn query(&self, args: &str, code: i32) -> String {
+        self.ask("eligible", args, code)
+    }
+
+    fn ask(&self, command: &str, args: &str, code: i32) -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_factory"))
             .current_dir(&self.0)
             .env("PATH", &self.0)
-            .arg("eligible")
+            .arg(command)
             .args(args.split_ascii_whitespace())
             .output()
             .unwrap();
@@ -202,5 +206,170 @@ fn rejects_partial_invalid_or_conflicting_input_before_listing_any_workers() {
         let error = f.query(&format!("{all} --team other"), 1);
         assert!(error.contains(reason));
         assert!(!error.contains("alice"));
+    }
+}
+
+#[test]
+fn planned_and_manual_stages_have_distinct_call_limits() {
+    let f = Fixture::new();
+    let policy = format!("--allow {BOTH} --limit {BOTH}");
+    let out = f.ask("recommend", &format!("planned {policy}"), 0);
+    for line in [
+        "plan product include product-01 codex@OpenAI goal",
+        "plan architect include architect-01 claude@Anthropic paths",
+        "plan entries=7 active=2 max_calls=2",
+        "qa qa include qa-01 codex@OpenAI source",
+        "qa entries=7 active=1 max_calls=1",
+        "run engineer include engineer-01 codex@OpenAI source",
+        "run reviewer include reviewer-01 claude@Anthropic diff",
+        "run entries=2 active=2 max_calls=2",
+        "status=recommended max_calls=5",
+    ] {
+        assert!(out.contains(line), "{line}\n{out}");
+    }
+    let reversed =
+        "planned --allow claude@Anthropic,codex@OpenAI --limit claude@Anthropic,codex@OpenAI";
+    assert_eq!(out, f.ask("recommend", reversed, 0));
+    let manual = f.ask("recommend", &format!("manual {policy}"), 0);
+    assert!(!manual.contains("plan ") && !manual.contains("qa qa "));
+    assert_eq!(
+        manual.lines().filter(|s| s.contains(" include ")).count(),
+        2
+    );
+    assert!(manual.contains("status=recommended max_calls=2"));
+    for stage in ["plan", "qa", "run"] {
+        let roles = out
+            .lines()
+            .filter(|s| s.starts_with(stage) && s.contains("reason="))
+            .count();
+        assert_eq!(roles, 7, "{out}");
+    }
+}
+
+#[test]
+fn required_specialists_and_explicit_teams_are_preserved() {
+    let f = Fixture::new();
+    let args = format!("planned --allow {BOTH} --limit {BOTH}");
+    let out = f.ask(
+        "recommend",
+        &format!("{args} --require qa --require-security --require release"),
+        0,
+    );
+    let again = f.ask(
+        "recommend",
+        &format!("{args} --require release --require qa --require-security"),
+        0,
+    );
+    assert_eq!(out, again);
+    assert!(out.contains("qa qa include qa-01 codex@OpenAI source"));
+    assert!(out.contains("run qa include qa-01 codex@OpenAI diff reason=requested"));
+    assert!(
+        out.contains("run security include security-01 claude@Anthropic diff reason=protected")
+    );
+    assert!(out.contains("run entries=5 active=5 max_calls=5"));
+    assert!(out.contains("status=recommended max_calls=8"));
+    let included = out
+        .lines()
+        .filter(|line| line.starts_with("run ") && line.contains(" include "))
+        .map(|s| s.split_ascii_whitespace().nth(1).unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        included,
+        ["engineer", "qa", "security", "reviewer", "release"]
+    );
+    let full = f.ask("recommend", &format!("{args} --preset full"), 0);
+    assert!(full.contains("run entries=7 active=7 max_calls=7"));
+    assert!(full.contains("status=recommended max_calls=10"));
+    let team = "engineer dev codex\nsecurity audit claude | PRIVATE_MARKER\nreviewer judge claude\nrelease notes codex\n";
+    fs::write(f.0.join("choice"), team).unwrap();
+    let out = f.ask(
+        "recommend",
+        &format!("manual --allow {BOTH} --limit {BOTH} --team choice --independent-review"),
+        0,
+    );
+    for marker in [
+        "run engineer include dev",
+        "run security include audit claude@Anthropic diff reason=explicit-team",
+        "run reviewer include judge",
+        "run release include notes",
+        "status=recommended max_calls=4",
+    ] {
+        assert!(out.contains(marker), "{out}");
+    }
+    assert_eq!(fs::read_to_string(f.0.join("choice")).unwrap(), team);
+}
+
+#[test]
+fn missing_or_ineligible_required_workers_block_the_whole_recommendation() {
+    let f = Fixture::new();
+    let args = format!("manual --allow {BOTH} --limit {BOTH}");
+    for (query, reason) in [
+        (
+            format!("{args} --require-security --preset default"),
+            "run security blocked",
+        ),
+        (
+            format!("{args} --require qa --team alice"),
+            "run qa blocked",
+        ),
+        (
+            format!("{args} --team bob --independent-review"),
+            "run reviewer blocked",
+        ),
+        (
+            format!("planned --allow {BOTH} --limit {BOTH} --preset default"),
+            "plan product blocked",
+        ),
+        (
+            format!("manual --allow {BOTH} --limit codex@OpenAI --require-security"),
+            "excluído pelo projeto",
+        ),
+        (
+            format!("manual --allow local --limit {BOTH}"),
+            "exigido processamento local",
+        ),
+    ] {
+        let out = f.ask("recommend", &query, 1);
+        assert!(
+            out.contains("status=blocked") && out.contains(reason),
+            "{out}"
+        );
+    }
+    assert!(
+        f.ask("recommend", &format!("{args} --team bob"), 0)
+            .contains("include bob")
+    );
+    fs::set_permissions(f.0.join("claude"), fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(f.ask("recommend", &args, 1).contains("executável ausente"));
+    fs::write(
+        f.0.join("bad"),
+        "engineer repeated codex\nreviewer repeated claude",
+    )
+    .unwrap();
+    assert!(
+        f.ask("recommend", &format!("{args} --team bad"), 1)
+            .contains("team blocked reason=")
+    );
+    for invalid in [
+        "",
+        "manual",
+        "planned --limit none --allow none",
+        "manual --allow none --limit PRIVATE_MARKER",
+    ] {
+        f.ask("recommend", invalid, 2);
+    }
+    for bad in [
+        "--require",
+        "--require PRIVATE_MARKER",
+        "--team alice --team bob",
+        "--preset absent",
+        "--issue PRIVATE_MARKER",
+        "--model x",
+        "--worker alice",
+    ] {
+        assert!(
+            f.ask("recommend", &format!("{args} {bad}"), 2)
+                .contains("Indique")
+        );
     }
 }
