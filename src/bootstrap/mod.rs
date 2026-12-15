@@ -56,7 +56,10 @@ pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
         return team::replay::trial::start(&args);
     }
     if command == "evaluate" {
-        return team::replay::process::start(&args);
+        return match args.first().and_then(|a| a.to_str()) {
+            Some("process") => team::replay::process::start(&args),
+            _ => team::replay::evaluate_attempt(&args),
+        };
     }
     if command == "replay" {
         return team::replay::start(&args);

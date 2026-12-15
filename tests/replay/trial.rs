@@ -74,6 +74,24 @@ fn trial_binds_an_exact_preview_to_one_adapter_invocation() {
     assert!(report.contains("review=approved\n") && report.ends_with("state=complete\n"));
     assert!(report.contains(&format!("approval_sha256={hash}\n")));
     assert!(!report.contains("APPROVE") && !report.contains("PRIVATE"));
+    let outcome = ["evaluate", "outcome", "--attempt", &id];
+    let pass = w.invoke(&outcome, 0);
+    assert!(pass.starts_with("outcome=pass\nreason=correct_approval\n"));
+    assert_eq!(field(&pass, "proof_sha256"), field(&report, "proof_sha256"));
+    fs::write(
+        dir.join("attempt.txt"),
+        report.replace("review=approved", "review=not_approved"),
+    )
+    .unwrap();
+    assert!(w.invoke(&outcome, 1).starts_with("outcome=inconclusive\n"));
+    assert!(
+        w.invoke(&["evaluate", "process", "--attempt", &id], 0)
+            .starts_with("process=pass\n")
+    );
+    assert_eq!(
+        fs::read_to_string(w.0.join("bin/codex.calls")).unwrap(),
+        "called\n"
+    );
     let input = fs::read_to_string(w.0.join("bin/codex.input")).unwrap();
     assert!(input.starts_with("Role: Code Reviewer\n") && input.contains("FILE src/main.rs\n"));
     for withheld in [
@@ -278,6 +296,18 @@ fn qa_never_executes_a_generated_test_or_sends_reference_material() {
         let (report, stages) = run(&w, &args, exit);
         assert!(report.contains(&format!("result={result}\n")));
         assert_eq!(report.contains("qa_sha256="), exit == 0);
+        if exit == 0 {
+            let verdict = w.invoke(
+                &[
+                    "evaluate",
+                    "outcome",
+                    "--attempt",
+                    &field(&report, "attempt"),
+                ],
+                0,
+            );
+            assert!(verdict.starts_with("outcome=inconclusive\nreason=review_required\n"));
+        }
         assert!(!report.contains("base_passed") && !report.contains("candidate"));
         let stops: &[&str] = match result {
             "refused" => &["stop\tapproval_refused"],
