@@ -4,29 +4,46 @@
 
 - Added a read-only `factory compare` command for matched trials of one role, showing changes by case, process violations, duration and usage coverage by currency.
 
-- Added `factory evaluate outcome` to check the quality of a recorded attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
+- Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
 
 - Added a read-only process verdict for evaluation attempts, including required stops, first deviations and incomplete evidence.
 
+- Added `factory evaluate outcome` to check the quality of a recorded attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
+
 - Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
 
-- Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
+- Added `factory feedback --project <dir> --recurring` to compare distinct attempts and tasks, verify matching stop references and keep ambiguous evidence and human challenges separate from problem counts.
 
-- Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
+- Added `factory recommend` for offline role selection, with separate planning, QA and execution limits, explicit specialist and reviewer constraints, and reasons for blocked recommendations.
+- Added local Kanban metrics for distinct tasks and attempts, stage durations, stop reasons and per-provider usage coverage in Portuguese and English.
 
 - Added private per-worker usage records linked to team attempts. Plain text remains the default. Optional `FACTORY_USAGE=structured` reads Codex JSONL and Claude JSON in the same invocation, preserving known counts and marking missing evidence unavailable.
 
+- Added automatic Crapper, Dryer and Mutator checks for changed Rust team proposals. The local board shows numeric summaries and delivery requires passing evidence for the reviewed candidate and test.
+
+- Added bounded stop reasons for team work and a read-only, bilingual explanation of a local run.
+
+- Added `factory eligible` to list matching workers and exclusions for a stage, role and data scope without starting clients or changing manual team selection.
+
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
+
+- Added bilingual proposal review details and `factory decide` to record one local operator decision per issue run. Declines and requests for changes block delivery. Approval still requires a separate explicit delivery command.
 
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.
 
-- Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
+- Added `factory feedback` to record private observations and corrections against a specific local run and report, with no change to approvals or worker inputs.
+
+- Added `factory feedback --history` to inspect one current observation, verified plan references, stage outcomes and the associated local review decision without changing evidence.
 
 - Added `factory qa verify` to report which issue criteria an approved Rust or Node test detects using reviewed faulty variants. It makes no AI calls and leaves manual runs unchanged.
+
+- Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
 
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
 
 - Added ten versioned reference cases with separate answer keys and offline checks for the Rust and Node examples.
+
+- Added local feedback review to link a confirmed catalogue revision, decline a note or check a synthetic Node QA draft without executing it or modifying the shared catalogue.
 
 ## 1.0.0
 

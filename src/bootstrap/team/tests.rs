@@ -203,6 +203,19 @@ fn exercise_team(
 }
 
 #[test]
+fn excludes_local_feedback_from_future_worker_requests() {
+    let tmp = Temp::new().unwrap();
+    let root = tmp.path.join("root");
+    let args = fixture(&root);
+    let dir = root.join(".factory/factory.Example123");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("note.txt"), "PRIVATE note").unwrap();
+    fs::write(dir.join("feedback.tsv"), "observed=PRIVATE feedback\n").unwrap();
+    // Both worker prompts go through ask(), which rejects the PRIVATE sentinel.
+    run(parse(&args).unwrap(), false, Some(ask), assess).unwrap();
+}
+
+#[test]
 fn swaps_adapters_and_stops_for_human_review() {
     let report = exercise(ask, assess, "review_required");
     for expected in [
@@ -210,6 +223,7 @@ fn swaps_adapters_and_stops_for_human_review() {
         "reviewer=qa-1 codex OpenAI",
         "base_passed=3\nbase_satisfied=false",
         "candidate_passed=3\ncandidate_satisfied=true",
+        "quality=unsupported",
         "review=approved",
         "patch_sha256=",
     ] {
@@ -575,7 +589,7 @@ fn protected_security_approves_the_exact_tested_diff_before_final_review() {
         "review_required",
     );
     assert_eq!(calls(&report), ["engineer", "security", "reviewer"]);
-    assert!(report.contains("candidate_satisfied=true\ndispatch=security\n"));
+    assert!(report.contains("candidate_satisfied=true\nquality=unsupported\ndispatch=security\n"));
     assert!(report.contains("security_decision=approved\ndispatch=reviewer\nreview=approved"));
     assert!(report.contains("security_required=true\n"));
     assert_eq!(
