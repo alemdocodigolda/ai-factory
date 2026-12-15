@@ -25,6 +25,7 @@ use task::Task;
 pub use team::board::board;
 pub use team::feedback;
 pub use team::plan::plan;
+pub use team::stops::explain;
 use validate::ResultSet;
 
 pub fn approval(command: &str, args: &[OsString]) -> ExitCode {

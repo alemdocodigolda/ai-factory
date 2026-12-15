@@ -78,8 +78,8 @@ impl Trace {
 
     fn measure<T>(
         &mut self,
-        stage: &str,
-        role: &str,
+        stage: &'static str,
+        role: &'static str,
         adapter: &str,
         mut now: impl FnMut() -> Instant,
         work: impl FnOnce() -> io::Result<T>,
@@ -90,7 +90,8 @@ impl Trace {
         let ms = now().duration_since(start).as_millis();
         let outcome = if result.is_ok() { "ok" } else { "failed" };
         writeln!(self.file, "end\t{outcome}\t{ms}")?;
-        result
+        let label = if role == "-" { stage } else { role };
+        result.map_err(|error| super::stops::finish(&mut self.file, label, error))
     }
 }
 
