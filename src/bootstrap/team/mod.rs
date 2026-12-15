@@ -3,6 +3,7 @@ mod checks;
 pub(super) mod delivery;
 mod dispatch;
 mod evidence;
+pub mod feedback;
 mod github;
 pub(super) mod plan;
 mod scope;
