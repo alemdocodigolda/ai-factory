@@ -80,7 +80,11 @@ pub(super) fn bounded(file: &File, limit: u64) -> io::Result<String> {
 }
 
 pub(super) fn read_report(root: &Path, id: &str) -> io::Result<(String, SystemTime)> {
-    let path = run_dir(root, id)?.join("report.txt");
+    read_local(root, id, "report.txt")
+}
+
+pub(super) fn read_local(root: &Path, id: &str, name: &str) -> io::Result<(String, SystemTime)> {
+    let path = run_dir(root, id)?.join(name);
     let file = open_regular(&path, File::options().read(true))?;
     let modified = file.metadata()?.modified()?;
     Ok((bounded(&file, 65536)?, modified))
