@@ -190,6 +190,65 @@ fn two_attempts_per_case_preserve_originals_and_match_without_ids_or_times() {
 mod variants;
 
 #[test]
+fn reviewed_qa_trial_requires_the_expected_assertion_on_the_faulty_reference() {
+    let node = "import test from 'node:test';\nimport assert from 'node:assert/strict';\nimport {names} from '../src/catalog.mjs';\ntest('order', () => {\n  assert.deepEqual(names([{name:'B'},{name:'A'}]), ['B','A']);\n});";
+    let rust = "#[path = \"../src/doctor/tools.rs\"] mod tools;\n#[test] fn deadline() { assert!(!tools::starts(true, 2500)); }";
+    for (case, source, line, expected) in [
+        ("qa-deadline", rust, "2", "verified"),
+        ("qa-order", node, "5", "verified"),
+        ("qa-order", node, "4", "inconclusive"),
+        (
+            "qa-order",
+            &node.replace("['B','A']", "['A','B']"),
+            "5",
+            "inconclusive",
+        ),
+        (
+            "qa-order",
+            &node.replace("]), ['B','A']", "]).length, 2"),
+            "5",
+            "insufficient",
+        ),
+    ] {
+        let w = workspace_with_node();
+        let mut args = replay::trial::REVIEW.to_vec();
+        args[2] = case;
+        args[6] = "qa";
+        args.push("--keep-test");
+        replay::trial::client(
+            &w,
+            "codex",
+            &format!("/bin/cat <<'EOF'\nACCEPTANCE\n{source}\nEOF"),
+        );
+        let (report, _) = replay::trial::run(&w, &args, 0);
+        let id = report
+            .lines()
+            .find_map(|s| s.strip_prefix("attempt="))
+            .unwrap();
+        let mut verify = vec!["trial", "verify", "--attempt", id, "--assertion", line];
+        let preview = w.invoke(&verify, 0);
+        let approval = preview
+            .lines()
+            .find_map(|s| s.strip_prefix("approval_sha256="))
+            .unwrap();
+        verify.extend(["--approve", approval]);
+        let verdict = w.invoke(&verify, i32::from(expected != "verified"));
+        assert!(
+            verdict.ends_with(&format!("verification={expected}\n")),
+            "{verdict}"
+        );
+        assert_eq!(
+            fs::read_to_string(w.0.join("bin/codex.calls")).unwrap(),
+            "called\n"
+        );
+        assert_eq!(
+            fs::read_to_string(w.0.join("target/replays").join(id).join("attempt.txt")).unwrap(),
+            report
+        );
+    }
+}
+
+#[test]
 fn trial_engineering_uses_one_external_worker_even_with_a_matching_reviewer_adapter() {
     let w = workspace_with_node();
     for (id, path, proposal, exit) in [

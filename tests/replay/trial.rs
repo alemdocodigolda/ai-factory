@@ -1,6 +1,9 @@
 use super::Workspace;
 use std::{fs, path::PathBuf};
 
+#[path = "trial/verify.rs"]
+mod verify;
+
 pub(crate) const REVIEW: [&str; 11] = [
     "trial",
     "--case",

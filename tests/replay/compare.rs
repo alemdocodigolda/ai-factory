@@ -201,6 +201,25 @@ fn seal(w: &Workspace, id: &str, mut text: String) -> String {
 }
 
 #[test]
+fn qa_verification_refuses_a_mismatched_process_even_with_a_sealed_report() {
+    let w = Workspace::fixture();
+    let mut args = REVIEW.to_vec();
+    args[2] = "qa-order";
+    args[6] = "qa";
+    args.push("--keep-test");
+    client(&w, "codex", "printf 'ACCEPTANCE\\nassert.equal(1,1);'");
+    let (report, stages) = super::trial::run(&w, &args, 0);
+    let id = field(&report, "attempt");
+    let verify = ["trial", "verify", "--attempt", &id, "--assertion", "1"];
+    w.invoke(&verify, 0);
+    let path = w.0.join("target/replays").join(&id).join("stages-v1.tsv");
+    fs::write(&path, stages.replace("worker\tqa", "worker\treviewer")).unwrap();
+    let changed = report.replace(&field(&report, "stages_sha256"), &digest(&path));
+    seal(&w, &id, changed);
+    w.invoke(&verify, 1);
+}
+
+#[test]
 fn historical_reviews_remain_readable_but_cannot_be_paired_with_new_prompts() {
     let w = fixture();
     let old = observe(&w, "review-a", "codex", "APPROVE", "-\t-");

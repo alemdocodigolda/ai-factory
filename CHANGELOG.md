@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional private retention of generated QA tests in standard trials. After independent review, `factory trial verify` checks the exact test against the correct and faulty references without starting an agent or changing the original verdict.
+
 - Clarified QA and review prompts in supervised trials. Recognise bounded Markdown and consistent review reasons, preserve historical records and keep different prompts out of worker comparisons. Generated tests still require independent review.
 
 - Added a local QA follow-up report that separates verified repeat observations, clean checks and missing evidence for an explicitly selected instruction version.

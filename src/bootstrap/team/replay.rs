@@ -311,7 +311,14 @@ fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io:
         if !qa_trial && matches!(task, Task::Engineer | Task::Qa(_)) {
             record_assertion(run, report)?;
         }
-        evaluate(run, dir, report, trace, task)
+        // A retained QA source belongs to the private attempt, not the disposable checks.
+        evaluate(
+            run,
+            if qa_trial { attempt } else { dir },
+            report,
+            trace,
+            task,
+        )
     })?;
     require(completed, "Repetição incompleta")
 }

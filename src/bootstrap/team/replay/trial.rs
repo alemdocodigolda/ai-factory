@@ -4,6 +4,7 @@ use crate::bootstrap::AGENTS;
 use std::{cell::Cell, os::unix::fs::MetadataExt};
 
 mod reply;
+mod verify;
 
 pub(super) fn input(run: &Run<'_>, member: &super::super::Member, guided: bool) -> String {
     let instructions = match member.role.id {
@@ -21,6 +22,7 @@ pub(in crate::bootstrap::team) struct Permit {
     worker: String,
     model: Option<&'static str>,
     pub(in crate::bootstrap::team) guided: bool,
+    keep_test: bool,
     spent: Cell<bool>,
 }
 
@@ -136,16 +138,23 @@ impl Permit {
         let answer = self.invoke(call, input, report)?;
         match member.role.id {
             "reviewer" => record_review(member, &answer, dir, report),
-            "qa" => match reply::test_source(&answer, self.guided) {
-                Ok(test) => writeln!(
-                    report,
-                    "qa_sha256={}\nresult=review_required",
-                    project::sha256(test.as_bytes())?
-                ),
-                Err(_) => invalid_reply(report),
-            },
+            "qa" => self.record_test(&answer, dir, report),
             _ => invalid_reply(report),
         }
+    }
+
+    fn record_test(&self, answer: &str, dir: &Path, report: &mut File) -> io::Result<()> {
+        let Ok(test) = reply::test_source(answer, self.guided) else {
+            return invalid_reply(report);
+        };
+        if self.keep_test {
+            private(&dir.join(verify::TEST))?.write_all(test.as_bytes())?;
+        }
+        writeln!(
+            report,
+            "qa_sha256={}\nresult=review_required",
+            project::sha256(test.as_bytes())?
+        )
     }
 }
 
@@ -194,6 +203,7 @@ fn invalid_reply(report: &mut File) -> io::Result<()> {
 
 struct Trial<'a> {
     case: Input<'static>,
+    keep_test: bool,
     adapter: &'static Adapter,
     model: Option<&'static str>,
     guidance: Option<(&'a str, &'a str)>,
@@ -234,14 +244,15 @@ fn selection<'a>(
     model: Option<&'static str>,
     rest: &[&'a str],
 ) -> Option<Trial<'a>> {
-    let (guidance, rest) = match rest {
+    let (guidance, keep_test, rest) = match rest {
         [
             "--guidance",
             path,
             side @ ("current" | "proposed"),
             remaining @ ..,
-        ] if case.role == "qa" && model.is_some() => (Some((*path, *side)), remaining),
-        _ => (None, rest),
+        ] if case.role == "qa" && model.is_some() => (Some((*path, *side)), false, remaining),
+        ["--keep-test", remaining @ ..] if case.role == "qa" => (None, true, remaining),
+        _ => (None, false, rest),
     };
     let approval = match rest {
         [] => None,
@@ -249,6 +260,7 @@ fn selection<'a>(
         _ => return None,
     };
     Some(Trial {
+        keep_test,
         guidance,
         model,
         case,
@@ -305,6 +317,7 @@ impl Trial<'_> {
             worker,
             model: self.model,
             guided: self.guidance.is_some(),
+            keep_test: self.keep_test,
             spent: Cell::new(false),
         });
         Ok(())
@@ -330,6 +343,9 @@ impl Trial<'_> {
         ).into_bytes();
         if let Some(model) = self.model {
             writeln!(data, "requested_model={model}")?;
+        }
+        if self.keep_test {
+            writeln!(data, "retained_test={}", verify::TEST)?;
         }
         run.describe(&mut data)?;
         Ok(data)
@@ -386,6 +402,9 @@ pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
         .iter()
         .map(|word| word.to_str())
         .collect::<Option<Vec<_>>>();
+    if let Some(["verify", rest @ ..]) = words.as_deref() {
+        return verify::start(rest);
+    }
     let Some(trial) = words.as_deref().and_then(parse) else {
         return ExitCode::from(2);
     };
@@ -426,6 +445,10 @@ mod tests {
             "proposed",
         ];
         assert_eq!(parse(&args).unwrap().guidance, Some(("plan", "proposed")));
+        assert!(!parse(&args).unwrap().keep_test);
+        let mut incompatible = args.to_vec();
+        incompatible.push("--keep-test");
+        assert!(parse(&incompatible).is_none());
         let mut unbound = args.to_vec();
         unbound.drain(10..12);
         assert!(parse(&unbound).is_none());
@@ -485,6 +508,7 @@ mod tests {
             worker: "fixed".into(),
             model: None,
             guided: false,
+            keep_test: false,
             spent: Cell::new(false),
         };
         assert!(permit.consume("changed").is_err());
