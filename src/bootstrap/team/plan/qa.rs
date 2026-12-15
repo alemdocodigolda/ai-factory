@@ -112,7 +112,7 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
         }
         Step::Run { protected } => record
             .reviewed_run(root, members, approval)?
-            .start(protected),
+            .start(Some(id), protected),
     }
 }
 
@@ -147,10 +147,12 @@ impl Plan {
                 "Já existe um teste ou revisão",
             )?;
         }
-        let answer = self.request_test(qa)?;
-        let test = case(&answer)?;
-        self.inputs.verify(root)?;
-        self.save(path, test)
+        super::super::Trace::qa(path)?.worker(qa, || {
+            let answer = self.request_test(qa)?;
+            let test = case(&answer)?;
+            self.inputs.verify(root)?;
+            self.save(path, test)
+        })
     }
 
     fn request_test(&self, qa: &Member) -> io::Result<String> {
@@ -348,13 +350,20 @@ mod tests {
             }
             .into())
         };
-        run.start(false).unwrap();
-        let dir = fs::read_dir(root.join(".factory"))
+        for _ in 0..2 {
+            run.start(Some("factory.0123456789"), false).unwrap();
+        }
+        let dirs: Vec<_> = fs::read_dir(root.join(".factory"))
             .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+            .map(|d| d.unwrap().path())
+            .collect();
+        assert_eq!(dirs.len(), 2);
+        for attempt in &dirs {
+            let metadata = project::regular(&attempt.join("stages-v1.tsv")).unwrap();
+            let id = attempt.file_name().unwrap().to_str().unwrap();
+            assert!(metadata.starts_with(&format!("v1\trun\t{id}\tfactory.0123456789\n")));
+        }
+        let dir = &dirs[0];
         let report = project::regular(&dir.join("report.txt")).unwrap();
         for (key, value) in [
             ("plan_sha256", hash.as_str()),

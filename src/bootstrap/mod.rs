@@ -23,9 +23,16 @@ use std::{
 };
 use task::Task;
 pub use team::board::board;
-pub use team::delivery::deliver;
 pub use team::plan::plan;
 use validate::ResultSet;
+
+pub fn approval(command: &str, args: &[OsString]) -> ExitCode {
+    match command {
+        "decide" => team::board::decide(args),
+        "deliver" => team::delivery::deliver(args),
+        _ => ExitCode::from(2),
+    }
+}
 
 pub fn agent_ids() -> impl Iterator<Item = &'static str> {
     AGENTS.iter().map(|adapter| adapter.id)
