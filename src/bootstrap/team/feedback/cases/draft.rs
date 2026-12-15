@@ -71,13 +71,20 @@ fn references(input: &str, criterion: &str, correct: &str, faulty: &str) -> io::
     separate(input, [correct, faulty, criterion].into_iter())
 }
 
+struct Draft<'a> {
+    case: Input<'a>,
+    correct: &'a str,
+    faulty: &'a str,
+    receipt: String,
+}
+
 fn validate<'a>(
     input: &'a str,
     key: &'a str,
     expected: Option<&str>,
     feedback_id: &str,
     body: &str,
-) -> io::Result<(Input<'a>, String)> {
+) -> io::Result<Draft<'a>> {
     let [scope, goal, source] = fields(input, ["scope", "goal", "source"])?;
     let [
         id,
@@ -125,31 +132,62 @@ fn validate<'a>(
         goal,
         source,
     };
+    let actual = verify_answer(case, expected, steps, result, evidence)?;
+    Ok(Draft {
+        case,
+        correct,
+        faulty,
+        receipt: receipt(feedback_id, case, &actual, &format!("{input}\0{key}"))?,
+    })
+}
+
+fn verify_answer(
+    case: Input<'_>,
+    expected: Option<&str>,
+    steps: &str,
+    result: &str,
+    evidence: &str,
+) -> io::Result<String> {
     let actual = sha256(catalogue::canonical_input(case).as_bytes())?;
     let answer = Answer {
-        id,
+        id: case.id,
         sha256: expected.unwrap_or(&actual),
         steps,
         result,
         evidence,
     };
     catalogue::verify(case, answer, &actual).map_err(Error::other)?;
-    Ok((case, actual))
+    Ok(actual)
 }
 
-fn inspect(
+fn read(dir: &Path, name: &str) -> io::Result<(String, String)> {
+    require(name_ok(name), "Nome inválido")?;
+    let input = read_input(dir, &dir.join(format!("{name}.input")))?;
+    let key = read_input(dir, &dir.join(format!("{name}.key")))?;
+    Ok((input, key))
+}
+
+pub(super) fn qualify(
     dir: &Path,
     id: &str,
     body: &str,
     name: &str,
-    expected: Option<&str>,
+    args: &[&str],
 ) -> io::Result<String> {
-    require(name_ok(name), "Nome inválido")?;
-    let input = read_input(dir, &dir.join(format!("{name}.input")))?;
-    let key = read_input(dir, &dir.join(format!("{name}.key")))?;
-    let content = format!("{input}\0{key}");
-    let (case, actual) = validate(&input, &key, expected, id, body)?;
-    receipt(id, case, &actual, &content)
+    let (input, key) = read(dir, name)?;
+    let draft = validate(&input, &key, None, id, body)?;
+    super::approved(dir, id, "accepted_offline", &draft.receipt)?;
+    let test = read_input(dir, &dir.join(format!("{name}.test")))?;
+    let suite = read_input(dir, &dir.join(format!("{name}.suite")))?;
+    super::qualify::draft(
+        draft.case,
+        draft.correct,
+        draft.faulty,
+        &test,
+        &suite,
+        &draft.receipt,
+        args,
+    )
 }
 
 pub(super) fn prepare(
@@ -159,10 +197,11 @@ pub(super) fn prepare(
     name: &str,
     options: &[&str],
 ) -> io::Result<String> {
+    let (input, key) = read(dir, name)?;
     match options {
-        [] => inspect(dir, id, body, name, None),
+        [] => Ok(validate(&input, &key, None, id, body)?.receipt),
         ["--accept", hash, proof] => {
-            let result = inspect(dir, id, body, name, Some(hash))?;
+            let result = validate(&input, &key, Some(hash), id, body)?.receipt;
             confirm(&result, proof)?;
             decide(dir, id, &format!("decision=accepted_offline\n{result}"))
         }

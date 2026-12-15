@@ -1,4 +1,5 @@
 mod draft;
+use super::super::replay::qualify;
 use super::{bounded, check_previous, open_regular, read_log, require, sha256};
 use crate::bootstrap::catalogue::{
     self,
@@ -84,6 +85,23 @@ fn link(dir: &Path, id: &str, name: &str, version: &str, proof: &str) -> io::Res
     decide(dir, id, &format!("decision=linked\n{receipt}"))
 }
 
+fn approved(dir: &Path, id: &str, decision: &str, receipt: &str) -> io::Result<()> {
+    same_decision(
+        &dir.join(format!("case-{id}.txt")),
+        &format!("feedback_id={id}\ndecision={decision}\n{receipt}\n"),
+    )
+}
+
+fn qualify(dir: &Path, id: &str, body: &str, name: &str, args: &[&str]) -> io::Result<String> {
+    if let Some(&case) = CASES.iter().find(|c| c.id == name) {
+        let (receipt, _) = candidate(id, case)?;
+        approved(dir, id, "linked", &receipt)?;
+        qualify::linked(case, &receipt, args)
+    } else {
+        draft::qualify(dir, id, body, name, args)
+    }
+}
+
 pub(super) fn review(dir: &Path, scope: &str, id: &str, args: &[OsString]) -> io::Result<String> {
     let file = open_regular(&dir.join("feedback.tsv"), File::options().read(true))?;
     let log = read_log(&file, scope)?;
@@ -92,11 +110,16 @@ pub(super) fn review(dir: &Path, scope: &str, id: &str, args: &[OsString]) -> io
         .iter()
         .map(|arg| arg.to_str().unwrap_or_default())
         .collect::<Vec<_>>();
-    match args.as_slice() {
+    action(dir, id, body, &args)
+}
+
+fn action(dir: &Path, id: &str, body: &str, args: &[&str]) -> io::Result<String> {
+    match args {
         ["--match", origin] => matches(id, origin),
         ["--link", name, version, proof] => link(dir, id, name, version, proof),
         ["--decline"] => decide(dir, id, "decision=declined"),
         ["--draft", name, options @ ..] => draft::prepare(dir, id, body, name, options),
+        ["--qualify", name, options @ ..] => qualify(dir, id, body, name, options),
         _ => Err(Error::other("Pedido inválido")),
     }
 }

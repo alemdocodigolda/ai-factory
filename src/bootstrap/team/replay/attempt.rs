@@ -6,8 +6,8 @@ use std::{
     path::Path,
 };
 
-pub(in super::super) struct Attempt {
-    pub case: Input<'static>,
+pub(in super::super) struct Attempt<'a> {
+    pub case: Input<'a>,
     pub report: String,
     pub stages: String,
 }
@@ -29,18 +29,30 @@ fn identity(report: &str, id: &str) -> io::Result<Input<'static>> {
         .ok_or(Error::other("Caso desconhecido"))?;
     let config = configuration()?;
     let digest = verify(case, &config)?;
+    header(report, id, case, &digest, &config)?;
+    Ok(case)
+}
+
+pub(super) fn header(
+    report: &str,
+    id: &str,
+    case: Input<'_>,
+    digest: &str,
+    config: &str,
+) -> io::Result<()> {
     for (name, expected) in [
         ("format", "1"),
         ("attempt", id),
+        ("case", case.id),
         ("version", &case.version.to_string()),
         ("role", case.role),
         ("profile", case.profile),
-        ("configuration_sha256", &config),
-        ("case_sha256", &digest),
+        ("configuration_sha256", config),
+        ("case_sha256", digest),
     ] {
         require(field(report, name)? == expected, "Identidade incompatível")?;
     }
-    Ok(case)
+    Ok(())
 }
 
 fn inputs(report: &str, case: Input<'_>) -> io::Result<()> {
@@ -77,11 +89,23 @@ fn files(id: &str) -> io::Result<(String, String)> {
     ))
 }
 
-impl Attempt {
+impl Attempt<'static> {
     pub fn read(id: &str) -> io::Result<Self> {
+        Self::read_with(id, |report| {
+            let case = identity(report, id)?;
+            inputs(report, case)?;
+            Ok(case)
+        })
+    }
+}
+
+impl<'a> Attempt<'a> {
+    pub(super) fn read_with(
+        id: &str,
+        check: impl FnOnce(&str) -> io::Result<Input<'a>>,
+    ) -> io::Result<Self> {
         let (report, stages) = files(id)?;
-        let case = identity(&report, id)?;
-        inputs(&report, case)?;
+        let case = check(&report)?;
         require(
             stages.starts_with(&format!("v1\trun\t{id}\t-\n"))
                 && field(&report, "stages_sha256")? == project::sha256(stages.as_bytes())?,

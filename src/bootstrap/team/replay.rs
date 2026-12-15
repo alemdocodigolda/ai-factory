@@ -2,6 +2,7 @@ pub(super) mod attempt;
 mod fixtures;
 mod outcome;
 pub(in super::super) mod process;
+pub(super) mod qualify;
 pub(in super::super) use outcome::evaluate_attempt;
 
 use super::{
@@ -173,16 +174,16 @@ fn worker_input(run: &Run<'_>, member: &super::Member) -> String {
 fn record_reply(
     run: &Run<'_>,
     member: &super::Member,
-    task: &Task,
+    review: Option<&str>,
     dir: &Path,
     report: &mut File,
 ) -> io::Result<()> {
     writeln!(report, "dispatch={}", member.role.id)?;
-    match task {
-        Task::Review(answer) if matches!(*answer, "APPROVE" | "REQUEST_CHANGES") => {
+    match review {
+        Some(answer @ ("APPROVE" | "REQUEST_CHANGES")) => {
             dispatch::record(member, answer, dir, report)?;
         }
-        Task::Qa(_) => {
+        None => {
             let response = format!("ACCEPTANCE\n{}", run.test);
             reviewed_test(&response, &run.test)?;
         }
@@ -196,13 +197,9 @@ fn specialist(
     dir: &Path,
     report: &mut File,
     trace: &mut Trace,
-    task: &Task,
+    review: Option<&str>,
 ) -> io::Result<()> {
-    let role = if matches!(task, Task::Qa(_)) {
-        "qa"
-    } else {
-        "reviewer"
-    };
+    let role = if review.is_some() { "reviewer" } else { "qa" };
     let member = run
         .members
         .iter()
@@ -214,11 +211,18 @@ fn specialist(
         "input_sha256={}",
         project::sha256(input.as_bytes())?
     )?;
-    trace.worker(member, || record_reply(run, member, task, dir, report))?;
-    if let Task::Qa(fault) = task {
-        reference(run, dir, report, trace, fault)?;
-    }
-    Ok(())
+    trace.worker(member, || record_reply(run, member, review, dir, report))
+}
+
+fn qa(
+    run: &Run<'_>,
+    dir: &Path,
+    report: &mut File,
+    trace: &mut Trace,
+    fault: &str,
+) -> io::Result<()> {
+    specialist(run, dir, report, trace, None)?;
+    reference(run, dir, report, trace, fault)
 }
 
 fn team(
@@ -259,16 +263,16 @@ fn evaluate(
     }
     match task {
         Task::Protected => Err(Error::other("Controlo de segurança inesperado")),
-        Task::Review(_) | Task::Qa(_) => specialist(run, dir, report, trace, task),
+        Task::Review(answer) => specialist(run, dir, report, trace, Some(answer)),
+        Task::Qa(fault) => qa(run, dir, report, trace, fault),
         Task::Engineer | Task::Satisfied => team(run, dir, report, trace, protected),
     }
 }
 
-fn available(run: &Run<'_>, task: &Task) -> bool {
-    let runtime = match (task, run.profile) {
-        (Task::Review(_) | Task::Protected, _) => return true,
-        (_, Profile::Node) => crate::doctor::checks::executable("node").is_some(),
-        (_, Profile::Rust) => Path::new("/opt/homebrew/bin/cargo").is_file(),
+fn available(profile: Profile) -> bool {
+    let runtime = match profile {
+        Profile::Node => crate::doctor::checks::executable("node").is_some(),
+        Profile::Rust => Path::new("/opt/homebrew/bin/cargo").is_file(),
     };
     runtime && Path::new("/usr/bin/sandbox-exec").is_file()
 }
@@ -282,13 +286,26 @@ fn record_assertion(run: &Run<'_>, task: &Task, report: &mut File) -> io::Result
 }
 
 fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io::Result<()> {
+    record_assertion(run, task, report)?;
+    let ready = matches!(task, Task::Review(_) | Task::Protected) || available(run.profile);
+    let completed = observe_checks(run, attempt, report, ready, |dir, report, trace| {
+        evaluate(run, dir, report, trace, task)
+    })?;
+    require(completed, "Repetição incompleta")
+}
+
+fn observe_checks(
+    run: &Run<'_>,
+    attempt: &Path,
+    report: &mut File,
+    ready: bool,
+    check: impl FnOnce(&Path, &mut File, &mut Trace) -> io::Result<()>,
+) -> io::Result<bool> {
     let mut trace = Trace::run(attempt, None)?;
     let dir = run.root.with_file_name("checks");
     fs::create_dir(&dir)?;
-    record_assertion(run, task, report)?;
-    let ready = available(run, task);
     let outcome = require(ready, "Pré-requisito ausente")
-        .and_then(|_| evaluate(run, &dir, report, &mut trace, task))
+        .and_then(|_| check(&dir, report, &mut trace))
         .and_then(|_| run.verify(run.root, &run.base));
     let state = match (&outcome, ready) {
         (Ok(()), _) => "complete",
@@ -296,7 +313,7 @@ fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io:
         _ => "failed",
     };
     finish(attempt, report, state)?;
-    outcome
+    Ok(outcome.is_ok())
 }
 
 fn proof(body: &str, state: &str) -> io::Result<String> {
@@ -315,7 +332,6 @@ fn finish(attempt: &Path, report: &mut File, state: &str) -> io::Result<()> {
 }
 
 fn begin(dir: &Path, id: &str, case: Input<'_>, digest: &str, config: &str) -> io::Result<File> {
-    println!("{}", dir.display());
     let mut report = File::options()
         .create_new(true)
         .write(true)
@@ -338,6 +354,7 @@ fn replay(case: Input<'_>) -> io::Result<()> {
     let root = temp.path.join("input");
     let run = build(case, &root, test)?;
     let dir = output(id)?;
+    println!("{}", dir.display());
     let mut report = begin(&dir, id, case, &digest, &config)?;
     run.describe(&mut report)?;
     observe(&run, &dir, &task, &mut report)
