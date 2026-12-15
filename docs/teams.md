@@ -231,7 +231,7 @@ The remaining rows use this tab-separated order.
 worker  role  adapter  provider  model_id  input_tokens  output_tokens  cache_read_tokens  cache_creation_tokens  cost  currency
 ```
 
-- A dash means unavailable. Zero means an explicit count of zero tokens. Both [configured clients](providers.md#per-invocation-usage) currently return only text, so all seven measurement fields are dashes. The provider name comes from the registry.
+- A dash means unavailable. Zero means an explicit count of zero tokens. Both [configured clients](providers.md#per-invocation-usage) default to text, so all seven measurement fields are dashes unless you select `FACTORY_USAGE=structured`. Only a single unambiguous Claude model name can appear. Neither client supplies a verified monetary charge. The provider name comes from the registry.
 - The factory records one row when an adapter returns, including errors. A row is evidence of an attempted dispatch, never proof of a billable request. A skipped worker, failed preflight or interrupted call can leave no row. A run satisfied by the base has just the header.
 - Missing, duplicated or invalid counts are unavailable. A Codex cache count greater than the reported input is invalid. Claude cache reads and creations stay separate from uncached input. Do not combine counts across attempts or treat missing data as zero.
 - As with stage timings, writing errors stop the operation. Usage records contain no free text or raw payloads and have no authority over approvals or delivery.

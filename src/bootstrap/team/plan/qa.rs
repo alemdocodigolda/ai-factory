@@ -1,5 +1,5 @@
 use super::super::{
-    Adapter, Run,
+    Run,
     evidence::{field, profile, require, run_dir},
 };
 use super::{Config, Files, Inputs, Member, Profile, github, member, project, propose, scope};
@@ -213,7 +213,7 @@ impl Plan {
             members,
             base: self.inputs.base,
             selected: self.selected,
-            ask: Adapter::propose,
+            simulate: None,
             check: Profile::check,
         })
     }
@@ -340,7 +340,7 @@ mod tests {
                 satisfied: fs::read_to_string(dir.join("src/a.mjs"))? == "new\n",
             })
         };
-        run.ask = |adapter, prompt| {
+        run.simulate = Some(|adapter, prompt| {
             assert!(!prompt.contains("PRIVATE"));
             assert!(prompt.contains("Count names\nAcceptance criterion: three names"));
             Ok(if adapter.id == "codex" {
@@ -349,7 +349,7 @@ mod tests {
                 "APPROVE"
             }
             .into())
-        };
+        });
         for _ in 0..2 {
             run.start(Some("factory.0123456789")).unwrap();
         }

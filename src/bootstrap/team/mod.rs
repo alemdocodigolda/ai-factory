@@ -9,7 +9,7 @@ mod scope;
 mod stages;
 use stages::{Call, Trace};
 
-use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
+use super::{Files, Propose, ResultSet, project, review, roles};
 use checks::Profile;
 use scope::Member;
 use std::{
@@ -131,7 +131,7 @@ pub(super) fn start(args: &[OsString]) -> ExitCode {
     let Some(request) = parse(args) else {
         return ExitCode::from(2);
     };
-    match run(request, Adapter::propose, Profile::check) {
+    match run(request, None, Profile::check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Execução interrompida. {e}");
@@ -151,11 +151,11 @@ struct Run<'a> {
     members: Vec<Member>,
     base: Files,
     selected: Files,
-    ask: Propose,
+    simulate: Option<Propose>,
     check: Check,
 }
 
-fn run(request: Request<'_>, ask: Propose, check: Check) -> io::Result<()> {
+fn run(request: Request<'_>, simulate: Option<Propose>, check: Check) -> io::Result<()> {
     let members = request.config.members()?;
     let test = project::regular(request.test)?;
     let base = request.profile.snapshot(request.root)?;
@@ -170,7 +170,7 @@ fn run(request: Request<'_>, ask: Propose, check: Check) -> io::Result<()> {
         members,
         base,
         selected,
-        ask,
+        simulate,
         check,
     }
     .start(None)

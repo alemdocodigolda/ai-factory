@@ -28,7 +28,7 @@ impl Run<'_> {
         };
         let prompt = member.prompt(&self.goal, format, context);
         writeln!(report, "dispatch={}", role.id)?;
-        call.ask(self.ask, &prompt)
+        call.ask(self.simulate, &prompt)
     }
 }
 

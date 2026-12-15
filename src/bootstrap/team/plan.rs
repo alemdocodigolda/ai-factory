@@ -94,7 +94,7 @@ fn propose(
     context: &str,
 ) -> io::Result<String> {
     let prompt = call.member.prompt(goal, instructions, context);
-    call.ask(super::Adapter::propose, &prompt)
+    call.ask(None, &prompt)
 }
 
 fn proposed_files<'a>(base: &Files, answer: &'a str) -> io::Result<Vec<&'a str>> {
