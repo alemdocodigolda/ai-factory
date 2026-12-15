@@ -71,7 +71,7 @@ impl Inputs {
         ))
     }
 
-    fn verify(&self, root: &Path) -> io::Result<()> {
+    pub(super) fn verify(&self, root: &Path) -> io::Result<()> {
         let current = Self::read(root, self.profile, self.issue.number)?;
         if self.header()? != current.header()? {
             return Err(Error::other("A issue ou o projeto mudou"));
@@ -80,7 +80,7 @@ impl Inputs {
     }
 }
 
-fn member<'a>(members: &'a [Member], role: &str) -> io::Result<&'a Member> {
+pub(super) fn member<'a>(members: &'a [Member], role: &str) -> io::Result<&'a Member> {
     members
         .iter()
         .find(|m| m.role.id == role)
@@ -94,7 +94,7 @@ fn propose(
     context: &str,
 ) -> io::Result<String> {
     let prompt = call.member.prompt(goal, instructions, context);
-    call.ask(None, &prompt).map_err(stops::provider)
+    call.ask(None, &prompt, None).map_err(stops::provider)
 }
 
 fn proposed_files<'a>(base: &Files, answer: &'a str) -> io::Result<Vec<&'a str>> {
@@ -143,12 +143,22 @@ fn prepare(root: &Path, profile: Profile, team: Config<'_>, number: i32) -> io::
     let product = member(&members, "product")?;
     let architect = member(&members, "architect")?;
     let inputs = Inputs::read(root, profile, number)?;
+    execute(root, &inputs, product, architect, None)
+}
+
+pub(super) fn execute(
+    root: &Path,
+    inputs: &Inputs,
+    product: &Member,
+    architect: &Member,
+    selection: Option<super::selection::Approval>,
+) -> io::Result<()> {
     let names = scope::inventory(&inputs.base)?;
     let dir = project::create_run(root)?;
-    let mut trace = super::Trace::plan(&dir)?;
+    let mut trace = super::Trace::plan(&dir)?.selected(selection)?;
     let criterion = trace.worker(product, |call| acceptance(call, &inputs.issue.goal))?;
     trace.worker(architect, |call| {
-        architecture(call, &inputs, &criterion, &names, root, &dir)
+        architecture(call, inputs, &criterion, &names, root, &dir)
     })
 }
 

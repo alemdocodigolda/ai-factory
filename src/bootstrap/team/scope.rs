@@ -22,11 +22,22 @@ fn guidance(row: &str) -> io::Result<(&str, String)> {
     Ok((binding, project_guidance(note)?))
 }
 
+const PREFIX: &str = "Project guidance: ";
+
+impl Member {
+    pub(super) fn note(&self) -> &str {
+        self.guidance
+            .strip_prefix(PREFIX)
+            .and_then(|s| s.strip_suffix('\n'))
+            .unwrap_or("")
+    }
+}
+
 pub(super) fn project_guidance(note: &str) -> io::Result<String> {
     if note.trim().is_empty() || note.len() > 300 || note.chars().any(char::is_control) {
         return Err(Error::other("Orientação de projeto inválida"));
     }
-    Ok(format!("Project guidance: {note}\n"))
+    Ok(format!("{PREFIX}{note}\n"))
 }
 
 fn member(row: &str, role: &'static Role) -> io::Result<Member> {

@@ -97,12 +97,17 @@ pub fn sha256(bytes: &[u8]) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&result.stdout)[..64].to_owned())
 }
 
-pub fn create_run(root: &Path) -> io::Result<PathBuf> {
+pub(super) fn factory_dir(root: &Path) -> io::Result<PathBuf> {
     let parent = root.join(".factory");
     if !parent.exists() {
         fs::create_dir(&parent)?
     }
     directory(&parent)?;
+    Ok(parent)
+}
+
+pub fn create_run(root: &Path) -> io::Result<PathBuf> {
+    let parent = factory_dir(root)?;
     let id = Temp::new()?;
     let dir = parent.join(id.path.file_name().unwrap());
     use std::os::unix::fs::DirBuilderExt;

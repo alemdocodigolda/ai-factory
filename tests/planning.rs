@@ -1,5 +1,7 @@
 #[path = "planning/preview.rs"]
 mod preview;
+#[path = "planning/selection.rs"]
+mod selection;
 
 use std::{
     fs,

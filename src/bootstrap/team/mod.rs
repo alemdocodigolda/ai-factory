@@ -11,6 +11,7 @@ pub(super) mod preview;
 mod quality;
 pub(super) mod replay;
 mod scope;
+pub(super) mod selection;
 mod stages;
 pub(super) mod stops;
 use stages::{Call, Trace};
@@ -174,7 +175,7 @@ fn run(
     let root = request.root;
     request
         .prepare(|goal| goal.resolve(root), simulate, check)?
-        .start(None, protected)
+        .start(None, protected, None)
 }
 
 impl<'a> Request<'a> {
@@ -205,7 +206,12 @@ impl<'a> Request<'a> {
 }
 
 impl Run<'_> {
-    fn start(&self, plan: Option<&str>, protected: bool) -> io::Result<()> {
+    fn start(
+        &self,
+        plan: Option<&str>,
+        protected: bool,
+        selection: Option<selection::Approval>,
+    ) -> io::Result<()> {
         let dir = project::create_run(self.root)?;
         println!("Execução: {}", dir.display());
         let mut report = fs::File::create_new(dir.join("report.txt"))?;
@@ -217,6 +223,7 @@ impl Run<'_> {
                 evidence::require(ready, "A equipa não inclui a revisão de segurança exigida")
             })
             .and_then(|_| Trace::run(&dir, plan))
+            .and_then(|trace| trace.selected(selection))
             .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected));
         if let Err(error) = &result {
             stops::record(&mut report, error)?;

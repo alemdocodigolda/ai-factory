@@ -51,3 +51,29 @@ Use the plan and test identifiers only after the existing independent reviews. T
 Exit 0 prints `status=preview` and a `selection_sha256` for review. The context digest binds the project, stage, revision, profile, goal, selected inputs, required protection and available plan or test evidence. The selection also includes the options, assignments, effective instructions, client identities, model choices and recommendation evidence. An optional `--attempt <id>` of 1–64 ASCII letters, digits or hyphens distinguishes a deliberate new attempt. Changing it requires reviewing the new digest. An incomplete preview returns a nonzero exit and no selection digest. A digest alone grants no permission.
 
 Run `cargo test --frozen --test planning preview::` and `cargo test --frozen --test replay preview_keeps_simulated_model_evidence` to exercise local fixtures.
+
+## Approve one selection
+
+After reviewing the goal, files, guidance, destinations, call limit and model choices, repeat the exact preview arguments with `factory select --approve`. This can start billable clients. For the first example, replace the placeholder with the complete `selection_sha256` from that preview.
+
+```sh
+factory select --approve 'REVIEWED_SELECTION_SHA256' run --lang pt --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --preset default --accept case.mjs --file src/a.mjs "Count names"
+```
+
+Preview and approve each stage separately. Keep the existing approval after `--` for [the plan and the test](teams.md#review-a-plan-and-test). The outer `--approve` authorizes only this selection. Neither approval publishes a change.
+
+The coordinator rebuilds the selection locally and uses that same snapshot. A change to the project, inputs, workers, guidance, destinations or limits requires a fresh review. For issues it checks the current issue with GitHub after consuming consent and before contacting workers. Before each call it checks the next role, remaining limit and client identity. A refusal, failed call or unverified required model stops the stage without retries or replacements. A satisfied baseline uses zero worker calls.
+
+Keep the private `.factory/selection-<sha256>.tsv` receipt in place. Exclusive creation consumes the approval even on failure, interruption or zero calls. For another attempt, change `--attempt`, preview and review again. The local guard relies on a trusted directory and retained receipts. A digest identifies data and cannot authenticate the operator or the signed-in provider account.
+
+The receipt separates approved assignments from dispatch attempts, records client and model status, and links stage, usage and plan, review or report files by digest when available. It stores hashes of guidance, check sources and environment metadata, including runtime identity for runs. `-` means unavailable. An incomplete receipt cannot prove a successful stage.
+
+Run `cargo test --frozen --test planning selection::` for the CLI fixtures. On macOS, with Node on PATH, run the isolated Rust and Node checks using only fake workers.
+
+```sh
+cargo build --frozen --release
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qa_host.rs -o target/qa-host
+./target/qa-host selection_host::
+```
