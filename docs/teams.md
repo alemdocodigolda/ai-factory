@@ -36,6 +36,36 @@ reviewer review-01 claude
 
 Each row gives a role ID, a unique worker name using ASCII letters, digits or hyphens, and a registered adapter ID. The optional ` | ` delimiter introduces a nonblank single line of project guidance of at most 300 UTF-8 bytes with no control characters. Keep the template order and omit blank lines. Duplicate roles or identities, missing mandatory roles, unsupported adapters and invalid ordering fail before dispatch. Roles can share an adapter in separate calls. See [the adapter contract](providers.md) for client restrictions and how to add a provider.
 
+### Check worker eligibility offline
+
+Use `factory eligible` to check one stage, role and data scope before selecting a team. For example, an operator may have permission to send selected sources to both providers while a project permits OpenAI only.
+
+```sh
+factory eligible run engineer source \
+  --allow codex@OpenAI,claude@Anthropic --limit codex@OpenAI --preset default
+```
+
+With a Codex executable on a trusted PATH the result is `engineer-01 codex@OpenAI elegível`. Replace `--limit codex@OpenAI` with `--limit local` to see a refusal. Both adapters use remote services.
+
+The operator supplies both mandatory lists for this exact query, in the order shown. Use `--allow` for the destinations you are authorised to use and `--limit` for those permitted by the reviewed project policy. Only their intersection counts. Each list accepts `codex@OpenAI`, `claude@Anthropic`, both separated by a comma, `local` alone for local processing or `none` to withhold permission. Use `none` if unsure. A destination identifies a registered client and its declared provider. The CLI cannot verify network endpoints, account access, model identity, quota or readiness. If a specific endpoint is required, withhold permission.
+
+| Stage | Role | Data scope |
+|---|---|---|
+| `plan` | `product` | `goal` |
+| `plan` | `architect` | `paths` |
+| `qa` | `qa` | `source` |
+| `run` | `product` | `goal` |
+| `run` | `architect`, `engineer` | `source` |
+| `run` | `qa`, `security`, `reviewer`, `release` | `diff` |
+
+These scopes describe the payload of a possible later call. All include the goal, role instructions, worker guidance and any criterion sent with the goal. `paths` adds eligible names, `source` adds selected file contents and `diff` adds the tested patch with context lines.
+
+Supply one or more `--preset` or `--team` selectors to compare workers across valid teams. Identical assignments for the requested role appear once. Conflicting adapters or guidance for the same name block the query. Use `--worker <name>` to require one identity. Any `--model <id>` blocks eligibility until model identity can be verified. No substitution occurs.
+
+Results appear by worker name with the first reason for exclusion. The checks cover destination support, exact worker, model, local processing, operator and project limits, then executable discovery. Exit 0 means at least one match, 1 means no match or an invalid team, and 2 means invalid arguments or an unsupported scope.
+
+The query reads only selected team files and checks executable presence. It never starts clients, reads an issue, sends data or saves an approval. Team guidance, repository instructions and worker replies cannot grant permissions. Manual commands keep their existing selectors and approval steps. Review permissions again before running them.
+
 ### Execution and data boundaries
 
 Use trusted executables on PATH and review the team file. The clients run in fresh temporary directories using the restricted arguments and the operator's signed-in sessions. Remote calls may consume quota. Each role receives its built-in practice, its own project guidance and the goal. The coordinator adds the context below. Keep sensitive data out of goals, guidance and selected files, including uncommitted changes. The CLI does not classify sensitive data.
@@ -53,6 +83,22 @@ Use trusted executables on PATH and review the team file. The clients run in fre
 During `factory run`, the existing suite must pass before any provider call. If the independent acceptance test already passes, the run stops with zero calls. Otherwise the selected roles run in order. The factory checks the engineer's proposal against the authorized files and reruns the suite and acceptance case before sharing a diff. The diff includes unchanged context lines. The test stays local during execution. QA suggests a scenario for a human to assess. It cannot change or replace the acceptance test.
 
 Optional workers must return `APPROVE` followed by one line of actionable text of at most 1,000 UTF-8 bytes without control characters. An unavailable worker, rejection or invalid response stops execution without a review patch. Successful optional notes are untrusted local text in `<role>.txt` within the private run directory. The factory neither executes these notes nor forwards them to other services. A later refusal can leave earlier notes for diagnosis. Decisions appear separately from assignments in `report.txt`. A release note never triggers a commit, push or release. Role guidance influences model behavior. Code independently enforces the file boundaries, test gates and human handoff.
+
+## Require security review for one run
+
+Add `--require-security` immediately after the team selection and before `--accept` or `--plan`. For example, with the three-role team above saved as `security.team`, use the following command only after reviewing the goal, files, test and provider permissions.
+
+```sh
+./target/release/factory run --project . --team security.team --require-security \
+  --accept docs/examples/count.rs --file src/main.rs \
+  "Add factory agents count with no extra arguments to print the registered adapter count and update help."
+```
+
+The option requires an existing Security worker. It never adds one. The default pair stops before tests or worker calls with exit 1, `security_status=missing_worker` and a failed private report. A valid team still skips all run calls when the base already passes. Planning and QA generation remain separate and may already have consumed quota.
+
+A protected proposal goes to Security after the candidate passes and before final review. For startup probes the review covers process lifetime, environment and output privacy. An unavailable worker, refusal or malformed answer stops the run before the reviewer. On success check `security_required=true`, `security_decision=approved`, matching `security_patch_sha256` and `patch_sha256`, and the final reviewer decision. Delivery checks the same evidence against the approved report and actual patch. Any change requires a fresh review. Human approval and publication remain separate.
+
+Omitting the flag preserves the existing team workflow, including any optional Security worker already configured.
 
 ## Run the examples
 
@@ -135,6 +181,73 @@ The command verifies the review and both files, checks live inputs again and pas
 
 If anything changes, an artifact is incomplete or a test is unsuitable, stop and start a fresh plan. The CLI refuses to overwrite an existing case or review. Digests detect changes to the reviewed bytes. They do not prove identity or prevent reuse on identical inputs. Keep the plan directory private and retain it with the run. There is no automatic retry or publication.
 
+## Verify the acceptance criteria
+
+After reviewing the plan and the independent test, use `factory qa verify` to check which known defects that test detects. This optional step reads the current GitHub issue with `gh` and verifies the reviewed digests. It makes no AI calls. It runs only the approved acceptance test in disposable copies. An existing suite failure cannot demonstrate that the independent test caught a defect.
+
+Use one line per criterion in the issue, for example `- CA-01 · Reject late startup` under `## Acceptance`. The two-digit identifiers come from the issue bound to the reviewed plan by its goal digest. The Product summary can cover several criteria. Older plans and the manual `run --accept` flow remain usable. A goal without numbered criteria cannot earn a verified result.
+
+Prepare a private UTF-8 case sheet with LF line endings. On the first line put the SHA-256 of the approved `review.txt`. For each criterion, give the concrete input, the one-based line of the assertion in the reviewed test, the expected observable result and the faulty replacement. Use complete `FILE` blocks for paths already selected by the plan. Omit a case if the test lacks the required assertion. Keep all private values out of the issue.
+
+For example, suppose `src/a.mjs` exports `starts(ms)` with a 2,000 ms limit. The approved test's fourth line asserts that `starts(2500)` returns false. The following variant incorrectly accepts that input. Replace the illustrative digest before reviewing the sheet.
+
+```text
+review_sha256=REVIEW_SHA256
+CASE CA-01
+input=successful startup after 2500 ms
+assertion=4
+expected=failed startup
+FILE src/a.mjs
+export const starts = ms => ms <= 3000;
+END FILE
+```
+
+By default the reference is the plan's base. If the correct implementation differs, insert its approved `FILE` blocks before the first `CASE`. Every variant starts from that reference. Inspect all replacements, confirm that only the intended behaviour differs, then record the sheet digest separately. Approval covers all code in the sheet. Use only trusted inputs.
+
+```sh
+sheet=".factory/$plan/cases.txt"
+shasum -a 256 "$sheet"
+./target/release/factory qa verify --project . --plan "$plan" \
+  --approve 'REVIEW_SHA256' --case "$sheet" --approve-case 'CASE_SHA256'
+```
+
+Match the summary digests and criterion IDs to the private sheet. The command leaves the existing reports and approvals intact. Exit 0 requires every criterion to be verified. Incomplete evidence or a refusal returns 1. Invalid arguments return 2.
+
+| Result | Evidence |
+|---|---|
+| `verified` | Reference passes and the variant fails at the reviewed assertion. |
+| `insufficient` | Both versions pass. |
+| `inconclusive` | Reference failure, build error, timeout, unexpected failure location or unrecognised diagnostics. |
+| `unverified` | Missing mapping or unrecognised criterion. Unexpected IDs are summarised as `unknown`. |
+
+Use standard Rust assertions and Node's strict assertions with a stack trace. A diagnostic location cannot prove that the declared input and expected outcome are meaningful. Check the assertion and both versions yourself. Each isolated probe has the existing 90-second limit.
+
+To reproduce the two-second boundary on macOS, build the release binary and put a working Node 24 on PATH. The host test uses simulated GitHub and AI clients with real Rust and Node checks. It models elapsed time as a fixed input to avoid scheduling noise.
+
+```sh
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qa_host.rs -o target/qa-host
+./target/qa-host host_qa_deadline_in_rust_and_node
+```
+
+## Record a proposal decision
+
+Open a Human review card for a team proposal from a GitHub issue. For one specific attempt, use `factory board --project . --run factory.Example123 --lang en` with its real run ID. The card gives the recorded Git revision and SHA-256 digests of the candidate and patch. The reviewer’s recommendation comes from an agent. The decision belongs to the operator.
+
+1. In a trusted local project, open `.factory/<run>/report.txt` as plain text with execution disabled. Check the repository, issue, target branch, revision, selected files and tests. Verify the independent test against its recorded digest.
+2. Read `change.patch` as text, compare `base/` and `candidate/` in a trusted viewer and check the patch digest with `shasum -a 256 .factory/<run>/change.patch`. Do not execute files to inspect them. The board reads only reports. Actual copies and patch are verified when you confirm.
+3. Expand **Approve**, **Decline** or **Request changes**. Inspect the displayed command and run exactly one from that project’s root with your trusted Factory executable. The following illustrates its form.
+
+```sh
+factory decide --project . --run factory.Example123 --gate review \
+  --choice changes --confirm 'CHOICE_SHA256'
+```
+
+The confirmation binds the selected action, gate, run ID, local directory identity and report bytes. A copied directory requires a fresh review. The command checks the local base, tested snapshots, selected files, review gates and exact patch using the delivery checks. It creates a private `decision.txt` once with only the run ID, gate, action and digest. A second answer is refused. Reopen or refresh the board to see the local decision. Treat an invalid record as a stop and start a fresh run.
+
+Viewing and confirming cost no provider calls, share no data and execute no project tests. The command relies on the operator's trusted local session. A digest alone cannot authenticate a person or protect against someone able to rewrite or remove local evidence. Protect `.factory/` and saved board pages.
+
+Declining or requesting changes blocks delivery of this run. Start a new run for a revised proposal. Approval leaves the run in human review. Delivery still requires the separate reviewed report digest and explicit commit, push and draft PR flags below. That command checks the live issue and revision again and can send code and metadata to GitHub. An existing CLI-only workflow without a recorded decision keeps its original approvals. No local decision confirms publication or merge.
+
 ## Deliver an approved issue run
 
 Only an issue run ending in `review_required` is eligible. A role's approval does not grant Git or GitHub permissions. Keep `.factory/` private. Use a trusted local machine, repository, Git configuration, hooks and executables. The checks detect drift in reviewed data. A local user who can forge artifacts and supply a new approval can bypass that trust boundary.
@@ -197,6 +310,48 @@ A malformed invocation exits with 2. A failed preflight or run exits with 1. Onc
 | `review_required` | The reviewer approved a tested proposal. Check `base/`, `candidate/`, `change.patch` and the report. Human acceptance is pending. |
 
 Both successful states exit with 0. To replay a proposal, use its `candidate/` directory as `--project` while keeping the same team, acceptance test, file names and goal. Re-running on the unchanged original can consume quota again. To decline, leave the original alone. Before a separately authorized integration, verify the patch digest and current source, review the proposal and decide where to retain the regression test. The acceptance file remains outside the proposed patch.
+
+## Record local feedback
+
+After inspecting the report of a failed, already satisfied or reviewable run, record one observation. Use the actual project root and run ID. Put the input directly in that run's private directory, use a fresh filename and keep secrets, personal details, prompts, source and logs out of the note. Factory stores the text you explicitly supply without redaction.
+
+```sh
+run=factory.Example123
+dir=".factory/$run"
+shasum -a 256 "$dir/report.txt"
+(umask 077 && set -C && : > "$dir/note.txt")
+```
+
+Edit the new `note.txt` locally. Keep observations out of the command line and shell history. Use UTF-8, at most 4 KiB total, with one `key=value` per line. Unknown or repeated fields are refused.
+
+```text
+category=missed_requirement
+criterion=CA-01
+role=qa
+expected=Reject empty input
+observed=Empty input was accepted
+```
+
+| Field | Allowed value |
+|---|---|
+| `category` | `missed_requirement`, `unnecessary_step` or `useful_result` |
+| `expected` and `observed` | Required, nonblank, up to 1000 bytes each with no control characters |
+| `criterion` | Optional `CA-` followed by two to six digits |
+| `role` | Optional installed role ID from `factory roles list` |
+| `supersedes` | Optional previous feedback ID from this same project, run and report |
+
+Replace `<report-sha256>` with the 64 lowercase hexadecimal digits you verified.
+
+```sh
+./target/debug/factory feedback --project . --run "$run" \
+  --report '<report-sha256>' --input "$dir/note.txt"
+```
+
+Success prints only `feedback_id=<sha256>`. Retrying the same fields in any order returns that ID once more without adding a row. For a correction, write a new complete note with `supersedes=<previous-id>`. The new row marks that entry as superseded and preserves its original text. Further corrections must point to the latest ID in that chain.
+
+Each entry in `feedback.tsv` records the digest of the canonical project path, the run ID, the report digest and `status=pending_review`. A moved project, changed report or input outside that run cannot reuse the journal. Keep the directory private and outside version control. The journal is local, unencrypted, owner-only (0600) and limited to 1 MiB. The operator chooses when to remove input files and the journal. Removing the journal also removes its correction history and deduplication records.
+
+Recording feedback imports no other notes or raw evidence, sends nothing to workers or GitHub, and grants no permission. The report, patch, approval digests and run outcome remain unchanged.
 
 ## Observed V0.7 runs
 

@@ -1,3 +1,5 @@
+mod verify;
+
 use super::super::{
     Adapter, Run,
     evidence::{field, profile, require, run_dir},
@@ -14,10 +16,15 @@ use std::{
 
 pub enum Step {
     Generate,
-    Run,
+    Run { protected: bool },
 }
 
 pub fn start(args: &[OsString], step: Step) -> ExitCode {
+    if let (Step::Generate, [mode, rest @ ..]) = (&step, args)
+        && mode == "verify"
+    {
+        return verify::start(rest);
+    }
     let [project, root, flag, config, plan, id, approve, hash] = args else {
         return ExitCode::from(2);
     };
@@ -110,9 +117,9 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
             let qa = member(&members, "qa")?;
             record.validate(root)?.generate(root, &record.path, qa)
         }
-        Step::Run => record
+        Step::Run { protected } => record
             .reviewed_run(root, members, approval)?
-            .start(Some(id)),
+            .start(Some(id), protected),
     }
 }
 
@@ -276,7 +283,7 @@ mod tests {
         assert!(case(&format!("ACCEPTANCE\n{limit}!")).is_err());
     }
 
-    fn inputs() -> Inputs {
+    pub(super) fn inputs() -> Inputs {
         Inputs {
             profile: Profile::Node,
             base: Files::from([
@@ -349,7 +356,7 @@ mod tests {
             .into())
         };
         for _ in 0..2 {
-            run.start(Some("factory.0123456789")).unwrap();
+            run.start(Some("factory.0123456789"), false).unwrap();
         }
         let dirs: Vec<_> = fs::read_dir(root.join(".factory"))
             .unwrap()

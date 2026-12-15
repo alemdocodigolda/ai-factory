@@ -150,6 +150,16 @@ fn exercise(agent: Propose, check: Check, expected: &str) -> String {
 }
 
 fn scenario(config: &str, agent: Propose, check: Check, expected: &str) -> String {
+    exercise_team(config, false, agent, check, expected)
+}
+
+fn exercise_team(
+    config: &str,
+    protected: bool,
+    agent: Propose,
+    check: Check,
+    expected: &str,
+) -> String {
     let tmp = Temp::new().unwrap();
     let root = tmp.path.join("root");
     let mut args = fixture(&root);
@@ -160,7 +170,7 @@ fn scenario(config: &str, agent: Propose, check: Check, expected: &str) -> Strin
         fs::write(&args[3], config).unwrap();
     }
     let original = Profile::Node.snapshot(&root).unwrap();
-    let result = run(parse(&args).unwrap(), agent, check);
+    let result = run(parse(&args).unwrap(), protected, agent, check);
     assert_eq!(result.is_err(), expected == "failed");
     assert_eq!(Profile::Node.snapshot(&root).unwrap(), original);
     let dir = fs::read_dir(root.join(".factory"))
@@ -190,6 +200,19 @@ fn scenario(config: &str, agent: Propose, check: Check, expected: &str) -> Strin
         expected == "review_required"
     );
     report
+}
+
+#[test]
+fn excludes_local_feedback_from_future_worker_requests() {
+    let tmp = Temp::new().unwrap();
+    let root = tmp.path.join("root");
+    let args = fixture(&root);
+    let dir = root.join(".factory/factory.Example123");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("note.txt"), "PRIVATE note").unwrap();
+    fs::write(dir.join("feedback.tsv"), "observed=PRIVATE feedback\n").unwrap();
+    // Both worker prompts go through ask(), which rejects the PRIVATE sentinel.
+    run(parse(&args).unwrap(), false, ask, assess).unwrap();
 }
 
 #[test]
@@ -424,6 +447,7 @@ fn invalid_team_never_creates_a_run() {
     assert!(
         run(
             parse(&args).unwrap(),
+            false,
             |_, _| panic!("unexpected dispatch"),
             assess
         )
@@ -457,15 +481,17 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
             satisfied: true,
         })
     };
-    run(parse(&args).unwrap(), ask, assess).unwrap();
+    run(parse(&args).unwrap(), false, ask, assess).unwrap();
     run(
         parse(&args).unwrap(),
+        false,
         |_, _| panic!("unexpected worker"),
         check,
     )
     .unwrap();
     run(
         parse(&args).unwrap(),
+        false,
         |_, _| Err(Error::other("PRIVATE")),
         assess,
     )
@@ -519,6 +545,97 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
             assert!(line.split('\t').next_back().unwrap().parse::<u64>().is_ok());
         }
     }
+}
+
+const PROTECTED_TEAM: &str = "engineer e codex\nsecurity s claude\nreviewer r claude";
+
+#[test]
+fn protected_security_approves_the_exact_tested_diff_before_final_review() {
+    let report = exercise_team(
+        PROTECTED_TEAM,
+        true,
+        |a, prompt| {
+            if prompt.starts_with("Role: Security Engineer") {
+                for scope in ["process lifetime", "environment", "output privacy"] {
+                    assert!(prompt.contains(scope));
+                }
+            }
+            by_role(a, prompt)
+        },
+        assess,
+        "review_required",
+    );
+    assert_eq!(calls(&report), ["engineer", "security", "reviewer"]);
+    assert!(report.contains("candidate_satisfied=true\ndispatch=security\n"));
+    assert!(report.contains("security_decision=approved\ndispatch=reviewer\nreview=approved"));
+    assert!(report.contains("security_required=true\n"));
+    assert_eq!(
+        evidence::field(&report, "security_patch_sha256").unwrap(),
+        evidence::field(&report, "patch_sha256").unwrap()
+    );
+    assert_eq!(delivery::gates(&report).unwrap(), Profile::Node);
+    let unchanged = scenario(PROTECTED_TEAM, by_role, assess, "review_required");
+    assert!(!unchanged.contains("security_required="));
+    assert!(!unchanged.contains("security_patch_sha256="));
+    assert!(delivery::gates(&unchanged).is_ok());
+}
+
+#[test]
+fn protected_security_failures_stop_before_review() {
+    let cases: [(Propose, &str); 3] = [
+        (
+            |a, p| {
+                if a.id == "claude" {
+                    Ok("REQUEST_CHANGES".into())
+                } else {
+                    by_role(a, p)
+                }
+            },
+            "not_approved",
+        ),
+        (
+            |a, p| {
+                if a.id == "claude" {
+                    Ok("APPROVE".into())
+                } else {
+                    by_role(a, p)
+                }
+            },
+            "not_approved",
+        ),
+        (
+            |a, p| {
+                if a.id == "claude" {
+                    Err(Error::other("PRIVATE"))
+                } else {
+                    by_role(a, p)
+                }
+            },
+            "unavailable",
+        ),
+    ];
+    for (ask, reason) in cases {
+        let report = exercise_team(PROTECTED_TEAM, true, ask, assess, "failed");
+        assert_eq!(calls(&report), ["engineer", "security"]);
+        assert_eq!(
+            evidence::field(&report, "security_decision").unwrap(),
+            reason
+        );
+    }
+    let report = exercise_team(
+        PROTECTED_TEAM,
+        true,
+        by_role,
+        |_, _, _| {
+            Ok(ResultSet {
+                passed: 1,
+                satisfied: true,
+            })
+        },
+        "already_satisfied",
+    );
+    assert!(calls(&report).is_empty());
+    assert!(!report.contains("security_decision="));
 }
 
 #[test]

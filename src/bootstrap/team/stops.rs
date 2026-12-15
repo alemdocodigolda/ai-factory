@@ -1,4 +1,7 @@
-use super::{board, evidence::field, roles::ROLES};
+use super::{
+    evidence::{field, read_report},
+    roles::ROLES,
+};
 use std::{
     ffi::OsString,
     fmt,
@@ -171,8 +174,7 @@ pub fn explain(args: &[OsString]) -> ExitCode {
     if project != "--project" || run != "--run" {
         return ExitCode::from(2);
     }
-    let Ok((text, _)) = board::report::read(Path::new(root), id.to_str().unwrap_or_default())
-    else {
+    let Ok((text, _)) = read_report(Path::new(root), id.to_str().unwrap_or_default()) else {
         eprintln!("{}", summary(""));
         return ExitCode::FAILURE;
     };
