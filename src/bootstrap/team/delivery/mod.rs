@@ -163,7 +163,7 @@ fn changes(base: &Files, next: &Files, report: &str) -> io::Result<Vec<String>> 
     Ok(changed)
 }
 
-struct Proposal {
+pub(super) struct Proposal {
     patch: String,
     changed: Vec<String>,
     candidate: Files,
@@ -204,6 +204,13 @@ fn verified_patch(dir: &Path, report: &str, base: &Files, candidate: &Files) -> 
 }
 
 fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
+    if profile(report)? == Profile::Rust {
+        super::quality::approved(report)?;
+    }
+    inspect(root, dir, report)
+}
+
+pub(super) fn inspect(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
     let (base, candidate) = snapshots(root, dir, report, gates(report)?)?;
     let changed = changes(&base, &candidate, report)?;
     let patch = verified_patch(dir, report, &base, &candidate)?;
@@ -356,6 +363,7 @@ fn draft(root: &Path, issue: &Issue, branch: &str, report: &str) -> io::Result<S
 fn publish(root: &Path, id: &str, approval: &str) -> io::Result<String> {
     let dir = run_dir(root, id)?;
     let report = approved(&dir, approval)?;
+    super::board::allows_delivery(root, id, &report)?;
     let proposal = proposal(root, &dir, &report)?;
     let issue = destination(root, &report)?;
     let branch = format!("feat/{}-factory-{}", issue.number, &approval[..12]);

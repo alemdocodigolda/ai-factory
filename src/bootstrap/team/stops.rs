@@ -44,8 +44,8 @@ const REVIEW: Reason = Reason(
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Stop {
-    stage: &'static str,
-    reason: Reason,
+    pub(super) stage: &'static str,
+    pub(super) reason: Reason,
 }
 
 impl fmt::Display for Stop {
@@ -57,6 +57,13 @@ impl fmt::Display for Stop {
 impl std::error::Error for Stop {}
 
 impl Reason {
+    pub(super) fn code(self) -> &'static str {
+        self.0
+    }
+
+    pub(super) fn label(self, t: fn(&'static str, &'static str) -> &'static str) -> &'static str {
+        t(self.1, self.2)
+    }
     pub(super) fn error(self) -> Error {
         Error::other(Stop {
             stage: "preflight",
@@ -129,7 +136,7 @@ pub(super) fn record(file: &mut impl Write, error: &Error) -> io::Result<()> {
     )
 }
 
-fn recorded(text: &str) -> Option<Stop> {
+pub(super) fn recorded(text: &str) -> Option<Stop> {
     let raw = field(text, "stop_stage").ok()?;
     let stage = ROLES
         .iter()
@@ -139,6 +146,10 @@ fn recorded(text: &str) -> Option<Stop> {
     let code = field(text, "stop_reason").ok()?;
     let reason = reason(code).filter(|r| r.0 != UNKNOWN.0)?;
     Some(Stop { stage, reason })
+}
+
+pub(super) fn recorded_reason(text: &str) -> Reason {
+    recorded(text).map_or(UNKNOWN, |s| s.reason)
 }
 
 pub(super) fn reason(code: &str) -> Option<Reason> {

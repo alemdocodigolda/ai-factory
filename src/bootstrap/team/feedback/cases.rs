@@ -1,6 +1,6 @@
 mod draft;
 use super::super::replay::qualify;
-use super::{bounded, check_previous, open_regular, read_log, require, sha256};
+use super::{bounded, observation_body, open_regular, require, sha256};
 use crate::bootstrap::catalogue::{
     self,
     answers::KEY,
@@ -102,12 +102,6 @@ fn qualify(dir: &Path, id: &str, body: &str, name: &str, args: &[&str]) -> io::R
     }
 }
 
-fn observation(dir: &Path, scope: &str, id: &str) -> io::Result<String> {
-    let file = open_regular(&dir.join("feedback.tsv"), File::options().read(true))?;
-    let log = read_log(&file, scope)?;
-    check_previous(&log, id).map(str::to_owned)
-}
-
 pub(in super::super) fn qualified(
     root: &Path,
     row: &str,
@@ -121,8 +115,8 @@ pub(in super::super) fn qualified(
         .iter()
         .find(|c| c.id == *name && c.role == "qa")
         .ok_or(Error::other("Caso de QA em falta"))?;
-    let (dir, scope) = super::select(root, run, report)?;
-    let body = observation(&dir, &scope, id)?;
+    let (dir, scope, _) = super::select(root, run, report)?;
+    let body = observation_body(&dir, &scope, id)?;
     draft::sanitise(id, &body, guidance)?;
     let result = qualify(&dir, id, &body, name, &["--reuse", attempt])?;
     require(
@@ -133,7 +127,7 @@ pub(in super::super) fn qualified(
 }
 
 pub(super) fn review(dir: &Path, scope: &str, id: &str, args: &[OsString]) -> io::Result<String> {
-    let body = observation(dir, scope, id)?;
+    let body = observation_body(dir, scope, id)?;
     let args = args
         .iter()
         .map(|arg| arg.to_str().unwrap_or_default())

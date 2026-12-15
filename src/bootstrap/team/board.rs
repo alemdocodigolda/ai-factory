@@ -1,7 +1,12 @@
+mod decision;
+mod metrics;
 mod report;
 mod view;
 
 use super::{super::process::Temp, evidence::validate_id};
+pub(in super::super) use decision::decide;
+pub(super) use decision::{allows_delivery, issue_revision, recorded, reviewed_revision};
+pub(super) use report::{ids, task_key};
 use std::{
     ffi::OsString,
     fs,
@@ -70,7 +75,11 @@ pub fn board(args: &[OsString]) -> ExitCode {
         eprintln!("factory board --project <dir> [--run <id>] [--lang pt|en] [--watch]");
         return ExitCode::from(2);
     };
-    let page = || view::render(report::tasks(opts.root, opts.run), opts.english, opts.watch);
+    let page = || {
+        let mut metrics = metrics::Summary::default();
+        let tasks = report::tasks(opts.root, opts.run, &mut metrics);
+        view::render(tasks, opts.english, opts.watch, metrics)
+    };
     let result = if opts.watch {
         watch(page)
     } else {

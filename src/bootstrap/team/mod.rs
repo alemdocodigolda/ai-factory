@@ -2,10 +2,12 @@ pub(super) mod board;
 mod checks;
 pub(super) mod delivery;
 mod dispatch;
+pub(super) mod eligibility;
 mod evidence;
 pub mod feedback;
 mod github;
 pub(super) mod plan;
+mod quality;
 pub(super) mod replay;
 mod scope;
 mod stages;
@@ -318,7 +320,8 @@ impl Run<'_> {
         evidence::require(
             after.satisfied && after.passed == baseline,
             "Critérios da proposta não cumpridos",
-        )
+        )?;
+        self.quality(files, after.passed, report)
     }
 
     fn implement(

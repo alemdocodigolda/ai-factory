@@ -19,10 +19,6 @@ pub(super) fn field<'a>(report: &'a str, name: &str) -> io::Result<&'a str> {
     Ok(value)
 }
 
-pub(super) fn valid_digest(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
 pub(super) fn digest<'a>(report: &'a str, name: &str) -> io::Result<&'a str> {
     let hash = field(report, name)?;
     require(valid_digest(hash), "Identificador SHA-256 inválido")?;
@@ -60,6 +56,10 @@ pub(super) fn run_dir(root: &Path, id: &str) -> io::Result<std::path::PathBuf> {
     Ok(dir)
 }
 
+pub(super) fn valid_digest(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub(super) fn open_regular(path: &Path, options: &OpenOptions) -> io::Result<File> {
     let info = path.symlink_metadata()?;
     require(info.is_file() && info.nlink() == 1, "Ficheiro inválido")?;
@@ -80,7 +80,11 @@ pub(super) fn bounded(file: &File, limit: u64) -> io::Result<String> {
 }
 
 pub(super) fn read_report(root: &Path, id: &str) -> io::Result<(String, SystemTime)> {
-    let path = run_dir(root, id)?.join("report.txt");
+    read_local(root, id, "report.txt")
+}
+
+pub(super) fn read_local(root: &Path, id: &str, name: &str) -> io::Result<(String, SystemTime)> {
+    let path = run_dir(root, id)?.join(name);
     let file = open_regular(&path, File::options().read(true))?;
     let modified = file.metadata()?.modified()?;
     Ok((bounded(&file, 65536)?, modified))

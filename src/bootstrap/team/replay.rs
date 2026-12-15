@@ -484,7 +484,7 @@ mod tests {
             REVIEWED,
         )
         .unwrap();
-        let mut trace = Trace::run(&temp.path, None).unwrap();
+        let mut trace = Trace::replay(&temp.path).unwrap();
         let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             evaluate(&run, &temp.path, &mut report, &mut trace, &task)
         }));
