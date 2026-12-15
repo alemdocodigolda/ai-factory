@@ -38,6 +38,7 @@ struct Worker {
 }
 
 struct Trial {
+    input: Option<String>,
     started: Option<u64>,
     reason: &'static str,
     id: String,
@@ -50,6 +51,10 @@ struct Trial {
 }
 
 impl Trial {
+    fn counterpart<'a>(&self, key: &Key, rows: &'a Rows) -> Option<&'a Trial> {
+        rows.get(key).filter(|other| self.input == other.input)
+    }
+
     fn verified(&self) -> bool {
         self.outcome == "pass" && self.process == "pass"
     }
@@ -85,14 +90,14 @@ fn compare(role: &str, left: &Path, right: &Path) -> Result<bool> {
 fn paired(a: &Rows, b: &Rows, wa: &Worker, wb: &Worker) -> Result<bool> {
     let mut pairs = Vec::new();
     for (key, t) in a {
-        if let Some(other) = b.get(key) {
+        if let Some(other) = t.counterpart(key, b) {
             pairs.push((key, t, other));
         } else {
             unmatched("left", key, t);
         }
     }
     for (key, t) in b {
-        if !a.contains_key(key) {
+        if t.counterpart(key, a).is_none() {
             unmatched("right", key, t);
         }
     }

@@ -117,6 +117,16 @@ fn observe(
         process::Verdict::Inconclusive => "inconclusive",
     };
     Ok(Trial {
+        // Only a guidance comparison deliberately varies the input.
+        input: if version.is_some() {
+            None
+        } else {
+            Some(
+                field(&a.report, "input_sha256")
+                    .map_err(|_| "stale_evidence")?
+                    .into(),
+            )
+        },
         reason,
         started: field(&a.report, "started_unix")
             .ok()

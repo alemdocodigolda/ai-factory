@@ -198,21 +198,10 @@ impl Plan {
     }
 
     fn request_test(&self, qa: super::super::Call<'_>) -> io::Result<String> {
-        let format = match self.inputs.profile {
-            Profile::Rust => {
-                "Rust integration test in tests/factory_acceptance.rs. For a CLI use env!(\"CARGO_BIN_EXE_<binary>\") with the actual binary name."
-            }
-            Profile::Node => {
-                "JavaScript node:test case in tests/factory_acceptance.test.mjs with relative imports from ../src/."
-            }
-        };
-        let instructions = format!(
-            "Return exactly ACCEPTANCE on line one then the complete source for one {format} Use only the standard library. The test must compile on the original project and fail an assertion on missing behavior. No network, source edits, tools, fences or explanations. If blocked return REQUEST_CHANGES."
-        );
         propose(
             qa,
             &self.goal,
-            &instructions,
+            &instructions(self.inputs.profile),
             &scope::context(&self.selected),
         )
     }
@@ -261,10 +250,28 @@ impl Plan {
     }
 }
 
+pub(in super::super) fn instructions(profile: Profile) -> String {
+    let format = match profile {
+        Profile::Rust => {
+            "Rust integration test in tests/factory_acceptance.rs. For a CLI use env!(\"CARGO_BIN_EXE_<binary>\") with the actual binary name."
+        }
+        Profile::Node => {
+            "JavaScript node:test case in tests/factory_acceptance.test.mjs with relative imports from ../src/."
+        }
+    };
+    format!(
+        "Return exactly ACCEPTANCE on line one then the complete source for one {format} Use only the standard library. The test must compile on the original project and fail an assertion on missing behavior. No network, source edits, tools, fences or explanations. If blocked return REQUEST_CHANGES."
+    )
+}
+
 pub(in super::super) fn case(answer: &str) -> io::Result<&str> {
     let source = answer
         .strip_prefix("ACCEPTANCE\n")
         .ok_or(Error::other("Teste recusado"))?;
+    validate_source(source)
+}
+
+pub(in super::super) fn validate_source(source: &str) -> io::Result<&str> {
     require(
         !source.trim().is_empty()
             && source.len() <= 32768

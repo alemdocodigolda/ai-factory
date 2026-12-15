@@ -215,10 +215,11 @@ fn specialist(
         .iter()
         .find(|m| m.role.id == role)
         .ok_or(Error::other("Simulador em falta"))?;
-    let input = worker_input(run, member);
     if let Some(permit) = &member.permit {
+        let input = trial::input(run, member, permit.guided);
         return trace.worker(member, |call| permit.specialist(call, &input, dir, report));
     }
+    let input = worker_input(run, member);
     writeln!(
         report,
         "input_sha256={}",
@@ -310,7 +311,14 @@ fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io:
         if !qa_trial && matches!(task, Task::Engineer | Task::Qa(_)) {
             record_assertion(run, report)?;
         }
-        evaluate(run, dir, report, trace, task)
+        // A retained QA source belongs to the private attempt, not the disposable checks.
+        evaluate(
+            run,
+            if qa_trial { attempt } else { dir },
+            report,
+            trace,
+            task,
+        )
     })?;
     require(completed, "Repetição incompleta")
 }

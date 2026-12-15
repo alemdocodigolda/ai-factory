@@ -74,14 +74,14 @@ fn decision(signal: &str, origin: &str) -> &'static str {
 }
 
 pub(super) fn matched<'a>(a: &'a Rows, b: &'a Rows) -> Result<Vec<Pair<'a>>> {
-    if !a.keys().eq(b.keys()) {
+    if a.len() != b.len() {
         return Err("unmatched");
     }
     let mut pairs = Vec::new();
     let mut environments = BTreeSet::new();
     for (key, t) in a {
         environments.insert(&key.environment);
-        pairs.push((key, t, &b[key]));
+        pairs.push((key, t, t.counterpart(key, b).ok_or("unmatched")?));
     }
     if environments.len() != 1 {
         return Err("mixed_environment");
@@ -262,6 +262,18 @@ mod tests {
             "no_target_gain"
         );
         assert_eq!(decision("no_target_gain", "live"), "inconclusive");
+    }
+
+    #[test]
+    fn matching_repetitions_with_different_worker_inputs_are_unpaired() {
+        let k = key("target", 1);
+        let mut a = trial("pass", "pass");
+        a.input = Some("old".into());
+        let mut b = trial("pass", "pass");
+        b.input = Some("new".into());
+        let left = Rows::from([(k, a)]);
+        let right = Rows::from([(key("target", 1), b)]);
+        assert!(matches!(matched(&left, &right), Err("unmatched")));
     }
 
     #[test]

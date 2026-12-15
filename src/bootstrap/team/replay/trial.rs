@@ -3,6 +3,18 @@ use super::*;
 use crate::bootstrap::AGENTS;
 use std::{cell::Cell, os::unix::fs::MetadataExt};
 
+mod reply;
+mod verify;
+
+pub(super) fn input(run: &Run<'_>, member: &super::super::Member, guided: bool) -> String {
+    let instructions = match member.role.id {
+        "reviewer" => reply::REVIEW,
+        "qa" if !guided => &plan::qa::instructions(run.profile),
+        _ => return worker_input(run, member),
+    };
+    member.prompt(&run.goal, instructions, &scope::context(&run.selected))
+}
+
 // Only the selected member receives a permit. The other members keep their
 // simulators, even when they happen to have the same registered adapter.
 pub(in crate::bootstrap::team) struct Permit {
@@ -10,6 +22,7 @@ pub(in crate::bootstrap::team) struct Permit {
     worker: String,
     model: Option<&'static str>,
     pub(in crate::bootstrap::team) guided: bool,
+    keep_test: bool,
     spent: Cell<bool>,
 }
 
@@ -84,7 +97,10 @@ impl Permit {
             identity(adapter, path.as_deref(), self.model)? == self.worker,
             "O cliente mudou",
         )?;
-        let (answer, reported) = call.invoke(path, prompt, self.model);
+        let (mut answer, reported) = call.invoke(path, prompt, self.model);
+        if member.role.id == "qa" && !self.guided && answer.as_deref().is_ok_and(reply::refused) {
+            answer = Ok("REQUEST_CHANGES".into());
+        }
         let proposal = (member.role.id != "reviewer").then_some(member.role.id);
         Self::response(proposal, report, answer, self.model, reported)
     }
@@ -121,20 +137,40 @@ impl Permit {
         writeln!(report, "dispatch={}", member.role.id)?;
         let answer = self.invoke(call, input, report)?;
         match member.role.id {
-            "reviewer" if matches!(answer.as_str(), "APPROVE" | "REQUEST_CHANGES") => {
-                dispatch::record(member, &answer, dir, report).map(|_| ())
-            }
-            "qa" => match plan::qa::case(&answer) {
-                Ok(test) => writeln!(
-                    report,
-                    "qa_sha256={}\nresult=review_required",
-                    project::sha256(test.as_bytes())?
-                ),
-                Err(_) => invalid_reply(report),
-            },
+            "reviewer" => record_review(member, &answer, dir, report),
+            "qa" => self.record_test(&answer, dir, report),
             _ => invalid_reply(report),
         }
     }
+
+    fn record_test(&self, answer: &str, dir: &Path, report: &mut File) -> io::Result<()> {
+        let Ok(test) = reply::test_source(answer, self.guided) else {
+            return invalid_reply(report);
+        };
+        if self.keep_test {
+            private(&dir.join(verify::TEST))?.write_all(test.as_bytes())?;
+        }
+        writeln!(
+            report,
+            "qa_sha256={}\nresult=review_required",
+            project::sha256(test.as_bytes())?
+        )
+    }
+}
+
+fn record_review(
+    member: &super::super::Member,
+    answer: &str,
+    dir: &Path,
+    report: &mut File,
+) -> io::Result<()> {
+    let Some((decision, reason)) = reply::review(answer) else {
+        return invalid_reply(report);
+    };
+    if let Some(reason) = reason {
+        writeln!(report, "review_reason={reason}")?;
+    }
+    dispatch::record(member, decision, dir, report).map(|_| ())
 }
 
 fn record_model(
@@ -167,6 +203,7 @@ fn invalid_reply(report: &mut File) -> io::Result<()> {
 
 struct Trial<'a> {
     case: Input<'static>,
+    keep_test: bool,
     adapter: &'static Adapter,
     model: Option<&'static str>,
     guidance: Option<(&'a str, &'a str)>,
@@ -207,14 +244,15 @@ fn selection<'a>(
     model: Option<&'static str>,
     rest: &[&'a str],
 ) -> Option<Trial<'a>> {
-    let (guidance, rest) = match rest {
+    let (guidance, keep_test, rest) = match rest {
         [
             "--guidance",
             path,
             side @ ("current" | "proposed"),
             remaining @ ..,
-        ] if case.role == "qa" && model.is_some() => (Some((*path, *side)), remaining),
-        _ => (None, rest),
+        ] if case.role == "qa" && model.is_some() => (Some((*path, *side)), false, remaining),
+        ["--keep-test", remaining @ ..] if case.role == "qa" => (None, true, remaining),
+        _ => (None, false, rest),
     };
     let approval = match rest {
         [] => None,
@@ -222,6 +260,7 @@ fn selection<'a>(
         _ => return None,
     };
     Some(Trial {
+        keep_test,
         guidance,
         model,
         case,
@@ -269,7 +308,7 @@ impl Trial<'_> {
             .iter()
             .position(|m| m.role.id == self.case.role)
             .ok_or(Error::other("Papel inexistente"))?;
-        let input = worker_input(run, &run.members[pos]);
+        let input = input(run, &run.members[pos], self.guidance.is_some());
         let worker = identity(self.adapter, self.adapter.path().as_deref(), self.model)?;
         let member = &mut run.members[pos];
         member.adapter = self.adapter;
@@ -278,6 +317,7 @@ impl Trial<'_> {
             worker,
             model: self.model,
             guided: self.guidance.is_some(),
+            keep_test: self.keep_test,
             spent: Cell::new(false),
         });
         Ok(())
@@ -303,6 +343,9 @@ impl Trial<'_> {
         ).into_bytes();
         if let Some(model) = self.model {
             writeln!(data, "requested_model={model}")?;
+        }
+        if self.keep_test {
+            writeln!(data, "retained_test={}", verify::TEST)?;
         }
         run.describe(&mut data)?;
         Ok(data)
@@ -359,6 +402,9 @@ pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
         .iter()
         .map(|word| word.to_str())
         .collect::<Option<Vec<_>>>();
+    if let Some(["verify", rest @ ..]) = words.as_deref() {
+        return verify::start(rest);
+    }
     let Some(trial) = words.as_deref().and_then(parse) else {
         return ExitCode::from(2);
     };
@@ -399,6 +445,10 @@ mod tests {
             "proposed",
         ];
         assert_eq!(parse(&args).unwrap().guidance, Some(("plan", "proposed")));
+        assert!(!parse(&args).unwrap().keep_test);
+        let mut incompatible = args.to_vec();
+        incompatible.push("--keep-test");
+        assert!(parse(&incompatible).is_none());
         let mut unbound = args.to_vec();
         unbound.drain(10..12);
         assert!(parse(&unbound).is_none());
@@ -458,6 +508,7 @@ mod tests {
             worker: "fixed".into(),
             model: None,
             guided: false,
+            keep_test: false,
             spent: Cell::new(false),
         };
         assert!(permit.consume("changed").is_err());

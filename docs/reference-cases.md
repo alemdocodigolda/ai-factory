@@ -84,10 +84,49 @@ The factory reconstructs the preview and compares every byte and the supplied ap
 | Role | Behaviour after approval |
 |---|---|
 | Engineer | The ordinary isolated base and candidate checks run. Only the engineer can invoke the selected client. The reviewer stays simulated even if both use the same adapter name. The candidate and patch are discarded. |
-| QA | Only the QA parser runs on the answer. A valid test yields its SHA-256 and `result=review_required`. The test is discarded without execution. A generated test needs independent review of its exact bytes before any execution in another workflow. |
-| Reviewer | Only `APPROVE` and `REQUEST_CHANGES` produce a review decision. A refusal is an observed decision. Any other reply fails the trial. |
+| QA | The standard request specifies `ACCEPTANCE` on line one and one complete Rust or Node test below. A valid envelope yields a source SHA-256 and `result=review_required`. The trial never executes the test. It discards the source unless the preview explicitly includes [private retention](#review-a-generated-qa-test). |
+| Reviewer | The request specifies one decision, `APPROVE` or `REQUEST_CHANGES`. A refusal is an observed decision. A missing or ambiguous decision stops the trial as `invalid_reply` and leaves the outcome inconclusive. |
+
+Standard QA and review trials tolerate a single pair of bold markers or backticks around the first-line token. They never search free text for a decision. A review may include one exact second line. For an approval, the supported reasons are `All requirements met.` and `No issues found.` For a refusal, they are `Requirements not met.` and `Compatibility regression.` Only a matching reason code is recorded in `review_reason`. Other explanations, conditional decisions and conflicting lines require human attention.
+
+QA accepts plain source or one complete Markdown code block after the header. The opening fence can be bare or labelled `rust`, `js` or `javascript`. Only the outer fence lines and their separating newlines are removed. The existing source checks, including the 32 KiB limit, still apply. A second decision or header on its own line invalidates the response. A standalone `REQUEST_CHANGES` stops QA as a refusal. Guided trials retain their exact-byte protocol. These allowances do not change project runs or delivery approvals.
+
+Create a fresh preview for the updated instructions. Completed trials with the original prompt remain readable. Worker and model comparisons pair only identical input digests. A [guidance comparison](#compare-a-change-to-qa-guidance) deliberately varies the approved instructions.
 
 Read `attempt.txt` and `stages-v1.tsv` beside the preview. The directory uses mode 0700 and files use 0600. A preview alone is no result. `mode=offline` identifies the fixed simulations. In `mode=trial`, `origin=adapter` identifies the selected role's CLI path, including a test double. This does not establish a service request, a model or a charge. Only the selected adapter attempt contributes a [usage row](teams.md#inspect-provider-usage) in `usage-<attempt>.tsv`, including a failed call. Text clients mark all measurements unavailable. Other dispatches are simulated and do not enter provider totals. `client_status` records a return, timeout, unavailable executable or failure. A returned answer can still fail validation. A missing final state means incomplete evidence. No trial retries, switches clients, publishes a patch or grants delivery approval.
+
+### Review a generated QA test
+
+For either standard QA case, append `--keep-test` to both the preview and the authorised trial. This option is incompatible with `--guidance` and other roles. The example creates the preview only.
+
+```sh
+./target/release/factory trial --case qa-order --version 1 --role qa --adapter codex --max-calls 1 --keep-test
+```
+
+Check `retained_test=qa.test` before authorising the invocation as described above. A valid response writes only the extracted source to `target/replays/<attempt>/qa.test`, a private file created without overwriting an existing file. Previous trials cannot recover discarded tests. Keep this untrusted file private. Cleaning the build directory can remove it.
+
+Open the file as plain text with execution disabled. Inspect all code, imports, inputs, expectations and side effects. Check the [correct implementation](../tests/catalogue/inputs.rs) and [faulty replacement](../src/bootstrap/team/replay/fixtures.rs). Reject unsafe or unsuitable tests. Choose the one-based line of the assertion that should catch the defect. For example, if it is line 5, preview the verification below. Neither command contacts an agent.
+
+```sh
+shasum -a 256 "target/replays/$attempt/qa.test"
+./target/release/factory trial verify --attempt "$attempt" --assertion 5
+```
+
+Compare the test digest with `qa_sha256` and check the case, references and line. Only after independent review, use the verification preview's digest to run those exact bytes locally.
+
+```sh
+./target/release/factory trial verify --attempt "$attempt" --assertion 5 --approve '<verification-approval-sha256>'
+```
+
+The original trial approval cannot authorise execution. The command checks private records, the original process, the test digest and the reviewed line again. It runs controls and the test in isolated copies, first on the correct version and then, only on success, on the faulty one. Repeating an approved command reruns these local checks. The verification is separate evidence. It leaves the original attempt, outcome and comparisons unchanged.
+
+| Result | Observation |
+|---|---|
+| `verification=verified` | Both controls pass, the correct version passes and the known defect fails at the reviewed assertion. Exit 0. |
+| `verification=insufficient` | Both versions pass. Exit 1. |
+| `verification=inconclusive` | A control, reference, build or runtime fails, or the failure does not match the reviewed assertion. Exit 1. |
+
+Invalid evidence or a mismatched approval stops before execution with exit 1. Invalid arguments return 2. Run `cargo test --frozen --test replay trial::verify` to check the permissions and private files. After building the host test above, run `./target/replay-host --exact reviewed_qa_trial_requires_the_expected_assertion_on_the_faulty_reference` to exercise both languages with simulated clients.
 
 ### Request a specific model
 
