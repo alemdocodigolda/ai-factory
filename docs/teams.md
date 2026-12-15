@@ -54,6 +54,22 @@ During `factory run`, the existing suite must pass before any provider call. If 
 
 Optional workers must return `APPROVE` followed by one line of actionable text of at most 1,000 UTF-8 bytes without control characters. An unavailable worker, rejection or invalid response stops execution without a review patch. Successful optional notes are untrusted local text in `<role>.txt` within the private run directory. The factory neither executes these notes nor forwards them to other services. A later refusal can leave earlier notes for diagnosis. Decisions appear separately from assignments in `report.txt`. A release note never triggers a commit, push or release. Role guidance influences model behavior. Code independently enforces the file boundaries, test gates and human handoff.
 
+## Require security review for one run
+
+Add `--require-security` immediately after the team selection and before `--accept` or `--plan`. For example, with the three-role team above saved as `security.team`, use the following command only after reviewing the goal, files, test and provider permissions.
+
+```sh
+./target/release/factory run --project . --team security.team --require-security \
+  --accept docs/examples/count.rs --file src/main.rs \
+  "Add factory agents count with no extra arguments to print the registered adapter count and update help."
+```
+
+The option requires an existing Security worker. It never adds one. The default pair stops before tests or worker calls with exit 1, `security_status=missing_worker` and a failed private report. A valid team still skips all run calls when the base already passes. Planning and QA generation remain separate and may already have consumed quota.
+
+A protected proposal goes to Security after the candidate passes and before final review. For startup probes the review covers process lifetime, environment and output privacy. An unavailable worker, refusal or malformed answer stops the run before the reviewer. On success check `security_required=true`, `security_decision=approved`, matching `security_patch_sha256` and `patch_sha256`, and the final reviewer decision. Delivery checks the same evidence against the approved report and actual patch. Any change requires a fresh review. Human approval and publication remain separate.
+
+Omitting the flag preserves the existing team workflow, including any optional Security worker already configured.
+
 ## Run the examples
 
 Build with `cargo build --frozen --release` from the repository root. Check `./target/release/factory agents list` first. The examples below can each invoke both services. The same CLI runs against either project. The positions of the flags are significant. Team and test paths are relative to the caller's working directory. Each `--file` is relative to the project root.
@@ -183,6 +199,25 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 ./target/qa-host host_qa_deadline_in_rust_and_node
 ```
 
+## Record a proposal decision
+
+Open a Human review card for a team proposal from a GitHub issue. For one specific attempt, use `factory board --project . --run factory.Example123 --lang en` with its real run ID. The card gives the recorded Git revision and SHA-256 digests of the candidate and patch. The reviewer’s recommendation comes from an agent. The decision belongs to the operator.
+
+1. In a trusted local project, open `.factory/<run>/report.txt` as plain text with execution disabled. Check the repository, issue, target branch, revision, selected files and tests. Verify the independent test against its recorded digest.
+2. Read `change.patch` as text, compare `base/` and `candidate/` in a trusted viewer and check the patch digest with `shasum -a 256 .factory/<run>/change.patch`. Do not execute files to inspect them. The board reads only reports. Actual copies and patch are verified when you confirm.
+3. Expand **Approve**, **Decline** or **Request changes**. Inspect the displayed command and run exactly one from that project’s root with your trusted Factory executable. The following illustrates its form.
+
+```sh
+factory decide --project . --run factory.Example123 --gate review \
+  --choice changes --confirm 'CHOICE_SHA256'
+```
+
+The confirmation binds the selected action, gate, run ID, local directory identity and report bytes. A copied directory requires a fresh review. The command checks the local base, tested snapshots, selected files, review gates and exact patch using the delivery checks. It creates a private `decision.txt` once with only the run ID, gate, action and digest. A second answer is refused. Reopen or refresh the board to see the local decision. Treat an invalid record as a stop and start a fresh run.
+
+Viewing and confirming cost no provider calls, share no data and execute no project tests. The command relies on the operator's trusted local session. A digest alone cannot authenticate a person or protect against someone able to rewrite or remove local evidence. Protect `.factory/` and saved board pages.
+
+Declining or requesting changes blocks delivery of this run. Start a new run for a revised proposal. Approval leaves the run in human review. Delivery still requires the separate reviewed report digest and explicit commit, push and draft PR flags below. That command checks the live issue and revision again and can send code and metadata to GitHub. An existing CLI-only workflow without a recorded decision keeps its original approvals. No local decision confirms publication or merge.
+
 ## Deliver an approved issue run
 
 Only an issue run ending in `review_required` is eligible. A role's approval does not grant Git or GitHub permissions. Keep `.factory/` private. Use a trusted local machine, repository, Git configuration, hooks and executables. The checks detect drift in reviewed data. A local user who can forge artifacts and supply a new approval can bypass that trust boundary.
@@ -255,3 +290,16 @@ Codex proposed changes and Claude Code approved both diffs. The CLI case preserv
 The V0.7 factory generated the catalogue and team command routing in `src/main.rs`. Its independent CLI test failed on the base, passed on the candidate and became a regression test after inspection. The installed V0.8 binary listed all roles and both templates in an empty directory without providers on PATH.
 
 A separate V0.8 exercise selected product and engineering through Codex, then security and review through Claude Code. The proposed `agents count` command preserved the 57 existing tests and satisfied the independent case. Replaying the candidate offline returned `already_satisfied`. This exercise stays outside the shipped changes. The JavaScript example also passed with simulated providers using the two-role and seven-role presets. The full seven-role configuration has only been exercised with simulated providers.
+
+## Inspect stage timings
+
+Inspect the private directory of a team plan or run. Each has a separate `stages-v1.tsv` file. Each QA generation attempt that starts a worker creates its own `qa-<attempt>.tsv` beside the plan. These local files have mode 0600. A failed planning attempt can now leave a directory with stage evidence but no approved plan. There is no change to the single-agent pilot.
+
+The first row contains four tab-separated fields, the literal v1, the phase (plan, qa or run), the local attempt ID and the originating plan ID or a dash for manual runs. Use the exact IDs rather than timestamps to match retries. The reviewed plan and test digests in existing files remain authoritative.
+
+- A begin row records the stage (base, candidate or worker), role and adapter. Checks use a dash for each worker field. Only role and adapter IDs from the built-in catalogues are written.
+- The next end row holds ok or failed and elapsed whole milliseconds from a monotonic clock. The elapsed time includes the operation and validation of its result. A successful base check with unmet acceptance is expected progress. A rejected proposal or invalid worker decision fails its stage.
+- A zero means the measured interval was below one millisecond. When the base already satisfies acceptance, skip rows identify workers and candidate checks with no duration. An interrupted begin has no matching end and remains incomplete. An absent stage has no measured time.
+- Each operation has its own timer. Human approval waits, argument validation and time between commands are excluded. Recording failures stop the operation. Only stages actually entered have a begin row.
+
+The workflow bounds the number of rows by the fixed role list and two check stages. There are no free-text fields, sources, prompts or raw replies. Treat older runs without this file and malformed records as missing evidence. Timings are never read as approval, delivery instructions or test results. Deleting these private metrics does not change the report or plan digests.
