@@ -24,10 +24,19 @@ use std::{
 };
 use task::Task;
 pub use team::board::board;
-pub use team::delivery::deliver;
+pub use team::eligibility::{eligible, recommend};
 pub use team::feedback;
 pub use team::plan::plan;
+pub use team::stops::explain;
 use validate::ResultSet;
+
+pub fn approval(command: &str, args: &[OsString]) -> ExitCode {
+    match command {
+        "decide" => team::board::decide(args),
+        "deliver" => team::delivery::deliver(args),
+        _ => ExitCode::from(2),
+    }
+}
 
 pub fn agent_ids() -> impl Iterator<Item = &'static str> {
     AGENTS.iter().map(|adapter| adapter.id)
@@ -56,7 +65,7 @@ pub fn start(args: Vec<OsString>) -> ExitCode {
         .get(2)
         .is_some_and(|arg| arg == "--team" || arg == "--preset")
     {
-        return team::start(&args);
+        return team::start(args);
     }
     let [project, path, agent, id, goal] = args.as_slice() else {
         return ExitCode::from(2);
