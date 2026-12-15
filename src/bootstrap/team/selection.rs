@@ -48,6 +48,9 @@ fn launch(s: Selection<'_>, hash: &str) -> io::Result<()> {
     };
     let outcome = execute(s.root, s.job, approval);
     record::finish(&mut file, s.root, &outcome)?;
+    if let Some(approval) = s.guidance {
+        approval.record(s.root, hash, &mut file)?;
+    }
     outcome
 }
 
@@ -210,6 +213,7 @@ mod tests {
             max_calls: 2,
             context_sha256: "b".repeat(64),
             selection_sha256: "c".repeat(64),
+            guidance: None,
         };
         let mut receipt = Vec::new();
         record::start(&mut receipt, &selection).unwrap();

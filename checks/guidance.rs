@@ -19,7 +19,7 @@ fn private(p: &Project, name: &str, text: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-fn prepare_revision(p: &Project) -> String {
+fn prepare_revision(p: &Project, origin: &str) -> String {
     let id = prepare(p, "qa-deadline");
     node(p);
     let first = execute(p, &id, "qa-deadline");
@@ -41,7 +41,7 @@ fn prepare_revision(p: &Project) -> String {
     let second = execute(p, &other, "qa-order");
     let report = digest(&p.report());
     let plan = format!(
-        "origin=simulated\nwithheld_when_drafting=true\ncurrent={CURRENT}\nproposed={PROPOSED}\ntarget=qa-deadline\t{ID}\t{report}\t{id}\t{}\nreserved=qa-order\t{ID}\t{report}\t{other}\t{}\n",
+        "origin={origin}\nwithheld_when_drafting=true\ncurrent={CURRENT}\nproposed={PROPOSED}\ntarget=qa-deadline\t{ID}\t{report}\t{id}\t{}\nreserved=qa-order\t{ID}\t{report}\t{other}\t{}\n",
         field(&first, "attempt="),
         field(&second, "attempt=")
     );
@@ -50,11 +50,18 @@ fn prepare_revision(p: &Project) -> String {
     plan
 }
 
-fn invoke(p: &Project, args: &[&str], code: i32) -> String {
+fn output(p: &Project, args: &[&str], code: i32) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_factory"))
         .current_dir(&p.0)
         .env("PATH", &p.0)
-        .env("FACTORY_USAGE", "structured")
+        .env(
+            "FACTORY_USAGE",
+            if args[0] == "plan" {
+                "text"
+            } else {
+                "structured"
+            },
+        )
         .args(args)
         .output()
         .unwrap();
@@ -66,14 +73,20 @@ fn invoke(p: &Project, args: &[&str], code: i32) -> String {
     for note in [
         "PRIVATE_NOTE",
         "ORDER_NOTE",
-        CURRENT,
-        PROPOSED,
         "assert.deepEqual",
         "true, 2500",
     ] {
         assert!(!data.contains(note));
     }
     assert_eq!(out.status.code(), Some(code), "{data}");
+    data
+}
+
+fn invoke(p: &Project, args: &[&str], code: i32) -> String {
+    let data = output(p, args, code);
+    for note in [CURRENT, PROPOSED] {
+        assert!(!data.contains(note));
+    }
     data
 }
 
@@ -149,17 +162,18 @@ fn trial(p: &Project, case: &str, side: &str, n: u8, answer: &str) -> String {
     let data = fs::read_to_string(&usage).unwrap();
     fs::write(&usage, data.replace("\t-\t-\n", "\t1.00\tUSD\n")).unwrap();
     format!(
-        "{id}\t{}\t{}\t{}\t{n}\tsimulated\n",
+        "{id}\t{}\t{}\t{}\t{n}\t{}\n",
         digest(&dir.join("attempt.txt")),
         digest(&usage),
-        "a".repeat(64)
+        "a".repeat(64),
+        field(&preview, "guidance_origin=")
     )
 }
 
 #[test]
 fn revision_compares_independent_cases_and_never_activates_a_simulation() {
     let p = Project::new();
-    let plan = prepare_revision(&p);
+    let plan = prepare_revision(&p, "simulated");
     let mut args = args("qa-deadline", "current");
     let mut unbound = args.clone();
     unbound.drain(11..13);
@@ -230,6 +244,14 @@ fn revision_compares_independent_cases_and_never_activates_a_simulation() {
     ] {
         assert!(out.contains(expected), "{out}");
     }
+    let mut review = COMPARE;
+    review[..2].copy_from_slice(&["guidance", "--plan"]);
+    assert_eq!(invoke(&p, &review, 1), "guidance=unavailable\n");
+    let mut approval = review.to_vec();
+    let key = "a".repeat(64);
+    approval.extend(["--approve", &key]);
+    assert_eq!(invoke(&p, &approval, 1), "guidance=unavailable\n");
+    assert!(!p.0.join(".factory/guidance-qa-deadline.tsv").exists());
     let mut plain = COMPARE;
     plain[1] = "--role";
     plain[2] = "qa";
@@ -304,5 +326,159 @@ fn revision_compares_independent_cases_and_never_activates_a_simulation() {
             .lines()
             .count(),
         12
+    );
+}
+
+#[test]
+fn guidance_preview_never_creates_a_journal_before_an_explicit_decision() {
+    // Exercise the operator declaration with fresh synthetic records only.
+    // The temporary PATH contains a counting client double, never a provider.
+    let p = Project::new();
+    prepare_revision(&p, "live");
+    let (mut before, mut after) = (String::new(), String::new());
+    for i in 1..=2 {
+        before += &trial(&p, "qa-deadline", "current", i, "BAD");
+        before += &trial(&p, "qa-order", "current", i, &reply("ORDER"));
+        after += &trial(&p, "qa-deadline", "proposed", i, &reply("DEADLINE"));
+        after += &trial(&p, "qa-order", "proposed", i, &reply("ORDER"));
+    }
+    private(&p, "before", &before);
+    private(&p, "after", &after);
+    let mut args = COMPARE.to_vec();
+    args[..2].copy_from_slice(&["guidance", "--plan"]);
+    let journal = p.0.join(".factory/guidance-qa-deadline.tsv");
+    let preview = output(&p, &args, 0);
+    assert_eq!(field(&preview, "guidance="), "optional");
+    assert_eq!(field(&preview, "origin="), "live_declared");
+    assert_eq!(field(&preview, "reason="), "target_gain");
+    assert_eq!(field(&preview, "current="), CURRENT);
+    assert_eq!(field(&preview, "proposed="), PROPOSED);
+    assert_eq!(field(&preview, "replaces="), "-");
+    assert!(!journal.try_exists().unwrap());
+    assert_eq!(output(&p, &args, 0), preview);
+    let token = field(&preview, "review_sha256=");
+    args.extend(["--automatic", token]);
+    invoke(&p, &args, 2);
+    assert!(!journal.try_exists().unwrap());
+    args[7] = "--approve";
+    let decision = invoke(&p, &args, 0);
+    assert_eq!(field(&decision, "guidance="), "approve");
+    let id = field(&decision, "approval_sha256=");
+    let saved = fs::read(&journal).unwrap();
+    let next = output(&p, &args[..7], 0);
+    assert_eq!(field(&next, "replaces="), id);
+    assert_ne!(field(&next, "review_sha256="), token);
+    assert_eq!(invoke(&p, &args, 1), "guidance=unavailable\n");
+    assert_eq!(fs::read(&journal).unwrap(), saved);
+    assert_eq!(
+        fs::read_to_string(p.0.join("claude.calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        8
+    );
+    check_selected_use(&p, id, &journal);
+}
+
+fn check_selected_use(p: &Project, approval: &str, journal: &Path) {
+    // The test PATH contains only the project fixtures, including git and gh.
+    fs::create_dir_all(p.0.join("src/doctor")).unwrap();
+    fs::create_dir(p.0.join("tests")).unwrap();
+    for file in [
+        "Cargo.lock",
+        "README.md",
+        "src/main.rs",
+        "src/doctor/tools.rs",
+    ] {
+        private(p, file, "");
+    }
+    private(p, "issue", "team/tool\nmain\nabc\n13\nCheck the deadline\n");
+    private(
+        p,
+        "team",
+        &format!(
+            "product p codex\narchitect a codex\nengineer e codex\nqa qa-01 claude | {CURRENT}\nreviewer r claude\n"
+        ),
+    );
+    for (name, body) in [
+        (
+            "git",
+            r#"case "$*" in
+        "rev-parse HEAD") echo abc;;
+        "remote get-url --all origin") echo https://github.com/team/tool.git;;
+        "rev-parse --show-prefix"|"status --porcelain --untracked-files=no"|"ls-files --others -- src tests") ;;
+        *) exit 1;;
+        esac"#,
+        ),
+        ("gh", "/bin/cat issue"),
+        (
+            "codex",
+            r#"read -r role
+        /bin/cat >/dev/null
+        case "$role" in
+        "Role: Product Engineer") printf 'APPROVE\nCheck time';;
+        "Role: Software Architect") printf 'APPROVE\nsrc/doctor/tools.rs';;
+        *) exit 1;;
+        esac"#,
+        ),
+    ] {
+        let path = p.0.join(name);
+        fs::write(&path, format!("#!/bin/sh\nset -eu\n{body}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let plan = "plan --project . --profile rust --team team --issue 13";
+    let out = invoke(p, &plan.split_ascii_whitespace().collect::<Vec<_>>(), 0);
+    let path = Path::new(field(&out, "Plano: "));
+    let id = path
+        .parent()
+        .unwrap()
+        .file_name()
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let hash = field(&out, "plan_sha256=");
+    let request = format!(
+        "preview qa --lang en --baseline full --max-calls 1 \
+         --allow claude@Anthropic --limit claude@Anthropic --model qa=claude-sonnet-4-6 \
+         --issue-file issue --guidance qa-deadline {approval} {PLAN} before after \
+         -- --project . --team team --plan {id} --approve {hash}"
+    );
+    let mut args = request.split_ascii_whitespace().collect::<Vec<_>>();
+    let preview = output(p, &args, 0);
+    assert_eq!(field(&preview, "guidance_approval_sha256="), approval);
+    assert_eq!(fs::read_to_string(journal).unwrap().lines().count(), 1);
+    let key = field(&preview, "selection_sha256=");
+    args.splice(..1, ["select", "--approve", key]);
+    private(
+        p,
+        "claude.answer",
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"ACCEPTANCE\n#[test] fn deadline() {}","modelUsage":{"claude-sonnet-4-6":{"outputTokens":2}}}"#,
+    );
+    let done = output(p, &args, 0);
+    let review = digest(&p.0.join(path.with_file_name("review.txt")));
+    assert!(done.contains(&format!("review_sha256={review}")));
+    let sent = fs::read_to_string(p.0.join("claude.input")).unwrap();
+    assert_eq!(sent.matches(PROPOSED).count(), 1);
+    for data in [
+        CURRENT,
+        approval,
+        "PRIVATE_NOTE",
+        "ORDER_NOTE",
+        "assert.deepEqual",
+    ] {
+        assert!(!sent.contains(data));
+    }
+    let receipt = p.0.join(format!(".factory/selection-{key}.tsv"));
+    let history = fs::read_to_string(journal).unwrap();
+    assert_eq!(history.lines().count(), 2);
+    assert!(history.contains(&format!("\tuse\t{approval}\t{key}\t{}\t", digest(&receipt))));
+    output(p, &args, 1);
+    assert_eq!(fs::read_to_string(journal).unwrap(), history);
+    assert_eq!(
+        fs::read_to_string(p.0.join("claude.calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        9
     );
 }

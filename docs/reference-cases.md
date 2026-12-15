@@ -390,3 +390,37 @@ Assign repetition numbers before testing. Collect at least two complete pairs pe
 - Exit 0 means the comparison ran. Missing, stale, unpaired, conflicting or insufficient evidence yields an inconclusive verdict and exit 1. Invalid arguments exit 2. A verdict never grants approval. The command leaves the prior instructions in place and prints `activated=false`.
 
 To reproduce the simulation only, run `./target/qualify-host guidance::` after the host build above. The test uses temporary projects and a fake client. It demonstrates a gain, a tied total with a new failure, a process violation and a test missing its final LF.
+
+## Approve optional QA guidance
+
+A comparison never switches the team. To make one reviewed revision available, run the following command at the Factory root, using the same project plan, paired manifests and saved trials as above.
+
+```sh
+factory guidance --plan "$plan" --left current.tsv --right proposed.tsv
+```
+
+Only `guidance=improved` can produce a review. The command repeats the comparison locally, displays the exact current and proposed instructions, the two cases, the reason, the model and the hashes of the project, worker, revision and manifests. Inspect `replaces` for the currently approved version of this task. A dash means none. Keep the output private. A missing, conflicting, stale, simulated or unverified comparison gives `guidance=unavailable` and exit 1.
+
+After human review, repeat that command with **one** choice.
+
+- `--approve "$review_sha256"` makes this version available for explicit selection and prints a fresh `approval_sha256`. It supersedes any approval shown by `replaces`.
+- `--decline "$review_sha256"` declines the proposal and clears the approval shown by `replaces`. Omit the decision entirely to keep the current approval available.
+- To withdraw an existing approval without its evidence files, use `factory guidance --project "$project" --withdraw "$approval_sha256"`. To restore a previous version, review and approve its original files again. Prior selection hashes stay invalid.
+
+### Select the instruction for one stage
+
+Follow the [stage preview](preview.md) with an approved plan for the matching task. The guidance plan above and the task plan below are separate files. The operator confirms the meaning of the task. The Factory also requires the same project, QA worker `qa-01`, client identity, pinned model and exact prior note. The plan must select only `src/doctor/tools.rs` for Rust `qa-deadline` or `src/catalog.mjs` for Node `qa-order`. The reserved case cannot substitute for the target. For example, with `qa qa-01 claude | Inspect the visible contract.` in a valid team, use the same explicit model and client configuration as the trials.
+
+```sh
+FACTORY_USAGE=structured factory preview qa --lang en --baseline full --max-calls 1 \
+  --allow claude@Anthropic --limit claude@Anthropic --model qa=claude-sonnet-4-6 \
+  --issue-file "$issue_file" \
+  --guidance qa-deadline "$approval_sha256" "$plan" current.tsv proposed.tsv -- \
+  --project "$project" --team "$team" --plan "$task_id" --approve "$task_plan_sha256"
+```
+
+Inspect the exact change. To authorise **one** invocation, replace `preview` with `select --approve "$selection_sha256"` and keep all other arguments and settings. This can incur costs. Evidence and limits are checked again. The worker receives only the approved note in the normal QA prompt. The generated test still requires review. Omitting `--guidance` leaves the configured team unchanged. A rejected request stops before a client call and never switches versions.
+
+The private project journal `.factory/guidance-<target>.tsv` links decisions and confirmed uses by SHA-256. A confirmed model response counts as a use even if the subsequent QA step fails. A missing receipt gives no evidence of use. Withdrawal preserves past receipts. Keep the original plans, private records and manifests. Integrity checks detect edited or reordered rows, but a person able to replace the entire local history can restore an older copy. The trial origin is an operator declaration. Confirm provider provenance independently.
+
+Run `cargo test --frozen guidance` and the host simulation above to check the decision rules and refusals offline. The positive decision tests use controlled inputs and a counting double. They never promote a simulated comparison.

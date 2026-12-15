@@ -59,7 +59,7 @@ pub(in crate::bootstrap::team) fn options(
 pub(in crate::bootstrap::team) struct Plan {
     pub(in crate::bootstrap::team) inputs: Inputs,
     goal: String,
-    selected: Files,
+    pub(in crate::bootstrap::team) selected: Files,
     pub(in crate::bootstrap::team) digest: String,
 }
 

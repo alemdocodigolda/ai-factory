@@ -15,6 +15,7 @@ mod input;
 mod metrics;
 pub(in crate::bootstrap::team) mod models;
 mod revisions;
+pub(super) use revisions::assess;
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -69,8 +70,8 @@ type Rows = BTreeMap<Key, Trial>;
 
 fn compare(role: &str, left: &Path, right: &Path) -> Result<bool> {
     let mut ids = BTreeSet::new();
-    let (a, wa, source) = input::read(left, "left", role, &mut ids, None)?;
-    let (b, wb, other) = input::read(right, "right", role, &mut ids, None)?;
+    let (a, wa, source) = input::read(left, "left", role, &mut ids)?;
+    let (b, wb, other) = input::read(right, "right", role, &mut ids)?;
     if source != other {
         return Err("mixed_origin");
     }

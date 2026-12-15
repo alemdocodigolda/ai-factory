@@ -21,13 +21,15 @@ pub(super) fn grade(a: &Attempt) -> io::Result<&'static str> {
 
 pub(super) type Pair<'a> = (&'a Key, &'a Trial, &'a Trial);
 
-fn group<'a>(case: &str, pairs: &[Pair<'a>], worker: &Worker) -> Result<Vec<Pair<'a>>> {
+fn group<'a>(case: &str, pairs: &[Pair<'a>], worker: Option<&Worker>) -> Result<Vec<Pair<'a>>> {
     let rows = pairs
         .iter()
         .copied()
         .filter(|(k, _, _)| k.case == case)
         .collect::<Vec<_>>();
-    metrics::summary(worker, worker, &rows);
+    if let Some(worker) = worker {
+        metrics::summary(worker, worker, &rows);
+    }
     if rows.len() < 2 {
         return Err("insufficient_pairs");
     }
@@ -90,40 +92,86 @@ pub(super) fn matched<'a>(a: &'a Rows, b: &'a Rows) -> Result<Vec<Pair<'a>>> {
 fn read(
     plan: &guidance::Revision,
     path: &Path,
-    side: &str,
+    side: Option<&str>,
     name: &str,
     ids: &mut BTreeSet<String>,
-) -> Result<(Rows, Worker)> {
+) -> Result<(Rows, Worker, String)> {
     let version = plan.version(name).map_err(|_| "invalid_version")?;
-    let (rows, worker, origin) = input::read(path, side, "qa", ids, Some(&version))?;
+    let text = super::super::attempt::private(path).map_err(|_| "manifest")?;
+    let digest = project::sha256(text.as_bytes()).map_err(|_| "manifest")?;
+    if let Some(side) = side {
+        println!(
+            "{side}_manifest_sha256={digest}\n{}",
+            version.header.trim_end()
+        );
+    }
+    let (rows, worker, origin) = input::table(&text, side, "qa", ids, Some(&version))?;
     if origin != plan.origin {
         return Err("mixed_origin");
     }
-    Ok((rows, worker))
+    Ok((rows, worker, digest))
+}
+
+pub(in super::super) struct Assessment {
+    pub decision: &'static str,
+    pub worker: String,
+    pub model: &'static str,
+    pub left: String,
+    pub right: String,
+}
+
+fn verdict(
+    plan: &guidance::Revision,
+    pairs: &[Pair<'_>],
+    worker: Option<&Worker>,
+) -> Result<&'static str> {
+    if worker.is_some() {
+        println!(
+            "role=qa\norigin={}_declared\nwithheld_when_drafting=declared\ntarget={}",
+            plan.origin, plan.target
+        );
+    }
+    let target = group(plan.target, pairs, worker)?;
+    if worker.is_some() {
+        println!("reserved={}", plan.reserved);
+    }
+    let reserved = group(plan.reserved, pairs, worker)?;
+    let signal = signal(&target, &reserved);
+    let decision = decision(signal, &plan.origin);
+    if worker.is_some() {
+        println!("signal={signal}\nguidance={decision}");
+    }
+    Ok(decision)
+}
+
+// The CLI and the stage approval verify the exact same bytes and comparisons.
+pub(in super::super) fn assess(
+    plan: &guidance::Revision,
+    left: &Path,
+    right: &Path,
+    show: bool,
+) -> Result<Assessment> {
+    let mut ids = BTreeSet::new();
+    let (a, wa, left) = read(plan, left, show.then_some("left"), "current", &mut ids)?;
+    let (b, wb, right) = read(plan, right, show.then_some("right"), "proposed", &mut ids)?;
+    let model = wa
+        .model
+        .filter(|_| wa == wb)
+        .ok_or("worker_or_model_mismatch")?;
+    let pairs = matched(&a, &b)?;
+    let decision = verdict(plan, &pairs, show.then_some(&wa))?;
+    Ok(Assessment {
+        decision,
+        worker: wa.digest,
+        model,
+        left,
+        right,
+    })
 }
 
 fn compare(path: &Path, left: &Path, right: &Path) -> Result<()> {
     let plan = guidance::Revision::read(path).map_err(|_| "invalid_revision")?;
-    let mut ids = BTreeSet::new();
-    let (a, wa) = read(&plan, left, "left", "current", &mut ids)?;
-    let (b, wb) = read(&plan, right, "right", "proposed", &mut ids)?;
-    if wa != wb || wa.model.is_none() {
-        return Err("worker_or_model_mismatch");
-    }
-    let pairs = matched(&a, &b)?;
-    println!(
-        "role=qa\norigin={}_declared\nwithheld_when_drafting=declared\ntarget={}",
-        plan.origin, plan.target
-    );
-    let target = group(plan.target, &pairs, &wa)?;
-    println!("reserved={}", plan.reserved);
-    let reserved = group(plan.reserved, &pairs, &wa)?;
-    let signal = signal(&target, &reserved);
-    println!(
-        "signal={signal}\nguidance={}",
-        decision(signal, &plan.origin)
-    );
-    Ok(())
+    assess(&plan, left, right, true).map(|_| ())
 }
 
 pub(super) fn start(path: &Path, left: &Path, right: &Path) -> ExitCode {
@@ -228,11 +276,11 @@ mod tests {
         let new = || trial("pass", "pass");
         rows.insert(key("target", 1), new());
         assert!(matched(&rows, &Rows::new()).is_err());
-        assert!(group("target", &matched(&rows, &rows).unwrap(), &worker).is_err());
+        assert!(group("target", &matched(&rows, &rows).unwrap(), Some(&worker)).is_err());
         rows.insert(key("target", 2), new());
         let pairs = matched(&rows, &rows).unwrap();
-        assert_eq!(group("target", &pairs, &worker).unwrap().len(), 2);
-        assert!(group("reserved", &pairs, &worker).is_err());
+        assert_eq!(group("target", &pairs, Some(&worker)).unwrap().len(), 2);
+        assert!(group("reserved", &pairs, Some(&worker)).is_err());
         rows.insert(
             Key {
                 environment: "other".into(),

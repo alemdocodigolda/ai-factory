@@ -1,15 +1,22 @@
 use super::super::{evidence::field, feedback};
 use super::*;
 
-pub(super) struct Revision {
-    text: String,
-    project: String,
+mod approval;
+mod history;
+mod stage;
+pub(in crate::bootstrap) use approval::start;
+pub(in crate::bootstrap::team) use history::{Usage, usage};
+pub(in crate::bootstrap::team) use stage::{Lease, select};
+
+pub(in crate::bootstrap::team) struct Revision {
+    pub(in crate::bootstrap::team) text: String,
+    pub(in crate::bootstrap::team) project: String,
     pub origin: String,
     pub target: &'static str,
     pub reserved: &'static str,
 }
 
-pub(super) struct Version<'a> {
+pub(in crate::bootstrap::team) struct Version<'a> {
     revision: &'a Revision,
     pub header: String,
     note: String,
