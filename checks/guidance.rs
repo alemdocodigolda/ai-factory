@@ -174,6 +174,20 @@ fn trial(p: &Project, case: &str, side: &str, n: u8, answer: &str) -> String {
 fn revision_compares_independent_cases_and_never_activates_a_simulation() {
     let p = Project::new();
     let plan = prepare_revision(&p, "simulated");
+    let follow = invoke(
+        &p,
+        &[
+            "feedback",
+            "--project",
+            ".",
+            "--follow-up",
+            PLAN,
+            "--pairs",
+            "missing",
+        ],
+        1,
+    );
+    assert_eq!(follow, "follow_up=inconclusive\nreason=revision\n");
     let mut args = args("qa-deadline", "current");
     let mut unbound = args.clone();
     unbound.drain(11..13);

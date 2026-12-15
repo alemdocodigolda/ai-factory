@@ -149,6 +149,20 @@ impl Version<'_> {
 }
 
 #[cfg(test)]
+pub(in crate::bootstrap::team) fn simulated_uses(root: &Path, keys: &[&str]) {
+    let fixture = approval::fixture(root, "Check edges.");
+    let id = fixture.decide_now("approve");
+    let mut log = history::History::open(root, fixture.plan.target, false).unwrap();
+    for key in keys {
+        let record = fs::read(root.join(".factory").join(format!("selection-{key}.tsv"))).unwrap();
+        let digest = project::sha256(&record).unwrap();
+        log.append("use", &format!("{id}\t{key}\t{digest}"))
+            .unwrap();
+    }
+    log.append("withdraw", &id).unwrap();
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

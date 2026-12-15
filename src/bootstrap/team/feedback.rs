@@ -1,6 +1,6 @@
 mod cases;
 mod history;
-mod recurring;
+pub(super) mod recurring;
 pub(super) use cases::qualified;
 
 use super::{
@@ -18,12 +18,24 @@ use std::{
     process::ExitCode,
 };
 
-pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>] | --qualify <case-or-draft> [--execute <approval-sha256> | --reuse <attempt-id>])";
+pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --follow-up <plan> --pairs <path>\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>] | --qualify <case-or-draft> [--execute <approval-sha256> | --reuse <attempt-id>])";
 const MAX_LOG: u64 = 1_048_576;
 
 pub fn start(args: &[OsString]) -> ExitCode {
     if let [project, root, action] = args {
         return recurring::start(project, root, action);
+    }
+    if let [project, root, flag, plan, pairs, path] = args
+        && flag == "--follow-up"
+    {
+        if project != "--project" || pairs != "--pairs" {
+            return ExitCode::from(2);
+        }
+        return super::board::efficiency::follow_up::start(
+            Path::new(root),
+            Path::new(plan),
+            Path::new(path),
+        );
     }
     for_run(args)
 }
@@ -267,4 +279,9 @@ pub(super) fn select(root: &Path, run: &str, hash: &str) -> io::Result<(PathBuf,
         format!("project_sha256={project}\trun={run}\treport_sha256={hash}\tstatus=pending_review");
     let report = check_report(root, run, hash)?;
     Ok((dir, scope, report))
+}
+
+#[cfg(test)]
+pub(super) fn simulated_feedback(dir: &Path, scope: &str, data: &str) -> String {
+    save(dir, scope, data).unwrap()
 }

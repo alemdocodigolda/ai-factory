@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a local QA follow-up report that separates verified repeat observations, clean checks and missing evidence for an explicitly selected instruction version.
+
 - Added local review, approval and withdrawal of improved QA guidance. Each stage still requires an explicit selection and separate approval.
 
 - Added `factory compare --project` for two explicitly selected local attempts. It reconciles dispatches, timings and evidenced costs, flags regressions and keeps human acceptance separate.

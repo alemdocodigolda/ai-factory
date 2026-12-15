@@ -12,7 +12,7 @@ pub(in super::super) struct Attempt<'a> {
     pub stages: String,
 }
 
-pub(super) fn private(path: &Path) -> io::Result<String> {
+pub(in crate::bootstrap::team) fn private(path: &Path) -> io::Result<String> {
     let metadata = path.symlink_metadata()?;
     require(
         metadata.mode() & 0o077 == 0 && metadata.nlink() == 1 && metadata.len() <= 65536,
