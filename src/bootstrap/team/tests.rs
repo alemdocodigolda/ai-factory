@@ -200,6 +200,7 @@ fn swaps_adapters_and_stops_for_human_review() {
         "reviewer=qa-1 codex OpenAI",
         "base_passed=3\nbase_satisfied=false",
         "candidate_passed=3\ncandidate_satisfied=true",
+        "quality=unsupported",
         "review=approved",
         "patch_sha256=",
     ] {

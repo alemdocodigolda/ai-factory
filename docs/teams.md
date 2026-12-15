@@ -186,6 +186,33 @@ The input goal can contain 1 to 2,000 UTF-8 bytes after trimming. Select existin
 
 The engineer returns complete replacement files bounded by `FILE src/path` and `END FILE` lines. The response is limited to 64 KiB. Only a nonempty change within the selected set can reach validation. The model cannot select commands, change the test file or edit the original checkout. Build and test processes run under the macOS sandbox with a cleared environment, read-only snapshot, temporary build area and no network permission. Each check process has a 90-second limit. Each provider invocation has a 180-second limit. This profile depends on the macOS sandbox and installed toolchain. It is intended for trusted projects. It does not provide a VM, a resource quota or protection against a malicious local user.
 
+## Check a Rust proposal
+
+After the existing suite and independent case pass on a changed Rust team proposal, the coordinator automatically checks its quality before review. No extra worker is dispatched. A base that already satisfies the case has no candidate to measure. The earlier single-agent pilot has no delivery path. The Node test profile remains available and reports `quality=unsupported` because these analyzers are configured for Rust only.
+
+The local tools must already be present on the trusted Mac. This profile uses Homebrew Cargo and Python 3.12 in `/opt/homebrew/bin`, matching LLVM tools under `/opt/homebrew/opt/llvm/bin`, and the Crapper, Dryer and Mutator Python packages under `~/tools/<tool>/src/<tool>`. The existing Crapper virtual environment supplies `tree_sitter` and `tree_sitter_language_pack` in `.venv/lib/python3.12/site-packages`. The latter needs its existing v1.28.0 manifest and Rust grammar under `~/Library/Caches/tree-sitter-language-pack/`. The coordinator copies these inputs into a private directory. It never runs installation wrappers or looks for tools in the checkout.
+
+1. The coordinator builds the candidate and reviewed acceptance test together with Rust coverage instrumentation. A fresh `cargo test --frozen` must reproduce the existing count plus one. Only this build's artifacts and LLVM profiles feed the analysis.
+2. Crapper scores functions intersecting the changed lines. The report records their count, lowest measured coverage percentage and highest CRAP score. Dryer compares forms, including small functions, with the other Rust sources under `src/`. Only pairs touching changed lines and scoring at least 0.8 count.
+3. Mutator identifies changed sites and generates replacements for covered sites. The coordinator runs the same frozen suite and acceptance test in a separate read-only copy per replacement, one at a time. Only an observed failing test kills a mutation. A compile error or timeout invalidates the measurement. Build, coverage test and analysis each have a 90-second limit. All mutation tests together have a 90-second budget.
+4. The private report records the executed, killed, surviving and uncovered counts and binds the measurements to the base, candidate and acceptance SHA-256 values. The [local board](../README.md#follow-local-tasks) shows validated numeric summaries. Neither raw diagnostics nor source text enter the quality fields.
+
+| Quality result | Meaning for Rust delivery |
+|---|---|
+| `passed` | At least one measured function, positive coverage, maximum CRAP strictly below 10, zero candidate pairs and at least one executed mutation. Every mutation was killed and none was uncovered. |
+| `failed` | Maximum CRAP at least 10. |
+| `review` | Duplication, surviving mutations or uncovered sites need investigation. |
+| `unavailable` | Missing or incompatible tools, incomplete evidence, empty measurements, zero coverage or execution error. |
+
+A human can still inspect a patch when checks remain unresolved. `review_required` alone does not permit delivery. Rust delivery revalidates the counts, thresholds and digests before Git or GitHub publication. Old reports without the required evidence remain readable but cannot authorize a Rust delivery. Correct the problem and run a fresh proposal. Review the inputs and any provider costs before repeating the run.
+
+To verify the installed tools with simulated workers and real Rust checks, build the release binary first, then run
+
+```sh
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/quality_host.rs -o target/quality-host
+./target/quality-host
+```
+
 ## Decide on a result
 
 A malformed invocation exits with 2. A failed preflight or run exits with 1. Once a run starts, inspect `report.txt` under the printed private directory. The report stores worker identities, profile, SHA-256 digests, attempted roles, test counts, acceptance results and elapsed time. It omits the goal and raw responses. The copies and diff can contain sensitive code. Keep `.factory/` out of version control in each project.

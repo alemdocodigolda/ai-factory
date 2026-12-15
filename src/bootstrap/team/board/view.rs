@@ -1,4 +1,4 @@
-use super::report::{Attempt, State};
+use super::report::{Attempt, Quality, State};
 
 type Label = fn(&'static str, &'static str) -> &'static str;
 
@@ -103,6 +103,42 @@ fn history(runs: &[Attempt], t: Label) -> String {
     }).collect()
 }
 
+fn results(quality: &Quality, t: Label) -> [String; 3] {
+    let pending = match quality {
+        Quality::Missing => t("Por avaliar", "Not assessed"),
+        Quality::Unsupported => t("Perfil não suportado", "Unsupported profile"),
+        Quality::Unavailable => t("Indisponível", "Unavailable"),
+        Quality::Measured(q) => {
+            return [
+                format!(
+                    "{} {} · {}% · CRAP {}",
+                    t("Funções", "Functions"),
+                    q.functions,
+                    q.coverage,
+                    q.crap
+                ),
+                format!(
+                    "{} {}",
+                    t("Pares suspeitos", "Candidate pairs"),
+                    q.duplicates
+                ),
+                format!(
+                    "{} {} · {} {} · {} {} · {} {}",
+                    t("Executadas", "Executed"),
+                    q.killed + q.survived,
+                    t("Detetadas", "Killed"),
+                    q.killed,
+                    t("Sobreviventes", "Survived"),
+                    q.survived,
+                    t("Sem cobertura", "Uncovered"),
+                    q.uncovered
+                ),
+            ];
+        }
+    };
+    std::array::from_fn(|_| pending.to_owned())
+}
+
 fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
     let run = &runs[0];
     let acceptance = match (run.state, run.acceptance) {
@@ -126,10 +162,10 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
         .iter()
         .map(|(key, value)| format!("<div><dt>{key}</dt><dd>{value}</dd></div>"))
         .collect();
-    let pending = t("Por avaliar", "Not assessed");
     let quality: String = ["Crapper", "Dryer", "Mutator"]
         .iter()
-        .map(|name| format!("<div><dt>{name}</dt><dd>{pending}</dd></div>"))
+        .zip(results(&run.quality, t))
+        .map(|(name, result)| format!("<div><dt>{name}</dt><dd>{result}</dd></div>"))
         .collect();
     format!(
         r#"<dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>

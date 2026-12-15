@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added automatic Crapper, Dryer and Mutator checks for changed Rust team proposals. The local board shows numeric summaries and delivery requires passing evidence for the reviewed candidate and test.
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.
 
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.

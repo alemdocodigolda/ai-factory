@@ -184,7 +184,11 @@ fn verified_patch(dir: &Path, report: &str, base: &Files, candidate: &Files) -> 
 }
 
 fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
-    let (base, candidate) = snapshots(root, dir, report, gates(report)?)?;
+    let profile = gates(report)?;
+    if profile == Profile::Rust {
+        super::quality::approved(report)?;
+    }
+    let (base, candidate) = snapshots(root, dir, report, profile)?;
     let changed = changes(&base, &candidate, report)?;
     let patch = verified_patch(dir, report, &base, &candidate)?;
     Ok(Proposal {

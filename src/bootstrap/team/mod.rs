@@ -5,6 +5,7 @@ mod dispatch;
 mod evidence;
 mod github;
 pub(super) mod plan;
+mod quality;
 mod scope;
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
@@ -246,7 +247,7 @@ impl Run<'_> {
         if !after.satisfied || after.passed != before.passed {
             return Err(Error::other("Critérios da proposta não cumpridos"));
         }
-        self.review(dir, &files, members, report)?;
+        self.review(dir, &files, after.passed, members, report)?;
         Ok("review_required")
     }
 
@@ -276,9 +277,11 @@ impl Run<'_> {
         &self,
         dir: &Path,
         files: &Files,
+        passed: usize,
         members: std::slice::Iter<Member>,
         report: &mut fs::File,
     ) -> io::Result<()> {
+        self.quality(files, passed, report)?;
         self.verify(&dir.join("base"), &self.base)?;
         let patch = review::diff(dir, &self.base, files)?;
         for member in members {

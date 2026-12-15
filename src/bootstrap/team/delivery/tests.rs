@@ -106,3 +106,60 @@ fn rejects_stale_snapshots_and_substituted_patches_even_with_an_updated_patch_di
     let other = format!("patch_sha256={}", project::sha256(b"invalid").unwrap());
     assert!(verified_patch(dir, &other, &base, &next).is_err());
 }
+
+#[test]
+fn a_reviewed_rust_proposal_requires_quality_for_the_same_candidate_and_test() {
+    let tmp = Temp::new().unwrap();
+    let dir = &tmp.path;
+    let base = Files::from([
+        ("Cargo.toml".into(), "[workspace]\n".into()),
+        ("Cargo.lock".into(), "version = 4\n".into()),
+        ("tests/check.rs".into(), "#[test] fn check() {}\n".into()),
+        ("src/lib.rs".into(), "pub fn value()->bool {false}\n".into()),
+    ]);
+    let mut next = base.clone();
+    next.insert("src/lib.rs".into(), "pub fn value()->bool {true}\n".into());
+    let root = dir.join("checkout");
+    project::save(&root, &base).unwrap();
+    project::save(&dir.join("base"), &base).unwrap();
+    project::save(&dir.join("candidate"), &next).unwrap();
+    let patch = review::diff(dir, &base, &next).unwrap();
+    fs::write(dir.join("change.patch"), &patch).unwrap();
+    let candidate = project::digest(&next).unwrap();
+    let legacy = format!(
+        "file=src/lib.rs\nbase_sha256={}\ncandidate_sha256={candidate}\npatch_sha256={}\n{GATES}",
+        project::digest(&base).unwrap(),
+        project::sha256(patch.as_bytes()).unwrap()
+    );
+    assert!(proposal(&root, dir, &legacy).is_err());
+    let test = field(GATES, "acceptance_sha256").unwrap();
+    let base_id = project::digest(&base).unwrap();
+    let report = format!(
+        "quality=passed\nquality_base_sha256={base_id}\nquality_candidate_sha256={candidate}\nquality_test_sha256={test}\nquality_functions=1\nquality_coverage=100\nquality_crap_max=9.9999\nquality_duplicates=0\nquality_executed=1\nquality_killed=1\nquality_survived=0\nquality_uncovered=0\n{legacy}"
+    );
+    assert!(proposal(&root, dir, &report).is_ok());
+    for (before, after) in [
+        ("quality=passed", "quality=unsupported"),
+        ("quality=passed", "quality=unavailable"),
+        ("quality=passed", "quality=passed\nquality=passed"),
+        ("quality_candidate_sha256=", "quality_candidate_sha256=b"),
+        ("quality_test_sha256=", "quality_test_sha256=b"),
+        ("quality_functions=1", "quality_functions=0"),
+        ("coverage=100", "coverage=NaN"),
+        ("coverage=100", "coverage=101"),
+        ("crap_max=9.9999", "crap_max=10"),
+        ("crap_max=9.9999", "crap_max=-1"),
+        ("duplicates=0", "duplicates=1"),
+        ("executed=1", "executed=0"),
+        ("killed=1", "killed=0"),
+        ("survived=0", "survived=1"),
+        ("uncovered=0", "uncovered=1"),
+    ] {
+        assert!(
+            proposal(&root, dir, &report.replace(before, after)).is_err(),
+            "{after}"
+        );
+    }
+    fs::write(dir.join("candidate/src/lib.rs"), "changed").unwrap();
+    assert!(proposal(&root, dir, &report).is_err());
+}

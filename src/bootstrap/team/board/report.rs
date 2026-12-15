@@ -1,7 +1,7 @@
 use super::super::{
     delivery,
     evidence::{field, profile, run_dir, validate_id},
-    github, roles,
+    github, quality, roles,
 };
 use crate::bootstrap::{Task, agent_ids, pilot_test_count};
 use std::{
@@ -23,7 +23,24 @@ pub(super) enum State {
     Done,
 }
 
+pub(super) enum Quality {
+    Measured(quality::Summary),
+    Missing,
+    Unsupported,
+    Unavailable,
+}
+
+fn checks(text: &str, profile: &str) -> Quality {
+    match (profile, field(text, "quality")) {
+        ("Node", Ok("unsupported")) => Quality::Unsupported,
+        ("Rust", Ok("unavailable")) => Quality::Unavailable,
+        ("Rust", Ok(_)) => quality::bound(text).map_or(Quality::Missing, Quality::Measured),
+        _ => Quality::Missing,
+    }
+}
+
 pub(super) struct Attempt {
+    pub quality: Quality,
     pub id: String,
     pub issue: Option<i32>,
     pub state: State,
@@ -217,6 +234,7 @@ fn attempt(root: &Path, id: &str) -> (String, Attempt) {
         "base_satisfied"
     };
     let item = Attempt {
+        quality: checks(&text, profile),
         id: id.into(),
         issue,
         modified,

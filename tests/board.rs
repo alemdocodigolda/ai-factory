@@ -442,3 +442,34 @@ fn watch_publishes_changes_privately_and_stops_on_enter() {
     assert!(child.wait().unwrap().success());
     assert!(!page.exists());
 }
+
+#[test]
+fn quality_summaries_only_show_bound_numeric_evidence() {
+    let p = Project::new();
+    let hash = "a".repeat(64);
+    let report = format!(
+        "{BASE}base_sha256={hash}\nacceptance_sha256={hash}\ncandidate_sha256={hash}\ncandidate_passed=83\ncandidate_satisfied=true\ndispatch=reviewer\nreview=approved\npatch_sha256={hash}\nquality_candidate_sha256={hash}\nquality_test_sha256={hash}\nquality_base_sha256={hash}\nquality_functions=3\nquality_coverage=98.5\nquality_crap_max=8.5\nquality_duplicates=1\nquality_executed=4\nquality_killed=3\nquality_survived=1\nquality_uncovered=2\nquality=review\nstate=review_required\n"
+    );
+    fs::write(p.report(), &report).unwrap();
+    let html = p.render(&[], 0);
+    for marker in [
+        "98.5%",
+        "CRAP 8.5",
+        "Detetadas 3",
+        "Sobreviventes 1",
+        "Sem cobertura 2",
+    ] {
+        assert!(html.contains(marker), "{marker}");
+    }
+    for bad in [
+        report.replace("quality_test_sha256=", "quality_test_sha256=b"),
+        report.replace("quality=review", "quality=passed"),
+        report.replace("quality_survived=1", "quality_survived=PRIVATE_MARKER"),
+        report.replace("quality_executed=4", "quality_executed=3"),
+        report.replace("profile=Rust", "profile=Node"),
+    ] {
+        fs::write(p.report(), bad).unwrap();
+        let html = p.render(&["--lang", "en"], 0);
+        assert!(html.contains("Not assessed") && !html.contains("98.5%"));
+    }
+}
