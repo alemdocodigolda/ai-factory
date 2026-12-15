@@ -1,6 +1,6 @@
 pub(super) mod qa;
 
-use super::{Config, Files, Member, Profile, dispatch, github, project, scope};
+use super::{Config, Files, Member, Profile, dispatch, github, project, scope, stops};
 use std::{
     ffi::OsString,
     fs,
@@ -19,7 +19,7 @@ pub fn plan(cmd: &str, args: &[OsString]) -> ExitCode {
     match prepare(root, profile, team, number) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("Planeamento interrompido. {err}");
+            eprintln!("Planeamento interrompido. {}", stops::describe(&err));
             ExitCode::FAILURE
         }
     }
@@ -91,18 +91,48 @@ fn propose(worker: &Member, goal: &str, instructions: &str, context: &str) -> io
     worker
         .adapter
         .propose(&worker.prompt(goal, instructions, context))
+        .map_err(stops::provider)
 }
 
 fn proposed_files<'a>(base: &Files, answer: &'a str) -> io::Result<Vec<&'a str>> {
     let paths = answer
         .strip_prefix("APPROVE\n")
-        .ok_or(Error::other("Âmbito não aprovado"))?;
+        .ok_or_else(|| stops::refusal(answer, "architect"))?;
     if paths.len() > 32768 {
-        return Err(Error::other("Lista de ficheiros inválida"));
+        return Err(stops::INVALID.error());
     }
     let names = paths.split('\n').collect::<Vec<_>>();
-    scope::select(base, &names)?;
+    scope::select(base, &names).map_err(|_| stops::SCOPE.error())?;
     Ok(names)
+}
+
+fn acceptance(product: &Member, goal: &str) -> io::Result<String> {
+    let criterion = propose(
+        product,
+        goal,
+        "Return APPROVE on line one and one observable acceptance criterion on line two (up to 1000 UTF-8 bytes). If unclear return REQUEST_CHANGES.",
+        "",
+    )?;
+    dispatch::approved_note(&criterion)
+        .map(str::to_owned)
+        .ok_or_else(|| stops::refusal(&criterion, "product"))
+}
+
+fn architecture(
+    architect: &Member,
+    inputs: &Inputs,
+    criterion: &str,
+    names: &str,
+    root: &Path,
+    dir: &Path,
+) -> io::Result<()> {
+    let answer = propose(
+        architect,
+        &inputs.issue.goal,
+        "Return APPROVE then the smallest set of eligible paths, one exact path per line. No bullets or explanation. If blocked return REQUEST_CHANGES.",
+        &format!("Acceptance criterion: {criterion}\nEligible paths:\n{names}"),
+    )?;
+    save(root, dir, inputs, criterion, &answer)
 }
 
 fn prepare(root: &Path, profile: Profile, team: Config<'_>, number: i32) -> io::Result<()> {
@@ -111,24 +141,15 @@ fn prepare(root: &Path, profile: Profile, team: Config<'_>, number: i32) -> io::
     let architect = member(&members, "architect")?;
     let inputs = Inputs::read(root, profile, number)?;
     let names = scope::inventory(&inputs.base)?;
-    let criterion = propose(
-        product,
-        &inputs.issue.goal,
-        "Return APPROVE on line one and one observable acceptance criterion on line two (up to 1000 UTF-8 bytes). If unclear return REQUEST_CHANGES.",
-        "",
-    )?;
-    let criterion =
-        dispatch::approved_note(&criterion).ok_or(Error::other("Critério não aprovado"))?;
-    let answer = propose(
-        architect,
-        &inputs.issue.goal,
-        "Return APPROVE then the smallest set of eligible paths, one exact path per line. No bullets or explanation. If blocked return REQUEST_CHANGES.",
-        &format!("Acceptance criterion: {criterion}\nEligible paths:\n{names}"),
-    )?;
-    save(root, &inputs, criterion, &answer)
+    let dir = project::create_run(root)?;
+    let mut trace = super::Trace::plan(&dir)?;
+    let criterion = trace.worker(product, || acceptance(product, &inputs.issue.goal))?;
+    trace.worker(architect, || {
+        architecture(architect, &inputs, &criterion, &names, root, &dir)
+    })
 }
 
-fn save(root: &Path, inputs: &Inputs, criterion: &str, answer: &str) -> io::Result<()> {
+fn save(root: &Path, dir: &Path, inputs: &Inputs, criterion: &str, answer: &str) -> io::Result<()> {
     let files = proposed_files(&inputs.base, answer)?;
     inputs.verify(root)?;
     let mut plan = format!("{}criterion={criterion}\n", inputs.header()?);
@@ -136,7 +157,6 @@ fn save(root: &Path, inputs: &Inputs, criterion: &str, answer: &str) -> io::Resu
         plan.push_str(&format!("file={name}\n"));
     }
     let digest = project::sha256(plan.as_bytes())?;
-    let dir = project::create_run(root)?;
     let path = dir.join("plan.txt");
     fs::File::create_new(&path)?.write_all(plan.as_bytes())?;
     println!("Plano: {}\nplan_sha256={digest}", path.display());

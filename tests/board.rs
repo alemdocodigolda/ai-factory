@@ -314,6 +314,27 @@ fn respects_the_selected_language_and_four_columns() {
 }
 
 #[test]
+fn specialist_decisions_require_a_matching_dispatch() {
+    let p = Project::new();
+    let done = "profile=Node\nbase_passed=1\nbase_satisfied=true\n";
+    for report in [
+        format!("{done}security_decision=not_approved\nstate=already_satisfied\n"),
+        format!("{done}qa_decision=approved\nstate=already_satisfied\n"),
+        format!("{BASE}product_decision=approved\n"),
+    ] {
+        fs::write(p.report(), report).unwrap();
+        assert!(p.render(&[], 0).contains("data-state=\"unknown\""));
+    }
+
+    let active = BASE.replace(
+        "dispatch=engineer",
+        "dispatch=product\nproduct_decision=approved\ndispatch=engineer",
+    );
+    fs::write(p.report(), active).unwrap();
+    assert!(p.render(&[], 0).contains("data-state=\"running\""));
+}
+
+#[test]
 fn no_completion_from_contradictory_evidence_or_stale_work() {
     let p = Project::new();
     for invalid in [

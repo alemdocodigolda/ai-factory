@@ -317,3 +317,6 @@ fn each_permission_is_mandatory_and_help_documents_the_exact_invocation() {
         Some(2)
     );
 }
+
+#[path = "delivery/decision.rs"]
+mod decision;

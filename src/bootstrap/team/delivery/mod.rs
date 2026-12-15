@@ -81,6 +81,23 @@ fn team_review(report: &str) -> io::Result<()> {
     require(dispatched.next().is_none(), "Membro inesperado")
 }
 
+fn security_evidence(report: &str) -> io::Result<()> {
+    if report.lines().any(|line| {
+        line.starts_with("security_required=") || line.starts_with("security_patch_sha256=")
+    }) {
+        require(
+            field(report, "security_required")? == "true",
+            "Requisito de segurança inválido",
+        )?;
+        field(report, "security")?;
+        require(
+            field(report, "security_patch_sha256")? == digest(report, "patch_sha256")?,
+            "A revisão de segurança não corresponde à proposta",
+        )?;
+    }
+    Ok(())
+}
+
 fn decisions(report: &str) -> io::Result<()> {
     for (name, expected) in [
         ("state", "review_required"),
@@ -93,15 +110,27 @@ fn decisions(report: &str) -> io::Result<()> {
             "Proposta sem validação ou revisão",
         )?;
     }
+    require(
+        !report
+            .lines()
+            .any(|line| line.starts_with("security_status=")),
+        "Falha na verificação de segurança",
+    )?;
+    security_evidence(report)?;
     team_review(report)
 }
 
-fn test_evidence(report: &str) -> io::Result<()> {
-    let test = field(report, "acceptance_sha256")?;
+fn digest<'a>(report: &'a str, name: &str) -> io::Result<&'a str> {
+    let hash = field(report, name)?;
     require(
-        test.len() == 64 && test.bytes().all(|b| b.is_ascii_hexdigit()),
-        "Identificador do teste em falta",
+        hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Identificador SHA-256 inválido",
     )?;
+    Ok(hash)
+}
+
+fn test_evidence(report: &str) -> io::Result<()> {
+    digest(report, "acceptance_sha256")?;
     let passed = field(report, "base_passed")?;
     require(
         passed.parse::<usize>().unwrap_or_default() > 0
@@ -143,7 +172,7 @@ fn changes(base: &Files, next: &Files, report: &str) -> io::Result<Vec<String>> 
     Ok(changed)
 }
 
-struct Proposal {
+pub(super) struct Proposal {
     patch: String,
     changed: Vec<String>,
     candidate: Files,
@@ -184,11 +213,14 @@ fn verified_patch(dir: &Path, report: &str, base: &Files, candidate: &Files) -> 
 }
 
 fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
-    let profile = gates(report)?;
-    if profile == Profile::Rust {
+    if profile(report)? == Profile::Rust {
         super::quality::approved(report)?;
     }
-    let (base, candidate) = snapshots(root, dir, report, profile)?;
+    inspect(root, dir, report)
+}
+
+pub(super) fn inspect(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
+    let (base, candidate) = snapshots(root, dir, report, gates(report)?)?;
     let changed = changes(&base, &candidate, report)?;
     let patch = verified_patch(dir, report, &base, &candidate)?;
     Ok(Proposal {
@@ -340,6 +372,7 @@ fn draft(root: &Path, issue: &Issue, branch: &str, report: &str) -> io::Result<S
 fn publish(root: &Path, id: &str, approval: &str) -> io::Result<String> {
     let dir = run_dir(root, id)?;
     let report = approved(&dir, approval)?;
+    super::board::allows_delivery(root, id, &report)?;
     let proposal = proposal(root, &dir, &report)?;
     let issue = destination(root, &report)?;
     let branch = format!("feat/{}-factory-{}", issue.number, &approval[..12]);

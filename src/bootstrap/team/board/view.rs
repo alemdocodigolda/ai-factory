@@ -139,8 +139,86 @@ fn results(quality: &Quality, t: Label) -> [String; 3] {
     std::array::from_fn(|_| pending.to_owned())
 }
 
+fn choice_label(choice: &str, t: Label) -> &'static str {
+    match choice {
+        "approve" => t("Aprovar", "Approve"),
+        "decline" => t("Recusar", "Decline"),
+        _ => t("Pedir alterações", "Request changes"),
+    }
+}
+
+fn human_review(run: &Attempt, t: Label) -> String {
+    use super::decision::Response;
+    let Some(review) = &run.review else {
+        return String::new();
+    };
+    let id = &run.id;
+    let action = match &review.response {
+        Response::Pending(options) => {
+            let commands:String = options.iter().map(|(choice, token)| {
+                let label = choice_label(choice,t);
+                format!("<details><summary>{label}</summary><code>factory decide --project . --run {id} --gate review --choice {choice} --confirm {token}</code></details>")
+            }).collect();
+            let instruction = t(
+                "Depois de rever, confirma uma única opção no terminal, na raiz do projeto.",
+                "After review, confirm one option in a terminal at the project root.",
+            );
+            format!("<p>{instruction}</p>{commands}")
+        }
+        Response::Recorded(choice) => {
+            let result = match *choice {
+                "approve" => t("Aprovada", "Approved"),
+                "decline" => t("Recusada", "Declined"),
+                _ => t("Alterações pedidas", "Changes requested"),
+            };
+            format!(
+                "<p><b>{} · {result}</b></p>",
+                t("Decisão humana", "Human decision")
+            )
+        }
+        Response::Invalid => t(
+            "Decisão inválida ou desatualizada. Inicia uma nova execução.",
+            "Invalid or stale decision. Start a new run.",
+        )
+        .into(),
+    };
+    format!(
+        r#"<div class="decision"><h3>{} · {id}</h3>
+        <p>{}</p><p>{} <code>.factory/{id}/</code></p>
+        <p>Git <code>{}</code></p><p>candidate/ · SHA-256 <code>{}</code></p>
+        <p>change.patch · SHA-256 <code>{}</code></p>
+        <p>{}</p>{action}</div>"#,
+        t("Revisão da proposta", "Proposal review"),
+        t(
+            "Recomendação do revisor · aprovar. A decisão é tua.",
+            "Reviewer recommendation · approve. You decide."
+        ),
+        t(
+            "Abre report.txt e change.patch como texto. Compara base/ com candidate/ sem executar ficheiros. Pasta da revisão",
+            "Read report.txt and change.patch as text. Compare base/ with candidate/ without running files. Review directory"
+        ),
+        review.revision,
+        review.candidate,
+        review.patch,
+        t(
+            "A decisão fica local, sem custos ou envio. Aprovar permite pedir a entrega em separado, que envia código e metadados para o GitHub. Recusar ou pedir alterações bloqueia esta proposta. Para rever outra, inicia uma nova execução.",
+            "The decision stays local with no cost or data sharing. Approval allows a separate delivery request that sends code and metadata to GitHub. Declining or requesting changes blocks this proposal. Start a new run for another review."
+        )
+    )
+}
+
 fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
     let run = &runs[0];
+    let next = match run.review.as_ref().map(|r| &r.response) {
+        Some(super::decision::Response::Recorded(_)) => t(
+            "Decisão local registada. A entrega e a integração continuam por confirmar.",
+            "Local decision recorded. Delivery and merge remain unconfirmed.",
+        ),
+        Some(super::decision::Response::Invalid) => {
+            t("Confirma o registo local.", "Check the local record.")
+        }
+        _ => next,
+    };
     let acceptance = match (run.state, run.acceptance) {
         (State::Unknown, _) | (_, None) => t("Sem resultado", "No result"),
         (_, Some(true)) => t("Passou", "Passed"),
@@ -169,11 +247,12 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
         .collect();
     format!(
         r#"<dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
-    <small>{}</small><h2>{title}</h2><p class="next">{next}</p>
+    <small>{}</small><h2>{title}</h2><p class="next">{next}</p>{}
     <h3>{}</h3><dl>{stats}</dl><h3>{}</h3><dl>{quality}</dl>
     <h3>{}</h3><ol>{}</ol></dialog>"#,
         t("Fechar", "Close"),
         t("Detalhes da tarefa", "Task details"),
+        human_review(run, t),
         t("Última execução", "Latest run"),
         t("Qualidade", "Quality"),
         t("Histórico de tentativas", "Attempt history"),
@@ -356,6 +435,10 @@ ol{list-style:none;padding:0}
 li{border-left:2px solid var(--c);padding-left:12px;margin:16px 0}
 li time{float:right;font-size:13px}
 code,li span{display:block;margin-top:3px}
+.decision p{margin:10px 0;font-size:14px}
+.decision code{overflow-wrap:anywhere;user-select:all}
+.decision details{padding:10px;border:1px solid #dfe5e1;border-radius:8px;margin:6px 0}
+.decision summary{font-weight:600;cursor:pointer}
 @media(max-width:1000px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}section{min-height:0}}
 @media(max-width:580px){.lanes{grid-template-columns:1fr}.wrap{width:91%}.top{margin:24px 0 18px}.top button{margin-top:10px}header b{font-size:16px}header span{font-size:12px}dialog{padding:22px}}
 "#;

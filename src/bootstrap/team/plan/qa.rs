@@ -1,6 +1,9 @@
+mod verify;
+
 use super::super::{
     Adapter, Run,
     evidence::{field, profile, require, run_dir},
+    stops,
 };
 use super::{Config, Files, Inputs, Member, Profile, github, member, project, propose, scope};
 use std::{
@@ -13,10 +16,15 @@ use std::{
 
 pub enum Step {
     Generate,
-    Run,
+    Run { protected: bool },
 }
 
 pub fn start(args: &[OsString], step: Step) -> ExitCode {
+    if let (Step::Generate, [mode, rest @ ..]) = (&step, args)
+        && mode == "verify"
+    {
+        return verify::start(rest);
+    }
     let [project, root, flag, config, plan, id, approve, hash] = args else {
         return ExitCode::from(2);
     };
@@ -37,7 +45,7 @@ pub fn start(args: &[OsString], step: Step) -> ExitCode {
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("Plano interrompido. {err}");
+            eprintln!("Plano interrompido. {}", stops::describe(&err));
             ExitCode::FAILURE
         }
     }
@@ -103,14 +111,15 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
     let members = team.members()?;
     match step {
         Step::Generate => {
-            require(
-                approval == record.digest,
-                "A aprovação não corresponde ao plano",
-            )?;
+            if approval != record.digest {
+                return Err(stops::APPROVAL.error());
+            }
             let qa = member(&members, "qa")?;
             record.validate(root)?.generate(root, &record.path, qa)
         }
-        Step::Run => record.reviewed_run(root, members, approval)?.start(),
+        Step::Run { protected } => record
+            .reviewed_run(root, members, approval)?
+            .start(Some(id), protected),
     }
 }
 
@@ -145,10 +154,12 @@ impl Plan {
                 "Já existe um teste ou revisão",
             )?;
         }
-        let answer = self.request_test(qa)?;
-        let test = case(&answer)?;
-        self.inputs.verify(root)?;
-        self.save(path, test)
+        super::super::Trace::qa(path)?.worker(qa, || {
+            let answer = self.request_test(qa)?;
+            let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
+            self.inputs.verify(root)?;
+            self.save(path, test)
+        })
     }
 
     fn request_test(&self, qa: &Member) -> io::Result<String> {
@@ -240,15 +251,13 @@ fn manifest(digest: &str, test: &str) -> io::Result<String> {
 
 fn reviewed(path: &Path, digest: &str, approval: &str) -> io::Result<String> {
     let evidence = project::regular(&path.with_file_name("review.txt"))?;
-    require(
-        project::sha256(evidence.as_bytes())? == approval,
-        "A aprovação não corresponde à revisão",
-    )?;
+    if project::sha256(evidence.as_bytes())? != approval {
+        return Err(stops::APPROVAL.error());
+    }
     let test = project::regular(path)?;
-    require(
-        evidence == manifest(digest, &test)?,
-        "O teste ou o plano mudou",
-    )?;
+    if evidence != manifest(digest, &test)? {
+        return Err(stops::APPROVAL.error());
+    }
     Ok(test)
 }
 
@@ -274,7 +283,7 @@ mod tests {
         assert!(case(&format!("ACCEPTANCE\n{limit}!")).is_err());
     }
 
-    fn inputs() -> Inputs {
+    pub(super) fn inputs() -> Inputs {
         Inputs {
             profile: Profile::Node,
             base: Files::from([
@@ -346,13 +355,20 @@ mod tests {
             }
             .into())
         };
-        run.start().unwrap();
-        let dir = fs::read_dir(root.join(".factory"))
+        for _ in 0..2 {
+            run.start(Some("factory.0123456789"), false).unwrap();
+        }
+        let dirs: Vec<_> = fs::read_dir(root.join(".factory"))
             .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+            .map(|d| d.unwrap().path())
+            .collect();
+        assert_eq!(dirs.len(), 2);
+        for attempt in &dirs {
+            let metadata = project::regular(&attempt.join("stages-v1.tsv")).unwrap();
+            let id = attempt.file_name().unwrap().to_str().unwrap();
+            assert!(metadata.starts_with(&format!("v1\trun\t{id}\tfactory.0123456789\n")));
+        }
+        let dir = &dirs[0];
         let report = project::regular(&dir.join("report.txt")).unwrap();
         for (key, value) in [
             ("plan_sha256", hash.as_str()),
