@@ -2,6 +2,7 @@ pub(super) mod attempt;
 mod fixtures;
 mod outcome;
 pub(in super::super) use outcome::evaluate_attempt;
+pub(in super::super) mod process;
 
 use super::{
     Adapter, Config, Files, Profile, Run, Trace, dispatch, evidence::require, plan, project, roles,

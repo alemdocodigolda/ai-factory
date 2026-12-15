@@ -62,11 +62,18 @@ struct Job<'a> {
 
 pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
     if command == "evaluate" {
-        return team::replay::evaluate_attempt(&args);
+        return match args.first().and_then(|a| a.to_str()) {
+            Some("process") => team::replay::process::start(&args),
+            _ => team::replay::evaluate_attempt(&args),
+        };
     }
     if command == "replay" {
         return team::replay::start(&args);
     }
+    run_command(args)
+}
+
+fn run_command(args: Vec<OsString>) -> ExitCode {
     if args
         .get(2)
         .is_some_and(|arg| arg == "--team" || arg == "--preset")

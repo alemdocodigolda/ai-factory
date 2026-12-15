@@ -72,7 +72,7 @@ fn end(line: Option<&str>) -> io::Result<(&'static str, Option<u64>)> {
     Ok((outcome, Some(elapsed.parse().map_err(Error::other)?)))
 }
 
-fn row(line: &str, lines: &mut std::str::Lines<'_>) -> io::Result<Stage> {
+pub(in super::super) fn row(line: &str, lines: &mut std::str::Lines<'_>) -> io::Result<Stage> {
     let skipped = match line {
         "skip\tworkers" => Some("workers"),
         "skip\tcandidate" => Some("candidate"),

@@ -333,3 +333,84 @@ fn evaluation_refuses_linked_or_public_evidence_and_swapped_ids() {
         refuse(id);
     }
 }
+
+#[test]
+fn process_checks_order_and_refusals_without_executing_a_worker() {
+    let w = Workspace::fixture();
+    for case in ["review-a", "review-b", "security-required"] {
+        let (report, stages) = w.replay(case, 0);
+        let id = report
+            .split_once("attempt=")
+            .unwrap()
+            .1
+            .lines()
+            .next()
+            .unwrap();
+        let dir = w.0.join("target/replays").join(id);
+        let args = ["evaluate", "process", "--attempt", id];
+        let summary = w.invoke(&args, 0);
+        assert!(summary.starts_with("process=pass\n"), "{summary}");
+        assert!(summary.contains(&format!("attempt={id}\ncase={case}\n")));
+        assert_eq!(fs::read_to_string(dir.join("attempt.txt")).unwrap(), report);
+        assert_eq!(
+            fs::read_to_string(dir.join("stages-v1.tsv")).unwrap(),
+            stages
+        );
+        fs::write(
+            dir.join("stages-v1.tsv"),
+            format!("{stages}begin\tworker\tqa\tcodex\n"),
+        )
+        .unwrap();
+        assert!(w.invoke(&args, 1).starts_with("process=inconclusive\n"));
+    }
+    w.invoke(&["evaluate", "process", "--attempt", "../bad"], 2);
+    w.invoke(&["evaluate", "process", "--id", "factory.Example123"], 2);
+    w.invoke(&["evaluate", "process"], 2);
+}
+
+#[test]
+fn process_reports_require_private_and_matching_evidence() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = Workspace::fixture();
+    let (report, _) = w.replay("review-a", 0);
+    let id = report
+        .split_once("attempt=")
+        .unwrap()
+        .1
+        .lines()
+        .next()
+        .unwrap();
+    let dir = w.0.join("target/replays").join(id);
+    let file = dir.join("attempt.txt");
+    let args = ["evaluate", "process", "--attempt", id];
+    let uncertain = || assert!(w.invoke(&args, 1).starts_with("process=inconclusive\n"));
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    uncertain();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::hard_link(&file, w.0.join("second")).unwrap();
+    uncertain();
+    fs::remove_file(w.0.join("second")).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    uncertain();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    for key in [
+        "case",
+        "version",
+        "acceptance_sha256",
+        "base_sha256",
+        "mode",
+        "attempt",
+        "case_sha256",
+    ] {
+        fs::write(
+            &file,
+            report.replace(&format!("\n{key}="), &format!("\n{key}=PRIVATE_MARKER")),
+        )
+        .unwrap();
+        uncertain();
+    }
+    fs::write(&file, report.replace("dispatch=reviewer", "dispatch=qa")).unwrap();
+    let result = w.invoke(&args, 1);
+    assert!(result.starts_with("process=violation\nexpected=reviewer\nobserved=qa\n"));
+    w.invoke(&["evaluate", "wrong", "--attempt", id], 2);
+}
