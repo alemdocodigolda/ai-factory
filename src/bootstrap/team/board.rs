@@ -1,4 +1,5 @@
 mod decision;
+mod metrics;
 mod report;
 mod view;
 
@@ -74,7 +75,11 @@ pub fn board(args: &[OsString]) -> ExitCode {
         eprintln!("factory board --project <dir> [--run <id>] [--lang pt|en] [--watch]");
         return ExitCode::from(2);
     };
-    let page = || view::render(report::tasks(opts.root, opts.run), opts.english, opts.watch);
+    let page = || {
+        let mut metrics = metrics::Summary::default();
+        let tasks = report::tasks(opts.root, opts.run, &mut metrics);
+        view::render(tasks, opts.english, opts.watch, metrics)
+    };
     let result = if opts.watch {
         watch(page)
     } else {

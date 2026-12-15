@@ -87,11 +87,14 @@ fn member<'a>(members: &'a [Member], role: &str) -> io::Result<&'a Member> {
         .ok_or_else(|| Error::other(format!("Função em falta: {role}")))
 }
 
-fn propose(worker: &Member, goal: &str, instructions: &str, context: &str) -> io::Result<String> {
-    worker
-        .adapter
-        .propose(&worker.prompt(goal, instructions, context))
-        .map_err(stops::provider)
+fn propose(
+    call: super::Call<'_>,
+    goal: &str,
+    instructions: &str,
+    context: &str,
+) -> io::Result<String> {
+    let prompt = call.member.prompt(goal, instructions, context);
+    call.ask(None, &prompt).map_err(stops::provider)
 }
 
 fn proposed_files<'a>(base: &Files, answer: &'a str) -> io::Result<Vec<&'a str>> {
@@ -106,7 +109,7 @@ fn proposed_files<'a>(base: &Files, answer: &'a str) -> io::Result<Vec<&'a str>>
     Ok(names)
 }
 
-fn acceptance(product: &Member, goal: &str) -> io::Result<String> {
+fn acceptance(product: super::Call<'_>, goal: &str) -> io::Result<String> {
     let criterion = propose(
         product,
         goal,
@@ -119,7 +122,7 @@ fn acceptance(product: &Member, goal: &str) -> io::Result<String> {
 }
 
 fn architecture(
-    architect: &Member,
+    architect: super::Call<'_>,
     inputs: &Inputs,
     criterion: &str,
     names: &str,
@@ -143,9 +146,9 @@ fn prepare(root: &Path, profile: Profile, team: Config<'_>, number: i32) -> io::
     let names = scope::inventory(&inputs.base)?;
     let dir = project::create_run(root)?;
     let mut trace = super::Trace::plan(&dir)?;
-    let criterion = trace.worker(product, || acceptance(product, &inputs.issue.goal))?;
-    trace.worker(architect, || {
-        architecture(architect, &inputs, &criterion, &names, root, &dir)
+    let criterion = trace.worker(product, |call| acceptance(call, &inputs.issue.goal))?;
+    trace.worker(architect, |call| {
+        architecture(call, &inputs, &criterion, &names, root, &dir)
     })
 }
 

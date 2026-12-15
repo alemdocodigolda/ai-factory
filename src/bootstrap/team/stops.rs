@@ -61,6 +61,9 @@ impl Reason {
         self.0
     }
 
+    pub(super) fn label(self, t: fn(&'static str, &'static str) -> &'static str) -> &'static str {
+        t(self.1, self.2)
+    }
     pub(super) fn error(self) -> Error {
         Error::other(Stop {
             stage: "preflight",
@@ -139,6 +142,10 @@ pub(super) fn recorded(text: &str) -> Option<Stop> {
     let code = field(text, "stop_reason").ok()?;
     let reason = reason(code).filter(|r| r.0 != UNKNOWN.0)?;
     Some(Stop { stage, reason })
+}
+
+pub(super) fn recorded_reason(text: &str) -> Reason {
+    recorded(text).map_or(UNKNOWN, |s| s.reason)
 }
 
 pub(super) fn reason(code: &str) -> Option<Reason> {
