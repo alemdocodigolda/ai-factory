@@ -1,3 +1,4 @@
+mod cases;
 mod history;
 mod recurring;
 
@@ -16,20 +17,38 @@ use std::{
     process::ExitCode,
 };
 
-pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --recurring";
+pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>])";
 const MAX_LOG: u64 = 1_048_576;
 
 pub fn start(args: &[OsString]) -> ExitCode {
     if let [project, root, action] = args {
         return recurring::start(project, root, action);
     }
-    let [project, root, run, name, report, digest, input, path] = args else {
+    for_run(args)
+}
+
+fn for_run(args: &[OsString]) -> ExitCode {
+    let [
+        project,
+        root,
+        run,
+        name,
+        report,
+        digest,
+        action,
+        param,
+        tail @ ..,
+    ] = args
+    else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
     if [project, run, report].map(|s| s.to_str().unwrap_or_default())
         != ["--project", "--run", "--report"]
-        || !matches!(input.to_str(), Some("--input" | "--history"))
+        || !matches!(
+            (action.to_str(), tail),
+            (Some("--input" | "--history"), []) | (Some("--review"), [_, ..])
+        )
     {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
@@ -38,12 +57,15 @@ pub fn start(args: &[OsString]) -> ExitCode {
     let hash = digest.to_str().unwrap_or_default();
     let root = Path::new(root).components().as_path();
     let result = select(root, id, hash).and_then(|(dir, scope, report)| {
-        if input == "--history" {
-            let feedback = path.to_str().unwrap_or_default();
+        if action == "--history" {
+            let feedback = param.to_str().unwrap_or_default();
             let note = observation(&dir, &scope, feedback)?;
             return history::summary(root, id, &report, hash, feedback, &note);
         }
-        let text = read_input(&dir, Path::new(path))?;
+        if action == "--review" {
+            return cases::review(&dir, &scope, param.to_str().unwrap_or_default(), tail);
+        }
+        let text = read_input(&dir, Path::new(param))?;
         save(&dir, &scope, &text).map(|id| format!("feedback_id={id}"))
     });
     match result {

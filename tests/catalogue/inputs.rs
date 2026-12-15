@@ -1,15 +1,15 @@
 use super::variants::{NODE_A, NODE_B, RUST_A, RUST_B};
 
 #[derive(Clone, Copy)]
-pub struct Input {
-    pub id: &'static str,
+pub struct Input<'a> {
+    pub id: &'a str,
     pub version: u16,
-    pub origin: &'static str,
-    pub role: &'static str,
-    pub profile: &'static str,
-    pub scope: &'static str,
-    pub goal: &'static str,
-    pub source: &'static str,
+    pub origin: &'a str,
+    pub role: &'a str,
+    pub profile: &'a str,
+    pub scope: &'a str,
+    pub goal: &'a str,
+    pub source: &'a str,
 }
 
 const AGENTS: Input = Input {

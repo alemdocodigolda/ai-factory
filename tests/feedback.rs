@@ -1,3 +1,5 @@
+#[path = "feedback/cases.rs"]
+mod cases;
 #[path = "feedback/history.rs"]
 mod history;
 #[path = "feedback/recurring.rs"]
@@ -76,21 +78,23 @@ impl Project {
         self.dir().join("feedback.tsv")
     }
 
-    fn command(&self) -> Command {
+    fn select(&self) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_factory"));
-        cmd.current_dir(&self.0)
-            .env("PATH", &self.0)
-            .args([
-                "feedback",
-                "--project",
-                ".",
-                "--run",
-                ID,
-                "--report",
-                &digest(&self.report()),
-                "--input",
-            ])
-            .arg(self.input());
+        cmd.current_dir(&self.0).env("PATH", &self.0).args([
+            "feedback",
+            "--project",
+            ".",
+            "--run",
+            ID,
+            "--report",
+            &digest(&self.report()),
+        ]);
+        cmd
+    }
+
+    fn command(&self) -> Command {
+        let mut cmd = self.select();
+        cmd.arg("--input").arg(self.input());
         cmd
     }
 
