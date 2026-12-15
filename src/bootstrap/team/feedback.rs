@@ -1,5 +1,6 @@
 mod cases;
 mod history;
+mod recurring;
 
 use super::{
     evidence::{bounded, field, open_regular, read_report, require, run_dir, valid_digest},
@@ -16,10 +17,17 @@ use std::{
     process::ExitCode,
 };
 
-pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>])";
+pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>])";
 const MAX_LOG: u64 = 1_048_576;
 
 pub fn start(args: &[OsString]) -> ExitCode {
+    if let [project, root, action] = args {
+        return recurring::start(project, root, action);
+    }
+    for_run(args)
+}
+
+fn for_run(args: &[OsString]) -> ExitCode {
     let [
         project,
         root,
@@ -196,15 +204,23 @@ pub(super) fn observation(dir: &Path, scope: &str, id: &str) -> io::Result<Obser
     let file = open_regular(&dir.join("feedback.tsv"), File::options().read(true))?;
     let log = read_log(&file, scope)?;
     let body = check_previous(&log, id)?;
+    labels(&data(body, scope)?)
+}
+
+fn data(body: &str, scope: &str) -> io::Result<String> {
     let data = body
         .strip_prefix(&format!("{scope}\t"))
         .ok_or(Error::other("Observação inválida"))?
         .replace('\t', "\n");
     parse(&data)?;
+    Ok(data)
+}
+
+fn labels(data: &str) -> io::Result<Observation> {
     Ok(Observation {
-        category: field(&data, "category")?.into(),
-        role: field(&data, "role").ok().map(str::to_owned),
-        criterion: field(&data, "criterion").ok().map(str::to_owned),
+        category: field(data, "category")?.into(),
+        role: field(data, "role").ok().map(str::to_owned),
+        criterion: field(data, "criterion").ok().map(str::to_owned),
     })
 }
 
