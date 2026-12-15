@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a read-only `factory compare` command for matched trials of one role, showing changes by case, process violations, duration and usage coverage by currency.
+
 - Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
 
 - Added a read-only process verdict for evaluation attempts, including required stops, first deviations and incomplete evidence.

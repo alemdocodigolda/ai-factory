@@ -1,5 +1,8 @@
 use super::{BTreeMap, Label, Path, Record, Sample, read_local, table};
-use crate::bootstrap::AGENTS;
+use crate::bootstrap::{
+    AGENTS,
+    team::stages::usage::{amount, counts, micros, number},
+};
 
 #[derive(Default)]
 pub(super) struct Totals(BTreeMap<&'static str, Provider>);
@@ -8,28 +11,6 @@ struct Provider {
     calls: usize,
     tokens: [Sample; 4],
     cost: BTreeMap<String, Sample>,
-}
-
-fn number(value: &str) -> Option<u64> {
-    value
-        .bytes()
-        .all(|b| b.is_ascii_digit())
-        .then(|| value.parse().ok())
-        .flatten()
-}
-
-fn micros(value: &str) -> Option<u64> {
-    let (units, part) = value.split_once('.').unwrap_or((value, ""));
-    if part.len() > 6 || units.is_empty() {
-        return None;
-    }
-    number(&format!("{units}{part:0<6}"))
-}
-
-fn amount(n: u128) -> String {
-    let cents = format!("{:06}", n % 1_000_000);
-    let fraction = cents.trim_end_matches('0').len().max(2);
-    format!("{}.{}", n / 1_000_000, &cents[..fraction])
 }
 
 fn values<'a>(
@@ -60,14 +41,8 @@ impl Provider {
     fn add(&mut self, adapter: &str, fields: [&str; 6]) {
         let [input, output, read, created, price, currency] = fields;
         self.calls += 1;
-        let input = number(input);
-        let read = number(read).filter(|n| adapter != "codex" || input.is_none_or(|i| *n <= i));
-        let created = number(created).filter(|_| adapter == "claude");
-        for (sample, n) in self
-            .tokens
-            .iter_mut()
-            .zip([input, number(output), read, created])
-        {
+        let usage = counts(adapter, [input, output, read, created].map(number));
+        for (sample, n) in self.tokens.iter_mut().zip(usage) {
             sample.add(n);
         }
         if currency.len() == 3

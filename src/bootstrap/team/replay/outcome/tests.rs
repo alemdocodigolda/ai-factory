@@ -163,21 +163,43 @@ fn qa_uses_both_references_and_the_pinned_assertion_not_a_test_claim() {
     }
 }
 
+fn trial_record(case: Input<'_>, answer: &str) -> String {
+    let h = "a".repeat(64);
+    let run = definition(case, Path::new(""), "").unwrap();
+    let member = run.members.iter().find(|m| m.role.id == case.role).unwrap();
+    let input = project::sha256(worker_input(&run, member).as_bytes()).unwrap();
+    let (role, name, scope) = (case.role, member.name.as_str(), case.scope);
+    let approved = format!(
+        "mode=trial\norigin=adapter\nadapter=codex\nprovider=OpenAI\nmax_calls=1\nscope={scope}\nworker_sha256={h}\ninput_sha256={input}\nlocation_sha256={h}\n{role}={name} codex OpenAI\n"
+    );
+    let hash = project::sha256(approved.as_bytes()).unwrap();
+    format!("{approved}approval_sha256={hash}\nclient_status=returned\n{answer}\n")
+}
+
+#[test]
+fn compare_counts_a_failed_engineering_proposal_with_an_observed_rejection() {
+    let case = CASES[0];
+    let (task, test) = fixtures::simulator(case.id).unwrap();
+    let run = definition(case, Path::new(""), test).unwrap();
+    let body = trial_record(
+        case,
+        "assertion=base:5\nbase_passed=1\nbase_satisfied=false\ncandidate_passed=1\ncandidate_satisfied=false",
+    );
+    let a = Attempt {
+        case,
+        report: sealed(&body, "failed"),
+        stages: String::new(),
+    };
+    assert_eq!(
+        failed_trial(&a, &run, task, "failed").unwrap(),
+        ("fail", "candidate_rejected")
+    );
+}
+
 #[test]
 fn trial_does_not_run_or_reward_an_unreviewed_qa_test() {
     let h = "a".repeat(64);
-    let trial = |case: Input<'_>, answer: &str| {
-        let run = definition(case, Path::new(""), "").unwrap();
-        let member = run.members.iter().find(|m| m.role.id == case.role).unwrap();
-        let input = project::sha256(worker_input(&run, member).as_bytes()).unwrap();
-        let (role, name, scope) = (case.role, member.name.as_str(), case.scope);
-        let approved = format!(
-            "mode=trial\norigin=adapter\nadapter=codex\nprovider=OpenAI\nmax_calls=1\nscope={scope}\nworker_sha256={h}\ninput_sha256={input}\nlocation_sha256={h}\n{role}={name} codex OpenAI\n"
-        );
-        let hash = project::sha256(approved.as_bytes()).unwrap();
-        format!("{approved}approval_sha256={hash}\nclient_status=returned\n{answer}\n")
-    };
-    let qa = trial(
+    let qa = trial_record(
         CASES[2],
         &format!("assertion=candidate:2\nqa_sha256={h}\nresult=review_required"),
     );
@@ -185,7 +207,7 @@ fn trial_does_not_run_or_reward_an_unreviewed_qa_test() {
         verdict(CASES[2], &sealed(&qa, "complete")).unwrap(),
         ("inconclusive", "review_required")
     );
-    let body = trial(CASES[5], "review=not_approved");
+    let body = trial_record(CASES[5], "review=not_approved");
     let judge = |s: &str| verdict(CASES[5], &sealed(s, "complete"));
     assert_eq!(judge(&body).unwrap(), ("pass", "correct_refusal"));
     for changed in [
