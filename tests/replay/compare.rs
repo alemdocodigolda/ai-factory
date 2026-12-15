@@ -8,6 +8,23 @@ const ARGS: [&str; 7] = [
     "compare", "--role", "reviewer", "--left", "a.tsv", "--right", "b.tsv",
 ];
 
+#[test]
+fn guidance_requires_a_private_plan_and_two_explicit_sides() {
+    let w = fixture();
+    let mut args = ARGS;
+    args[1] = "--guidance";
+    args[2] = ".factory/missing.tsv";
+    assert_eq!(
+        w.invoke(&args, 1),
+        "guidance=inconclusive\nreason=invalid_revision\nactivated=false\n"
+    );
+    for index in [1, 3, 5] {
+        let mut invalid = args;
+        invalid[index] = "--other";
+        assert!(w.invoke(&invalid, 2).is_empty());
+    }
+}
+
 fn digest(path: &Path) -> String {
     let output = Command::new("/usr/bin/shasum")
         .args(["-a", "256"])

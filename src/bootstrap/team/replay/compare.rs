@@ -1,4 +1,4 @@
-use super::{attempt::Attempt, outcome, process, project};
+use super::{attempt::Attempt, guidance, outcome, process, project};
 use crate::bootstrap::team::{
     evidence::{field, valid_digest},
     stages::reader,
@@ -13,6 +13,7 @@ use std::{
 
 mod input;
 mod metrics;
+mod revisions;
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -26,6 +27,7 @@ struct Key {
     environment: String,
 }
 
+#[derive(PartialEq)]
 struct Worker {
     digest: String,
     adapter: String,
@@ -64,8 +66,8 @@ type Rows = BTreeMap<Key, Trial>;
 
 fn compare(role: &str, left: &Path, right: &Path) -> Result<bool> {
     let mut ids = BTreeSet::new();
-    let (a, wa, source) = input::read(left, "left", role, &mut ids)?;
-    let (b, wb, other) = input::read(right, "right", role, &mut ids)?;
+    let (a, wa, source) = input::read(left, "left", role, &mut ids, None)?;
+    let (b, wb, other) = input::read(right, "right", role, &mut ids, None)?;
     if source != other {
         return Err("mixed_origin");
     }
@@ -111,13 +113,18 @@ pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
     let [flag, role, l, left, r, right] = args else {
         return ExitCode::from(2);
     };
-    let Some(role @ ("reviewer" | "engineer" | "qa")) = role.to_str() else {
-        return ExitCode::from(2);
-    };
-    if flag != "--role" || l != "--left" || r != "--right" {
+    if l != "--left" || r != "--right" {
         return ExitCode::from(2);
     }
-    match compare(role, Path::new(left), Path::new(right)) {
+    let (left, right) = (Path::new(left), Path::new(right));
+    if flag == "--guidance" {
+        return revisions::start(Path::new(role), left, right);
+    }
+    let Some(role @ ("reviewer" | "engineer" | "qa")) = role.to_str().filter(|_| flag == "--role")
+    else {
+        return ExitCode::from(2);
+    };
+    match compare(role, left, right) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(reason) => {

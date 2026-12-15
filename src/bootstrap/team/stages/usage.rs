@@ -28,9 +28,10 @@ impl Call<'_> {
         prompt: &str,
         model: Option<&str>,
     ) -> (io::Result<String>, Option<&'static str>) {
+        let exact = self.member.permit.as_ref().is_some_and(|p| p.guided);
         let reply = program
             .ok_or(io::Error::from(io::ErrorKind::NotFound))
-            .and_then(|path| self.member.adapter.team_reply(path, prompt, model));
+            .and_then(|path| self.member.adapter.team_reply(path, prompt, model, exact));
         match reply {
             Ok(reply) => {
                 let facts = reply

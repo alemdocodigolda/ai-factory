@@ -1,4 +1,5 @@
 mod cases;
+pub(super) use cases::qualified;
 
 use super::{
     evidence::{bounded, field, open_regular, read_report, require, run_dir, valid_digest},

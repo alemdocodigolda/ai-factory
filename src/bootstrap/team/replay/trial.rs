@@ -9,6 +9,7 @@ pub(in crate::bootstrap::team) struct Permit {
     input: String,
     worker: String,
     model: Option<&'static str>,
+    pub(in crate::bootstrap::team) guided: bool,
     spent: Cell<bool>,
 }
 
@@ -156,6 +157,7 @@ struct Trial<'a> {
     case: Input<'static>,
     adapter: &'static Adapter,
     model: Option<&'static str>,
+    guidance: Option<(&'a str, &'a str)>,
     approval: Option<(&'a str, &'a str)>,
 }
 
@@ -180,16 +182,26 @@ fn parse<'a>(args: &[&'a str]) -> Option<Trial<'a>> {
     let case = CASES
         .iter()
         .find(|c| c.id == *id && c.version == 1 && c.role == *role && c.role != "control")?;
-    selection(*case, adapter, rest)
+    let (model, rest) = match rest {
+        ["--model", id, remaining @ ..] => (Some(adapter.trial_model(id)?), remaining),
+        _ => (None, rest),
+    };
+    selection(*case, adapter, model, rest)
 }
 
 fn selection<'a>(
     case: Input<'static>,
     adapter: &'static Adapter,
+    model: Option<&'static str>,
     rest: &[&'a str],
 ) -> Option<Trial<'a>> {
-    let (model, rest) = match rest {
-        ["--model", id, remaining @ ..] => (Some(adapter.trial_model(id)?), remaining),
+    let (guidance, rest) = match rest {
+        [
+            "--guidance",
+            path,
+            side @ ("current" | "proposed"),
+            remaining @ ..,
+        ] if case.role == "qa" && model.is_some() => (Some((*path, *side)), remaining),
         _ => (None, rest),
     };
     let approval = match rest {
@@ -198,6 +210,7 @@ fn selection<'a>(
         _ => return None,
     };
     Some(Trial {
+        guidance,
         model,
         case,
         adapter,
@@ -245,6 +258,7 @@ impl Trial<'_> {
             input,
             worker,
             model: self.model,
+            guided: self.guidance.is_some(),
             spent: Cell::new(false),
         });
         Ok(())
@@ -283,10 +297,25 @@ impl Trial<'_> {
         let temp = Temp::new()?;
         let root = temp.path.join("input");
         let mut run = build(self.case, &root, test)?;
-        self.bind(&mut run)?;
-        let dir = self.directory(temp.path.file_name().unwrap().to_str().unwrap())?;
+        let dir = self.prepare(&mut run, temp.path.file_name().unwrap().to_str().unwrap())?;
         let data = self.preview(&run, &dir, &config, &digest)?;
         self.submit(&run, &dir, &task, &data)
+    }
+
+    fn prepare(&self, run: &mut Run<'_>, fresh: &str) -> io::Result<PathBuf> {
+        let plan = if let Some((path, side)) = self.guidance {
+            let revision = guidance::Revision::read(Path::new(path))?;
+            revision.version(side)?.apply(run, self.case)?;
+            Some(revision)
+        } else {
+            None
+        };
+        self.bind(run)?;
+        let dir = self.directory(fresh)?;
+        if let Some(plan) = plan {
+            plan.snapshot(&dir, self.approval.is_some())?;
+        }
+        Ok(dir)
     }
 
     fn submit(&self, run: &Run<'_>, dir: &Path, task: &Task, data: &[u8]) -> io::Result<()> {
@@ -330,6 +359,34 @@ mod tests {
     use super::*;
     use crate::bootstrap::process::capture;
     use std::{process::Command, time::Duration};
+
+    #[test]
+    fn guidance_requires_qa_and_an_explicit_supported_model() {
+        let mut args = [
+            "--case",
+            "qa-order",
+            "--version",
+            "1",
+            "--role",
+            "qa",
+            "--adapter",
+            "claude",
+            "--max-calls",
+            "1",
+            "--model",
+            "claude-sonnet-4-6",
+            "--guidance",
+            "plan",
+            "proposed",
+        ];
+        assert_eq!(parse(&args).unwrap().guidance, Some(("plan", "proposed")));
+        let mut unbound = args.to_vec();
+        unbound.drain(10..12);
+        assert!(parse(&unbound).is_none());
+        args[1] = "review-a";
+        args[5] = "reviewer";
+        assert!(parse(&args).is_none());
+    }
 
     #[test]
     fn stopped_client_is_a_timeout_not_an_invalid_reply() {
@@ -381,6 +438,7 @@ mod tests {
             input: "approved".into(),
             worker: "fixed".into(),
             model: None,
+            guided: false,
             spent: Cell::new(false),
         };
         assert!(permit.consume("changed").is_err());

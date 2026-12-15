@@ -1,5 +1,23 @@
 use super::*;
 
+fn decode(id: &str, success: bool, raw: &str) -> io::Result<Reply> {
+    super::decode(id, success, raw, false)
+}
+
+#[test]
+fn exact_answers_preserve_bytes_only_on_a_successful_envelope() {
+    let raw =
+        r#"{"type":"result","subtype":"success","is_error":false,"result":"ACCEPTANCE\nok\n"}"#;
+    let exact = |success, raw: &str| super::decode("claude", success, raw, true).unwrap().answer;
+    assert_eq!(
+        decode("claude", true, raw).unwrap().answer.unwrap(),
+        "ACCEPTANCE\nok"
+    );
+    assert_eq!(exact(true, raw).unwrap(), "ACCEPTANCE\nok\n");
+    assert!(exact(false, raw).is_err());
+    assert!(exact(true, &raw.replace("false", "true")).is_err());
+}
+
 const CODEX: &str = r#"{"type":"turn.started"}
 {"type":"item.completed","item":{"type":"agent_message","text":"\u0061ç\u00e3o \ud83c\udf1f\nmodel_id=PRIVATE\ninput_tokens=79"}}
 {"type":"turn.completed","usage":{"input_tokens":3,"input\u005ftokens":4,"output_tokens":0,"cached_input_tokens":1}}"#;

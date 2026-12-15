@@ -124,7 +124,7 @@ fn side(name: &str, w: &Worker, rows: Vec<&Trial>) {
     );
 }
 
-fn change(a: &Trial, b: &Trial) -> &'static str {
+pub(super) fn change(a: &Trial, b: &Trial) -> &'static str {
     if a.process == "pass" && b.process == "violation" {
         return "regression";
     }
@@ -173,10 +173,10 @@ pub(super) fn summary(left: &Worker, right: &Worker, pairs: &[(&Key, &Trial, &Tr
     side("right", right, pairs.iter().map(|p| p.2).collect());
 }
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn trial(outcome: &'static str, process: &'static str) -> Trial {
+    pub(in super::super) fn trial(outcome: &'static str, process: &'static str) -> Trial {
         Trial {
             id: "test".into(),
             outcome,

@@ -228,23 +228,34 @@ fn verdict(case: Input<'_>, report: &str) -> io::Result<Verdict> {
 }
 
 // A failed dispatch still counts towards the comparison, never as a success.
-pub(super) fn compare(a: &Attempt) -> io::Result<Verdict> {
+pub(super) fn compare(
+    a: &Attempt,
+    version: Option<&super::guidance::Version<'_>>,
+) -> io::Result<Verdict> {
     let Attempt { case, report, .. } = a;
     let state = integrity(report)?;
     let (task, test) = fixtures::simulator(case.id).ok_or(Error::other("Sem simulador"))?;
-    let run = definition(*case, Path::new(""), test)?;
-    for m in run.members.iter().filter(|m| m.role.id != case.role) {
+    let mut run = definition(*case, Path::new(""), test)?;
+    if let Some(version) = version {
+        version.apply(&mut run, *case)?;
+    }
+    collaborators(&run, case.role, report)?;
+    if state == "complete" {
+        evidence(report, *case, &run)?;
+        return classify(task, state, *case, report, &run);
+    }
+    failed_trial(a, &run, task, state)
+}
+
+fn collaborators(run: &Run<'_>, role: &str, report: &str) -> io::Result<()> {
+    for m in run.members.iter().filter(|m| m.role.id != role) {
         let binding = format!("{} {} {}", m.name, m.adapter.id, m.adapter.provider);
         require(
             field(report, m.role.id)? == binding,
             "Outro colaborador alterado",
         )?;
     }
-    if state == "complete" {
-        evidence(report, *case, &run)?;
-        return classify(task, state, *case, report, &run);
-    }
-    failed_trial(a, &run, task, state)
+    Ok(())
 }
 
 fn failed_trial(a: &Attempt, run: &Run<'_>, task: Task, state: &str) -> io::Result<Verdict> {

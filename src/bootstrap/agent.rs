@@ -65,6 +65,7 @@ impl Adapter {
         program: PathBuf,
         prompt: &str,
         model: Option<&str>,
+        exact: bool,
     ) -> io::Result<Reply> {
         let args = self.team_args(model)?;
         let (status, out) = self.execute(program, prompt, &args)?;
@@ -74,7 +75,7 @@ impl Adapter {
                 fields: String::new(),
             });
         }
-        structured::decode(self.id, status.success(), &out)
+        structured::decode(self.id, status.success(), &out, exact)
     }
 
     fn execute(

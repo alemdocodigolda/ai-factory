@@ -1,6 +1,7 @@
 // On the macOS host each reference enters its own Factory sandbox.
 include!("../tests/feedback.rs");
 use cases::{NODE, execute, field, prepare};
+mod guidance;
 
 fn node(p: &Project) {
     let runtime = std::env::split_paths(&std::env::var_os("PATH").unwrap())
