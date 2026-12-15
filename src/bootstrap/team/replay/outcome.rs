@@ -102,7 +102,7 @@ fn review(id: &str, decision: &str) -> io::Result<Verdict> {
 }
 
 fn approved_input(report: &str) -> io::Result<()> {
-    for name in ["worker_sha256", "input_sha256", "location_sha256"] {
+    for name in ["worker_sha256", "location_sha256"] {
         digest(report, name)?;
     }
     let (data, _) = report
@@ -114,9 +114,17 @@ fn approved_input(report: &str) -> io::Result<()> {
     )
 }
 
-fn trial(report: &str, case: Input<'_>) -> io::Result<()> {
+fn trial(report: &str, case: Input<'_>, name: &str) -> io::Result<()> {
     approved_input(report)?;
+    let id = field(report, "adapter")?;
+    let adapter = crate::bootstrap::AGENTS
+        .iter()
+        .find(|a| a.id == id)
+        .ok_or(Error::other("Adaptador inválido"))?;
+    let member = format!("{name} {id} {}", adapter.provider);
     for (name, expected) in [
+        ("provider", adapter.provider),
+        (case.role, member.as_str()),
         ("origin", "adapter"),
         ("scope", case.scope),
         ("max_calls", "1"),
@@ -124,17 +132,11 @@ fn trial(report: &str, case: Input<'_>) -> io::Result<()> {
     ] {
         require(field(report, name)? == expected, "Ensaio inválido")?;
     }
-    let adapter = field(report, "adapter")?;
-    let provider = field(report, "provider")?;
-    require(
-        crate::bootstrap::AGENTS
-            .iter()
-            .any(|a| a.id == adapter && a.provider == provider),
-        "Adaptador inválido",
-    )
+    Ok(())
 }
 
 fn evidence(report: &str, case: Input<'_>, run: &Run<'_>) -> io::Result<()> {
+    let supervised = field(report, "mode")? == "trial";
     if matches!(case.role, "engineer" | "qa") {
         let (stage, line) = assertion(&run.test).ok_or(Error::other("Asserção em falta"))?;
         require(
@@ -142,14 +144,11 @@ fn evidence(report: &str, case: Input<'_>, run: &Run<'_>) -> io::Result<()> {
             "Asserção incompatível",
         )?;
     }
-    if field(report, "mode")? == "trial" {
-        return trial(report, case);
-    }
-    simulated_input(report, case, run)
+    verify_input(report, case, run, supervised)
 }
 
-fn simulated_input(report: &str, case: Input<'_>, run: &Run<'_>) -> io::Result<()> {
-    if matches!(case.role, "qa" | "reviewer") {
+fn verify_input(report: &str, case: Input<'_>, run: &Run<'_>, supervised: bool) -> io::Result<()> {
+    if supervised || matches!(case.role, "qa" | "reviewer") {
         let member = run
             .members
             .iter()
@@ -160,6 +159,9 @@ fn simulated_input(report: &str, case: Input<'_>, run: &Run<'_>) -> io::Result<(
             field(report, "input_sha256")? == project::sha256(input.as_bytes())?,
             "Entrada alterada",
         )?;
+        if supervised {
+            return trial(report, case, &member.name);
+        }
     }
     Ok(())
 }

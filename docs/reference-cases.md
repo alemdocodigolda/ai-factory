@@ -50,7 +50,7 @@ Choose one of the ten IDs above. Version 1 accepts only the compiled, reviewed c
 | Reviewer | Only the selected goal, proposed file and role instructions enter the simulation. The normal review parser records the fixed decision. No proposal is executed. The empty acceptance digest represents no test. |
 | Control | The passing base skips both workers and the candidate. A missing required Security worker stops before any checks. Neither control dispatches a worker. |
 
-The CLI prints a private attempt directory under `target/replays/`. Run from the checkout root with the standard `target` directory. Linked output parents are refused. Each attempt keeps only `attempt.txt` and [stage records](teams.md#inspect-stage-timings) in `stages-v1.tsv`. The report binds the ID, version, case, configuration, baseline, role, offline mode and stage digest. Team names describe simulated bindings. Every dispatch is in memory. Temporary source copies are discarded. No evaluation enters `.factory/`, appears on the board or qualifies for delivery. Clean builds may remove replay evidence.
+The CLI prints a private attempt directory under `target/replays/`. Run from the checkout root with the standard `target` directory. Linked output parents are refused. Each attempt keeps `attempt.txt`, [stage records](teams.md#inspect-stage-timings) in `stages-v1.tsv` and a header-only `usage-<attempt>.tsv` file. Simulated workers produce no usage rows. The report binds the ID, version, case, configuration, baseline, role, offline mode and stage digest. Team names describe simulated bindings. Every dispatch is in memory. Temporary source copies are discarded. No evaluation enters `.factory/`, appears on the board or qualifies for delivery. Clean builds may remove replay evidence.
 
 Exit 0 and a final `state=complete` indicate a completed replay, including a simulated refusal. They award no score. Missing prerequisites produce `unavailable`. Execution errors produce `failed` when the report remains writable. Treat missing final state, truncated stages and a mismatched stage digest as incomplete. Invalid requests exit 2 and a failed replay exits 1.
 
@@ -69,7 +69,7 @@ Use the attempt directory name printed by `factory replay`. This read-only comma
 ./target/release/factory evaluate process --attempt factory.Example123
 ```
 
-- `process=pass` means a recorded sequence followed the case rules. A valid refusal, a correctly handled failure or an unavailable prerequisite before dispatch can pass the process check. Check the separate outcome before assigning worker credit.
+- `process=pass` means a recorded sequence followed the case rules. For worker cases, a valid refusal, a correctly handled failure or an unavailable prerequisite before dispatch can pass the process check. Both controls require their exact stopping reason. An unavailable prerequisite or a failed check alone leaves a control inconclusive. Check the separate outcome before assigning worker credit.
 - `process=violation` identifies the first conflicting step with fixed `expected` and `observed` labels. No retry or extra role is allowed in these cases. A completed run missing the mandatory review is a violation.
 - `process=inconclusive` means the records cannot establish a conclusion. Missing, stale, truncated or unsafe evidence never establishes success. The command returns 0 for a pass, 1 for a violation or insufficient evidence and 2 for invalid arguments.
 

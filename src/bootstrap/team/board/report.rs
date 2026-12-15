@@ -1,17 +1,10 @@
 use super::super::{
     delivery,
-    evidence::{field, profile, run_dir, validate_id},
-    github, roles,
+    evidence::{field, profile, read_report, valid_digest, validate_id},
+    github, quality, roles,
 };
 use crate::bootstrap::{Task, agent_ids, pilot_test_count};
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::{self, Read},
-    os::unix::fs::MetadataExt,
-    path::Path,
-    time::SystemTime,
-};
+use std::{collections::BTreeMap, fs, io, path::Path, time::SystemTime};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum State {
@@ -23,7 +16,25 @@ pub(super) enum State {
     Done,
 }
 
+pub(super) enum Quality {
+    Measured(quality::Summary),
+    Missing,
+    Unsupported,
+    Unavailable,
+}
+
+fn checks(text: &str, profile: &str) -> Quality {
+    match (profile, field(text, "quality")) {
+        ("Node", Ok("unsupported")) => Quality::Unsupported,
+        ("Rust", Ok("unavailable")) => Quality::Unavailable,
+        ("Rust", Ok(_)) => quality::bound(text).map_or(Quality::Missing, Quality::Measured),
+        _ => Quality::Missing,
+    }
+}
+
 pub(super) struct Attempt {
+    pub quality: Quality,
+    pub review: Option<super::decision::Review>,
     pub id: String,
     pub issue: Option<i32>,
     pub state: State,
@@ -35,30 +46,6 @@ pub(super) struct Attempt {
     pub acceptance: Option<bool>,
     pub elapsed: Option<u64>,
     modified: SystemTime,
-}
-
-fn open_report(root: &Path, id: &str) -> io::Result<(fs::File, SystemTime)> {
-    let path = run_dir(root, id)?.join("report.txt");
-    let info = path.symlink_metadata()?;
-    if !info.is_file() || info.nlink() != 1 {
-        return Err(io::Error::other("Invalid report"));
-    }
-    let file = fs::File::open(path)?;
-    let opened = file.metadata()?;
-    if (opened.dev(), opened.ino()) != (info.dev(), info.ino()) {
-        return Err(io::Error::other("Report changed"));
-    }
-    Ok((file, opened.modified()?))
-}
-
-pub(in super::super) fn read(root: &Path, id: &str) -> io::Result<(String, SystemTime)> {
-    let (file, modified) = open_report(root, id)?;
-    let mut text = String::new();
-    file.take(65537).read_to_string(&mut text)?;
-    if text.len() > 65536 {
-        return Err(io::Error::other("Oversized report"));
-    }
-    Ok((text, modified))
 }
 
 fn has(text: &str, prefix: &str) -> bool {
@@ -114,8 +101,8 @@ fn task_key(text: &str, id: &str) -> (String, Option<i32>) {
     (id.into(), None)
 }
 
-fn digest(text: &str, key: &str) -> bool {
-    field(text, key).is_ok_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+pub(super) fn digest(text: &str, key: &str) -> bool {
+    field(text, key).is_ok_and(valid_digest)
 }
 
 fn reviewable(text: &str) -> bool {
@@ -168,8 +155,18 @@ fn status(text: &str, modified: SystemTime, profile: &str, roles: Option<&[&str]
     let Some(roles) = roles else {
         return State::Unknown;
     };
-    if profile == "—" || !text.ends_with('\n') || text.lines().any(|line| !line.contains('=')) {
+    if profile == "—" || !text.ends_with('\n') {
         return State::Unknown;
+    }
+    for line in text.lines() {
+        let Some((key, _)) = line.split_once('=') else {
+            return State::Unknown;
+        };
+        if let Some(role) = key.strip_suffix("_decision")
+            && !roles.contains(&role)
+        {
+            return State::Unknown;
+        }
     }
     let started = !roles.is_empty();
     if !has(text, "state=") {
@@ -202,13 +199,28 @@ fn count(text: &str, key: &str) -> Option<usize> {
     field(text, key).ok()?.parse().ok().filter(|n| *n > 0)
 }
 
-fn attempt(root: &Path, id: &str) -> (String, Attempt) {
+pub(super) fn pending(root: &Path, id: &str) -> io::Result<String> {
+    let (text, modified) = read_report(root, id)?;
+    let state = status(
+        &text,
+        modified,
+        known_profile(&text),
+        history(&text).as_deref(),
+    );
+    if state != State::Review {
+        return Err(io::Error::other("A proposta não aguarda revisão"));
+    }
+    Ok(text)
+}
+
+fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (String, Attempt) {
     let (text, modified) =
-        read(root, id).unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
+        read_report(root, id).unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
     let (key, issue) = task_key(&text, id);
     let roles = history(&text);
     let profile = known_profile(&text);
     let state = status(&text, modified, profile, roles.as_deref());
+    metrics.run(root, id, state, &text);
     let roles = roles.unwrap_or_default();
     let candidate = count(&text, "candidate_passed");
     let check = if candidate.is_some() {
@@ -216,7 +228,13 @@ fn attempt(root: &Path, id: &str) -> (String, Attempt) {
     } else {
         "base_satisfied"
     };
+    let review = match state {
+        State::Review => super::decision::review(root, id, &text),
+        _ => None,
+    };
     let item = Attempt {
+        quality: checks(&text, profile),
+        review,
         id: id.into(),
         issue,
         modified,
@@ -248,7 +266,11 @@ fn ids(root: &Path) -> io::Result<Vec<String>> {
     Ok(ids)
 }
 
-pub(super) fn tasks(root: &Path, filter: Option<&str>) -> Vec<Vec<Attempt>> {
+pub(super) fn tasks(
+    root: &Path,
+    filter: Option<&str>,
+    metrics: &mut super::metrics::Summary,
+) -> Vec<Vec<Attempt>> {
     if !super::project_dir(root) {
         return Vec::new();
     }
@@ -258,7 +280,10 @@ pub(super) fn tasks(root: &Path, filter: Option<&str>) -> Vec<Vec<Attempt>> {
     };
     let mut groups = BTreeMap::<String, Vec<Attempt>>::new();
     for id in ids {
-        let (key, run) = attempt(root, &id);
+        if filter.is_none() && metrics.preparation(root, &id) {
+            continue;
+        }
+        let (key, run) = attempt(root, &id, metrics);
         groups.entry(key).or_default().push(run);
     }
     let mut tasks: Vec<_> = groups.into_values().collect();
