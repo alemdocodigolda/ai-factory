@@ -1,6 +1,6 @@
 use super::report::{Attempt, Quality, State};
 
-type Label = fn(&'static str, &'static str) -> &'static str;
+pub(super) type Label = fn(&'static str, &'static str) -> &'static str;
 
 fn column(state: State) -> usize {
     match state {
@@ -11,7 +11,7 @@ fn column(state: State) -> usize {
     }
 }
 
-fn description(state: State, t: Label) -> (&'static str, &'static str, &'static str) {
+pub(super) fn description(state: State, t: Label) -> (&'static str, &'static str, &'static str) {
     match state {
         State::Pending => (
             "pending",
@@ -64,7 +64,7 @@ fn description(state: State, t: Label) -> (&'static str, &'static str, &'static 
     }
 }
 
-fn role(id: &str, t: Label) -> &'static str {
+pub(super) fn role(id: &str, t: Label) -> &'static str {
     match id {
         "product" => t("Produto", "Product"),
         "architect" => t("Arquitetura", "Architecture"),
@@ -307,7 +307,12 @@ fn lanes(tasks: &[Vec<Attempt>], t: Label) -> String {
     }).collect()
 }
 
-pub(super) fn render(tasks: Vec<Vec<Attempt>>, english: bool, watch: bool) -> String {
+pub(super) fn render(
+    tasks: Vec<Vec<Attempt>>,
+    english: bool,
+    watch: bool,
+    metrics: super::metrics::Summary,
+) -> String {
     let t: Label = if english { |_, en| en } else { |pt, _| pt };
     let lang = t("pt-PT", "en");
     let mode = if watch {
@@ -342,9 +347,10 @@ pub(super) fn render(tasks: Vec<Vec<Attempt>>, english: bool, watch: bool) -> St
 <title>{title} · AI Factory</title><style>{STYLE}</style></head>
 <body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
 <main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p></div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
-<div class="lanes">{}</div><footer>{}</footer></main>
+{}<div class="lanes">{}</div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         t("Só o que precisa de mim", "Only what needs me"),
+        metrics.html(tasks.len(), t),
         lanes(&tasks, t),
         t(
             "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
@@ -422,6 +428,13 @@ small{padding:3px 8px;border-radius:6px;letter-spacing:.3px}
 .metrics{border-top:1px solid #e6e9e6;padding-top:12px;font-size:13px;font-variant-numeric:tabular-nums}
 .more{margin-top:13px}
 .more span{font-size:16px}
+.insights{margin:0 0 22px;background:#fff;border:1px solid #dce3df;border-radius:12px;padding:14px 18px;font-size:14px}
+.insights summary{cursor:pointer;font-weight:600}
+.insights p{margin:10px 0 0;color:#455f58}
+.insights div{overflow-x:auto}
+.insights table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;white-space:nowrap}
+.insights th,.insights td{border-bottom:1px solid #e3e7e5;padding:8px;text-align:right}
+.insights th:first-child{text-align:left;padding-left:0}
 footer{padding:20px 0 32px}
 dialog{border:none;margin:0 0 0 auto;max-height:100%;height:100%;width:min(480px,100%);max-width:100%;padding:32px;color:inherit;background:white}
 dialog::backdrop{background:#0b211f61}

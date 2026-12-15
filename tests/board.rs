@@ -494,3 +494,6 @@ fn quality_summaries_only_show_bound_numeric_evidence() {
         assert!(html.contains("Not assessed") && !html.contains("98.5%"));
     }
 }
+
+#[path = "board/metrics.rs"]
+mod metrics;

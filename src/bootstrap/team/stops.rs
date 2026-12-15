@@ -57,6 +57,9 @@ impl fmt::Display for Stop {
 impl std::error::Error for Stop {}
 
 impl Reason {
+    pub(super) fn label(self, t: fn(&'static str, &'static str) -> &'static str) -> &'static str {
+        t(self.1, self.2)
+    }
     pub(super) fn error(self) -> Error {
         Error::other(Stop {
             stage: "preflight",
@@ -133,7 +136,17 @@ fn recorded(text: &str) -> Option<Stop> {
         .chain(["base", "candidate", "preflight"])
         .find(|s| *s == raw)?;
     let code = field(text, "stop_reason").ok()?;
-    let reason = [
+    let reason = reason(code).filter(|r| r.0 != UNKNOWN.0)?;
+    Some(Stop { stage, reason })
+}
+
+pub(super) fn recorded_reason(text: &str) -> Reason {
+    recorded(text).map_or(UNKNOWN, |s| s.reason)
+}
+
+pub(super) fn reason(code: &str) -> Option<Reason> {
+    [
+        UNKNOWN,
         UNAVAILABLE,
         TIMEOUT,
         INVALID,
@@ -143,8 +156,7 @@ fn recorded(text: &str) -> Option<Stop> {
         REVIEW,
     ]
     .into_iter()
-    .find(|r| r.0 == code)?;
-    Some(Stop { stage, reason })
+    .find(|r| r.0 == code)
 }
 
 fn summary(text: &str) -> String {

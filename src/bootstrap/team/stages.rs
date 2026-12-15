@@ -1,3 +1,4 @@
+pub(super) mod reader;
 mod usage;
 use super::{Member, evidence::validate_id};
 use crate::bootstrap::process::Temp;
