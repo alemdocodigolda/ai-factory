@@ -10,6 +10,8 @@
 
 - Added ten versioned reference cases with separate answer keys and offline checks for the Rust and Node examples.
 
+- Added local feedback review to link a confirmed catalogue revision, decline a note or check a synthetic Node QA draft without executing it or modifying the shared catalogue.
+
 ## 1.0.0
 
 - Added `factory plan` to propose a criterion and eligible source paths from a GitHub issue using the configured Product and Architecture workers.

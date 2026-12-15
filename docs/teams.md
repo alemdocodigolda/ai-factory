@@ -240,6 +240,8 @@ Each entry in `feedback.tsv` records the digest of the canonical project path, t
 
 Recording feedback imports no other notes or raw evidence, sends nothing to workers or GitHub, and grants no permission. The report, patch, approval digests and run outcome remain unchanged.
 
+To keep a lesson, [review one observation against the offline catalogue](reference-cases.md#review-an-observation). Use the exact feedback ID to confirm a matching revision, decline the observation or inspect a separate synthetic Node QA draft.
+
 ## Observed V0.7 runs
 
 Codex proposed changes and Claude Code approved both diffs. The CLI case preserved 48 tests. The generated command printed `2` and rejected an extra argument with exit code 2. The catalog case preserved one test and counted two distinct nonempty names after trimming. Both acceptance cases failed before generation and passed on the proposed versions. Replaying the candidates with neither provider on PATH returned `already_satisfied`. Neither proposal was applied. Future remote output may vary.

@@ -1,11 +1,11 @@
 // Withheld from the worker. Join by ID, never by row number.
 #[derive(Clone, Copy)]
-pub struct Answer {
-    pub id: &'static str,
-    pub sha256: &'static str,
-    pub steps: &'static str,
-    pub result: &'static str,
-    pub evidence: &'static str,
+pub struct Answer<'a> {
+    pub id: &'a str,
+    pub sha256: &'a str,
+    pub steps: &'a str,
+    pub result: &'a str,
+    pub evidence: &'a str,
 }
 
 const ENGINEERING: &str = "Confirm failure on base, propose one scoped file, preserve suite, pass independent check, request review";

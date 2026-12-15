@@ -1,4 +1,5 @@
 mod agent;
+mod catalogue;
 mod change;
 mod process;
 mod project;
