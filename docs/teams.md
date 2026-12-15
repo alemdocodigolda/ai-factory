@@ -66,6 +66,43 @@ Results appear by worker name with the first reason for exclusion. The checks co
 
 The query reads only selected team files and checks executable presence. It never starts clients, reads an issue, sends data or saves an approval. Team guidance, repository instructions and worker replies cannot grant permissions. Manual commands keep their existing selectors and approval steps. Review permissions again before running them.
 
+### Recommend roles by stage
+
+Use `factory recommend` before choosing a team. It runs locally, checks the same [destinations and data scopes](#check-worker-eligibility-offline) as `eligible`, and explains every assignment and omission. Supply the two lists for **all** data scopes in the requested workflow. If a scope has tighter restrictions, use the common allowed subset or check roles separately. The command never reads a task, runs a client, changes a team or approves work.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+factory recommend planned --allow "$routes" --limit "$routes"
+factory recommend manual --allow "$routes" --limit "$routes" \
+  --require-security --require qa --independent-review
+```
+
+With both executables on a trusted PATH and no team selected, the first example uses the full catalogue for the two preparation stages and recommends the default execution pair.
+
+| Stage | Team entries | Active roles | Maximum calls |
+|---|---|---|---|
+| `plan` | 7 | Product, Architecture | 2 |
+| `qa` | 7 | QA generating the independent test from selected source | 1 |
+| `run` | 2 | Engineer, Reviewer | 2 |
+
+`manual` assumes an existing acceptance test and skips the first two stages. The second example includes Engineer, QA reviewing the tested diff, Security and Reviewer, in that order. Its maximum is four calls. Execution still stops before the first call when the base satisfies the acceptance test. A lower call ceiling alone cannot predict cost or quality.
+
+- Use repeated `--require <role>` options for extra **execution** work. Each requested role appears once in catalogue order. Explicitly requesting Product, Architecture or QA for execution can repeat work after preparation.
+- Use `--require-security` to require Security before the final review. `--require security` has the same recommendation effect. Carry `--require-security` into the actual protected [run](#require-security-review-for-one-run) and select a team containing Security.
+- All workers in one team must have distinct names. With `--independent-review`, Engineer and Reviewer must also use different declared providers. This checks registry labels and cannot verify human independence or account ownership.
+- Optionally supply **one** `--team <path>` or `--preset default|full` to fix the team across the requested stages. Every listed worker remains active in execution. For example, an explicit `--preset full` gives 2 + 1 + 7 calls for `planned`. An explicit `--preset default` lacks the preparation roles and blocks `planned`. No missing worker is borrowed from another team.
+
+Each successful stage lists the proposed team size in `entries`, the roles used in `active` and the call ceiling in `max_calls`. An `include` line gives a worker, destination, scope and reason. `omit` identifies work belonging to another stage or an optional role that was not requested. `blocked` gives the missing requirement. Exit 0 means the recommendation is complete, 1 means the workflow is blocked, and 2 means invalid arguments.
+
+Review the whole result before manually choosing a preset or preparing a team file with the exact listed assignments. No recommendation is saved or applied. The existing approvals for scope, acceptance test, human review and delivery still apply.
+
+To check the call counts with simulated workers and real Rust checks on macOS, build the release binary, then run
+
+```sh
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/recommend_host.rs -o target/recommend-host
+./target/recommend-host host_
+```
+
 ### Execution and data boundaries
 
 Use trusted executables on PATH and review the team file. The clients run in fresh temporary directories using the restricted arguments and the operator's signed-in sessions. Remote calls may consume quota. Each role receives its built-in practice, its own project guidance and the goal. The coordinator adds the context below. Keep sensitive data out of goals, guidance and selected files, including uncommitted changes. The CLI does not classify sensitive data.

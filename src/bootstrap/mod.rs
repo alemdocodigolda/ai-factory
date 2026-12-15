@@ -23,7 +23,7 @@ use std::{
 };
 use task::Task;
 pub use team::board::board;
-pub use team::eligibility::eligible;
+pub use team::eligibility::{eligible, recommend};
 pub use team::feedback;
 pub use team::plan::plan;
 pub use team::stops::explain;
