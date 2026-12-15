@@ -130,7 +130,13 @@ fn recorded(text: &str) -> Option<Stop> {
         .chain(["base", "candidate", "preflight"])
         .find(|s| *s == raw)?;
     let code = field(text, "stop_reason").ok()?;
-    let reason = [
+    let reason = reason(code).filter(|r| r.0 != UNKNOWN.0)?;
+    Some(Stop { stage, reason })
+}
+
+pub(super) fn reason(code: &str) -> Option<Reason> {
+    [
+        UNKNOWN,
         UNAVAILABLE,
         TIMEOUT,
         INVALID,
@@ -140,8 +146,7 @@ fn recorded(text: &str) -> Option<Stop> {
         REVIEW,
     ]
     .into_iter()
-    .find(|r| r.0 == code)?;
-    Some(Stop { stage, reason })
+    .find(|r| r.0 == code)
 }
 
 fn summary(text: &str) -> String {

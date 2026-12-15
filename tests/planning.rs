@@ -511,11 +511,12 @@ fn explains_only_an_explicit_failure_without_guessing_from_dispatch() {
         "dispatch=reviewer\nstate=failed\n",
         "stop_stage=reviewer\nstop_reason=review_refused\n",
         "stop_stage=reviewer\nstop_reason=PRIVATE\nstate=failed\n",
+        "stop_stage=reviewer\nstop_reason=unknown\nstate=failed\n",
         "stop_stage=PRIVATE\nstop_reason=timeout\nstate=failed\n",
         "stop_stage=reviewer\nstop_reason=timeout\nstop_reason=checks_failed\nstate=failed\n",
     ] {
         fs::write(&path, text).unwrap();
-        assert!(explain().contains("unknown"), "{text}");
+        assert!(explain().starts_with("unknown unknown"), "{text}");
     }
     for state in ["already_satisfied", "review_required"] {
         fs::write(&path, format!("state={state}\n")).unwrap();

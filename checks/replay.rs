@@ -143,6 +143,8 @@ fn two_attempts_per_case_preserve_originals_and_match_without_ids_or_times() {
                 .lines()
                 .next()
                 .unwrap();
+            let result = w.invoke(&["evaluate", "process", "--attempt", name], 0);
+            assert!(result.starts_with("process=pass\n"), "{id}: {result}");
             let stages = w.0.join("target/replays").join(name).join("stages-v1.tsv");
             assert!(report.contains(&format!("stages_sha256={}", hash(&stages))));
             normalized(&report, &trace)

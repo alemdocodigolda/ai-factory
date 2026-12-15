@@ -1,4 +1,6 @@
+pub(super) mod attempt;
 mod fixtures;
+pub(in super::super) mod process;
 
 use super::{
     Adapter, Config, Files, Profile, Run, Trace, dispatch, evidence::require, plan, project, roles,

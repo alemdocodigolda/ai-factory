@@ -52,6 +52,9 @@ struct Job<'a> {
 }
 
 pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
+    if command == "evaluate" {
+        return team::replay::process::start(&args);
+    }
     if command == "replay" {
         return team::replay::start(&args);
     }
