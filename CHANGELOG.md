@@ -8,6 +8,8 @@
 
 - Added `factory board` for a read-only local Kanban with task history, test evidence, a single-run filter and optional live refresh in Portuguese and English.
 
+- Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
+
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
 
 - Added ten versioned reference cases with separate answer keys and offline checks for the Rust and Node examples.
