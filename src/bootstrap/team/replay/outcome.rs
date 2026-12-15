@@ -116,7 +116,7 @@ fn approved_input(report: &str) -> io::Result<()> {
 
 // Keep legacy trials valid, and bind exactly one request before consent to
 // exactly one observation after it. Neither side may repeat the other's fields.
-fn verify_model(report: &str) -> io::Result<()> {
+pub(super) fn verify_model(report: &str) -> io::Result<Option<&'static str>> {
     let identity = report
         .lines()
         .filter_map(|line| line.split_once('='))
@@ -127,17 +127,19 @@ fn verify_model(report: &str) -> io::Result<()> {
             )
         })
         .collect::<Vec<_>>();
-    let verified = match identity.as_slice() {
-        [] | [("approval_sha256", _)] => true,
+    match identity.as_slice() {
+        [] | [("approval_sha256", _)] => Ok(None),
         [
             ("requested_model", requested),
             ("approval_sha256", _),
             ("reported_model", reported),
             ("model_verification", "verified"),
-        ] => requested == reported && trial_adapter(report)?.trial_model(requested).is_some(),
-        _ => false,
-    };
-    require(verified, "Modelo não confirmado")
+        ] if requested == reported => trial_adapter(report)?
+            .trial_model(requested)
+            .map(Some)
+            .ok_or(Error::other("Modelo não confirmado")),
+        _ => Err(Error::other("Modelo não confirmado")),
+    }
 }
 
 fn trial_adapter(report: &str) -> io::Result<&'static super::Adapter> {
@@ -159,20 +161,29 @@ fn trial(report: &str, case: Input<'_>, name: &str) -> io::Result<()> {
         ("origin", "adapter"),
         ("scope", case.scope),
         ("max_calls", "1"),
-        ("client_status", "returned"),
     ] {
         require(field(report, name)? == expected, "Ensaio inválido")?;
     }
     Ok(())
 }
 
+fn verify_assertion(report: &str, test: &str) -> io::Result<()> {
+    let (stage, line) = assertion(test).ok_or(Error::other("Asserção em falta"))?;
+    require(
+        field(report, "assertion")? == format!("{stage}:{line}"),
+        "Asserção incompatível",
+    )
+}
+
 fn evidence(report: &str, case: Input<'_>, run: &Run<'_>) -> io::Result<()> {
     let supervised = field(report, "mode")? == "trial";
     if case.role == "engineer" || (case.role == "qa" && !supervised) {
-        let (stage, line) = assertion(&run.test).ok_or(Error::other("Asserção em falta"))?;
+        verify_assertion(report, &run.test)?;
+    }
+    if supervised {
         require(
-            field(report, "assertion")? == format!("{stage}:{line}"),
-            "Asserção incompatível",
+            field(report, "client_status")? == "returned",
+            "Cliente sem resposta",
         )?;
     }
     verify_input(report, case, run, supervised)
@@ -209,6 +220,37 @@ fn verdict(case: Input<'_>, report: &str) -> io::Result<Verdict> {
     let run = definition(case, Path::new(""), test)?;
     evidence(report, case, &run)?;
     classify(task, state, case, report, &run)
+}
+
+// A failed dispatch still counts towards the comparison, never as a success.
+pub(super) fn compare(a: &Attempt) -> io::Result<Verdict> {
+    let Attempt { case, report, .. } = a;
+    let state = integrity(report)?;
+    let (task, test) = fixtures::simulator(case.id).ok_or(Error::other("Sem simulador"))?;
+    let run = definition(*case, Path::new(""), test)?;
+    for m in run.members.iter().filter(|m| m.role.id != case.role) {
+        let binding = format!("{} {} {}", m.name, m.adapter.id, m.adapter.provider);
+        require(
+            field(report, m.role.id)? == binding,
+            "Outro colaborador alterado",
+        )?;
+    }
+    if state == "complete" {
+        evidence(report, *case, &run)?;
+        return classify(task, state, *case, report, &run);
+    }
+    failed_trial(a, &run, task, state)
+}
+
+fn failed_trial(a: &Attempt, run: &Run<'_>, task: Task, state: &str) -> io::Result<Verdict> {
+    require(matches!(state, "failed" | "unavailable"), "Estado inválido")?;
+    let missing = ("inconclusive", "check_failed");
+    if state == "failed" && field(&a.report, "client_status").ok() == Some("returned") {
+        evidence(&a.report, a.case, run)?;
+        return Ok(classify(task, state, a.case, &a.report, run).unwrap_or(missing));
+    }
+    verify_input(&a.report, a.case, run, true)?;
+    Ok(missing)
 }
 
 fn classify(

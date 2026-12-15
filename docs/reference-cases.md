@@ -149,6 +149,50 @@ For the example above, expect `outcome=pass` and `reason=correct_refusal`. The o
 
 Run `cargo test --frozen --test replay` for integrity and isolation checks and `cargo test --frozen --bin factory replay::` for the decision rules. The two-attempt host check above also evaluates all twenty results and verifies the returned references.
 
+## Compare matched trials
+
+Use `factory compare` after collecting two sets of [supervised trials](#preview-a-supervised-trial) for one role. It reads private evidence from this checkout. It never requests work, executes proposed tests, looks up prices or changes a selection. Supported roles are `reviewer`, `engineer` and `qa`. A generated QA test still needs independent review.
+
+Prepare a separate private, UTF-8 TSV manifest for each worker configuration. Use regular files with mode 0600, up to 64 KiB each. Each LF-terminated line has six tab-separated fields, without a header.
+
+| Field | Source |
+|---|---|
+| Attempt ID | The directory name under `target/replays/` |
+| Report digest | SHA-256 of the entire `attempt.txt`, including its final newline |
+| Usage digest | SHA-256 of `usage-<id>.tsv`. Use `-` only when the file is absent |
+| Environment digest | SHA-256 of your saved description of the Factory build, host, architecture, toolchains, sandbox and check settings. Exclude the selected worker configuration and credentials |
+| Repetition | The positive run number assigned before testing the case, independent of the result |
+| Origin | `simulated` for test doubles or `live` for an independently confirmed service trial. Keep separate manifests for each origin |
+
+For example, after preparing a non-sensitive `environment.txt` and setting `left_id` and `right_id` to existing simulated attempt IDs, write a pair of rows in a new private directory. The environment and origin are operator declarations. A matching digest checks consistency with the declared environment. Neither the digest nor `origin=adapter` authenticates a real service call.
+
+```sh
+factory_comparison_row() {
+    trial_dir="target/replays/$1"
+    report_hash=$(shasum -a 256 "$trial_dir/attempt.txt") || return 1
+    usage_hash=$(shasum -a 256 "$trial_dir/usage-$1.tsv") || return 1
+    environment_hash=$(shasum -a 256 environment.txt) || return 1
+    printf '%s\t%s\t%s\t%s\t%s\tsimulated\n' "$1" "${report_hash%% *}" "${usage_hash%% *}" "${environment_hash%% *}" "$2"
+}
+(
+    umask 077
+    dir=$(mktemp -d target/pairs.XXXXXXXX) || exit 1
+    factory_comparison_row "$left_id" 1 > "$dir/left.tsv" &&
+    factory_comparison_row "$right_id" 1 > "$dir/right.tsv" &&
+    ./target/release/factory compare --role reviewer --left "$dir/left.tsv" --right "$dir/right.tsv"
+)
+```
+
+Append one row per additional attempt, including failures. Use a single worker digest on each side and different digests across sides. The worker digest covers the effective arguments and executable identity. The digest alone cannot confirm a model or remote account. The comparison checks the case and version, baseline, acceptance test, role input, configuration, other members, approval and proof. It pairs equal cases, versions, environments and repetitions regardless of row order. Controls are listed separately. Fixed offline replays do not vary a worker configuration.
+
+- Each side shows a model ID only when every trial in that manifest, including unmatched trials, has the same [explicitly requested and verified ID](#request-a-specific-model). Missing confirmation leaves that side at `model=unverified`. A conflicting ID in the usage row invalidates the evidence. Failed model checks still count towards attempts and measured usage, with no verified success. The label describes client evidence and does not attest service routing.
+- A pair lists the case, version, repetition, change, environment digest and both `attempt/outcome/process/state` records. A verified success requires both verdicts to pass. A process change from pass to violation counts as a regression even when quality improves. Other inconclusive pairs remain separate. Gains and losses compare the left side to the right.
+- Side totals use every matched attempt, including failed attempts. The median uses observed durations of the selected worker stage in milliseconds and averages the two middle observations for even counts. Timeouts include a client timeout or an explicit timeout stop. Fewer than ten pairs are marked small. All results are descriptive. No score grants human acceptance.
+- Usage follows the [provider units](providers.md#per-invocation-usage). Parentheses show known readings over matched attempts. Cost totals preserve each currency and include failed attempts. Only complete single-currency costs on a side with a verified success yield a cost per success, rounded to the nearest millionth. Never compare rates across currencies. Neither current client reports verified charges. Synthetic prices exercise the calculation only.
+- Exit 0 means every included trial has a match. Exit 1 flags stale, unsafe, duplicate, inconsistent or unmatched evidence. Valid pairs remain visible when others lack a match. Other input errors stop scoring. Exit 2 means invalid command arguments.
+
+Run `cargo test --frozen --bin factory --test replay -- compare::` for local checks. In the four-review fixture both sides verify two cases. The report shows a regression on `review-b` and a gain on `review-c`. Synthetic charges of 0.03, 0, 0.07 and 0.10 USD total 0.20 USD, or 0.10 USD per verified success.
+
 ## Review a revision
 
 1. Recreate a minimal public example. Avoid copying run directories, prompts, credentials, private replies or project data. Record its origin and a single permitted source path. Keep a stable ID for the same task and increment its version when inputs or expected behaviour change. Give a genuinely different task a new ID.

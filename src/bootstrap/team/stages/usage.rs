@@ -75,28 +75,67 @@ fn reported_model<'a>(facts: &[(&str, &'a str)]) -> &'a str {
 fn count(facts: &[(&str, &str)], key: &str) -> Option<u64> {
     let mut values = facts.iter().filter(|(k, _)| *k == key);
     let value = values.next()?.1;
-    if values.next().is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
+    if values.next().is_some() {
         return None;
     }
-    value.parse().ok()
+    number(value)
+}
+
+pub(in super::super) fn number(value: &str) -> Option<u64> {
+    value
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| value.parse().ok())
+        .flatten()
+}
+
+pub(in super::super) fn micros(value: &str) -> Option<u64> {
+    let (units, part) = value.split_once('.').unwrap_or((value, ""));
+    if part.len() > 6 || units.is_empty() {
+        return None;
+    }
+    number(&format!("{units}{part:0<6}"))
+}
+
+pub(in super::super) fn amount(n: u128) -> String {
+    let cents = format!("{:06}", n % 1_000_000);
+    let fraction = cents.trim_end_matches('0').len().max(2);
+    format!("{}.{}", n / 1_000_000, &cents[..fraction])
+}
+
+pub(in super::super) fn counts(
+    adapter: &str,
+    [input, output, read, created]: [Option<u64>; 4],
+) -> [Option<u64>; 4] {
+    match adapter {
+        "codex" => [
+            input,
+            output,
+            read.filter(|n| input.is_none_or(|total| *n <= total)),
+            None,
+        ],
+        "claude" => [input, output, read, created],
+        _ => [None; 4],
+    }
 }
 
 fn tokens(adapter: &str, facts: &[(&str, &str)]) -> [String; 4] {
-    let get = |key| count(facts, key);
-    let input = get("input_tokens");
-    let (cached, created) = match adapter {
-        "codex" => (
-            get("cached_input_tokens").filter(|n| input.is_none_or(|total| *n <= total)),
-            None,
-        ),
-        "claude" => (
-            get("cache_read_input_tokens"),
-            get("cache_creation_input_tokens"),
-        ),
-        _ => return std::array::from_fn(|_| "-".into()),
+    let cache = if adapter == "codex" {
+        "cached_input_tokens"
+    } else {
+        "cache_read_input_tokens"
     };
-    [input, get("output_tokens"), cached, created]
-        .map(|n| n.map_or_else(|| "-".into(), |v| v.to_string()))
+    counts(
+        adapter,
+        [
+            "input_tokens",
+            "output_tokens",
+            cache,
+            "cache_creation_input_tokens",
+        ]
+        .map(|key| count(facts, key)),
+    )
+    .map(|n| n.map_or_else(|| "-".into(), |v| v.to_string()))
 }
 
 #[cfg(test)]
