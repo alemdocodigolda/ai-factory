@@ -24,6 +24,7 @@ use std::{
 };
 use task::Task;
 pub use team::board::board;
+pub use team::discover::discover;
 pub use team::eligibility::{eligible, recommend};
 pub use team::feedback;
 pub use team::plan::plan;
