@@ -161,6 +161,11 @@ impl<'a> Request<'a> {
 }
 
 pub fn recommend(args: &[OsString]) -> ExitCode {
+    if let Some((kind, rest)) = args.split_first()
+        && kind == "model"
+    {
+        return super::super::replay::compare::models::start(rest);
+    }
     let Some(request) = parse(args) else {
         eprintln!("Indique planned ou manual, destinos e opções válidas.");
         return ExitCode::from(2);

@@ -19,7 +19,7 @@ pub(super) fn grade(a: &Attempt) -> io::Result<&'static str> {
     })
 }
 
-type Pair<'a> = (&'a Key, &'a Trial, &'a Trial);
+pub(super) type Pair<'a> = (&'a Key, &'a Trial, &'a Trial);
 
 fn group<'a>(case: &str, pairs: &[Pair<'a>], worker: &Worker) -> Result<Vec<Pair<'a>>> {
     let rows = pairs
@@ -71,7 +71,7 @@ fn decision(signal: &str, origin: &str) -> &'static str {
     }
 }
 
-fn matched<'a>(a: &'a Rows, b: &'a Rows) -> Result<Vec<Pair<'a>>> {
+pub(super) fn matched<'a>(a: &'a Rows, b: &'a Rows) -> Result<Vec<Pair<'a>>> {
     if !a.keys().eq(b.keys()) {
         return Err("unmatched");
     }

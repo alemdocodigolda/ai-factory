@@ -193,6 +193,36 @@ Append one row per additional attempt, including failures. Use a single worker d
 
 Run `cargo test --frozen --bin factory --test replay -- compare::` for local checks. In the four-review fixture both sides verify two cases. The report shows a regression on `review-b` and a gain on `review-c`. Synthetic charges of 0.03, 0, 0.07 and 0.10 USD total 0.20 USD, or 0.10 USD per verified success.
 
+## Recommend a model for one workload
+
+Use two private [trial manifests](#compare-matched-trials) from the current checkout. Include every attempt, including failures. This command checks local evidence, never starts a client and never changes the team.
+
+```sh
+FACTORY_USAGE=structured ./target/release/factory recommend model run reviewer rust agents-count \
+  --allow claude@Anthropic --limit claude@Anthropic --preset default \
+  --left target/left.tsv --right target/right.tsv --prefer duration
+```
+
+Substitute your actual manifest paths and operator and project permissions. You can replace `--preset default` with `--team <file>`. The selected member must have the same worker name and instructions used in the reviewed trials. The executable, adapter, destination, effective arguments and exact requested and returned model must match the evidence for each side. Currently only [pinned Claude IDs in structured mode](#request-a-specific-model) support this check. The two IDs must differ.
+
+| Stage and role | Profile and workload | Required cases per model |
+|---|---|---|
+| `run engineer` | `rust agents-count` or `node count-names` | The named engineering case |
+| `run reviewer` | `rust agents-count` | Both `review-a` and `review-b` |
+| `run reviewer` | `node count-names` | Both `review-c` and `review-d` |
+| `qa qa` | `rust qa-deadline` or `node qa-order` | The named QA case. Unreviewed generated tests remain inconclusive |
+
+A workload identifies a specific reviewed catalogue task. Do not apply a result to an unrelated project or role. QA generation does not establish diff-review performance. Other stages and roles require a manual choice.
+
+- Require at least two distinct matched attempts **per case on each side** in one declared environment. Each trial records `started_unix` in UTC seconds after approval, covered by the final proof. The maximum age is exactly 30 × 86400 seconds, inclusive. Missing dates, future dates, older trials, changed inputs, mixed origins and partial pairs cannot support recommendations. Older files remain usable by `factory compare`.
+- Exclude any model with a failed attempt, timeout, missed defect, false alarm, failed mandatory check, inconclusive result or process deviation. Rust engineering also requires the bound [quality checks](teams.md#check-a-rust-proposal) to pass. The Rust-only gate does not establish Node quality. The report shows both sample sizes, all attempt references, manifest digests, exclusions and the decisive rule.
+- `--prefer duration` requires complete measurements and compares the selected worker's median milliseconds. `--prefer cost` requires complete costs in one common currency. It compares total charges per verified success, keeping failures in the totals and avoiding display rounding. The current clients do not supply verified charges, so price normally requires manual choice. No prices are looked up.
+- `--prefer manual` shows alternatives. Append `--model <id>` to request one of the eligible, verified candidates explicitly. Ties, missing measurements for the chosen objective or an excluded manual choice leave the decision open. There is no fallback to another objective.
+- The operator declares `live` or `simulated` in each manifest. The local reader cannot independently attest origin, the environment, clock accuracy or omitted attempts. Always label test doubles as `simulated`. Their best result is `hypothetical` and `selection=manual`. Never describe these results as observed savings.
+- Exit 0 reports a usable selection on declared live evidence. Exit 1 gives the reason for manual review. Exit 2 indicates invalid arguments. On readable comparable records, `evidence_sha256` hashes the exact report before the digest line, including the final LF. It identifies this comparison and grants no approval.
+
+Run `cargo test --frozen --bin factory --test replay -- compare::models::` for the offline examples. Four successful simulated reviews at 0.01 EUR and 30 ms per attempt beat four at 0.02 EUR and 10 ms on price. The latter wins on time. Missing a required defect excludes the cheaper model.
+
 ## Review a revision
 
 1. Recreate a minimal public example. Avoid copying run directories, prompts, credentials, private replies or project data. Record its origin and a single permitted source path. Keep a stable ID for the same task and increment its version when inputs or expected behaviour change. Give a genuinely different task a new ID.

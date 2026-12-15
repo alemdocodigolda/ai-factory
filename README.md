@@ -94,6 +94,8 @@ Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fi
 
 Use [`factory compare`](docs/reference-cases.md#compare-matched-trials) to inspect gains, regressions, timings and cost coverage across two sets of recorded trials for the same role.
 
+[`factory recommend model`](docs/reference-cases.md#recommend-a-model-for-one-workload) checks two matched sets against the requested role, stage, workload and team. Simulations show hypothetical choices only.
+
 ## Inspect the installed roles
 
 To try an isolated installation, check `command -v factory` first. The following commands create a fresh installation under the build directory without modifying PATH or replacing existing commands.

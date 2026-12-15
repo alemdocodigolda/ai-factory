@@ -360,3 +360,6 @@ fn compare_requires_the_same_requested_and_verified_model_on_every_trial() {
         "called\n".repeat(5)
     );
 }
+
+#[path = "compare/models.rs"]
+mod models;

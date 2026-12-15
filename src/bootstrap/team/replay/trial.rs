@@ -13,7 +13,11 @@ pub(in crate::bootstrap::team) struct Permit {
     spent: Cell<bool>,
 }
 
-fn identity(adapter: &Adapter, path: Option<&Path>, model: Option<&str>) -> io::Result<String> {
+pub(in crate::bootstrap::team) fn identity(
+    adapter: &Adapter,
+    path: Option<&Path>,
+    model: Option<&str>,
+) -> io::Result<String> {
     let mut fields = format!(
         "{}\0{}\0{}\0",
         adapter.id,
@@ -218,6 +222,13 @@ fn selection<'a>(
     })
 }
 
+pub(super) fn now() -> io::Result<u64> {
+    Ok(std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(Error::other)?
+        .as_secs())
+}
+
 fn confirm(dir: &Path, data: &[u8], hash: &str, approval: &str) -> io::Result<File> {
     require(hash == approval, "Aprovação inválida")?;
     let preview = project::regular(&dir.join("preview.txt"))?;
@@ -225,7 +236,7 @@ fn confirm(dir: &Path, data: &[u8], hash: &str, approval: &str) -> io::Result<Fi
     // Exclusive create consumes the approval even on error or interruption.
     let mut report = private(&dir.join("attempt.txt"))?;
     report.write_all(data)?;
-    writeln!(report, "approval_sha256={hash}")?;
+    writeln!(report, "approval_sha256={hash}\nstarted_unix={}", now()?)?;
     Ok(report)
 }
 
