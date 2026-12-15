@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Clarified QA and review prompts in supervised trials. Recognise bounded Markdown and consistent review reasons, preserve historical records and keep different prompts out of worker comparisons. Generated tests still require independent review.
+
 - Added a local QA follow-up report that separates verified repeat observations, clean checks and missing evidence for an explicitly selected instruction version.
 
 - Added local review, approval and withdrawal of improved QA guidance. Each stage still requires an explicit selection and separate approval.

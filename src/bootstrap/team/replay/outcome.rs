@@ -201,16 +201,32 @@ pub(super) fn verify_input(
             .iter()
             .find(|m| m.role.id == case.role)
             .ok_or(Error::other("Função em falta"))?;
-        let input = worker_input(run, member);
-        require(
-            field(report, "input_sha256")? == project::sha256(input.as_bytes())?,
-            "Entrada alterada",
-        )?;
+        verify_prompt(report, run, member, supervised)?;
         if supervised {
             return trial(report, case, &member.name);
         }
     }
     Ok(())
+}
+
+fn verify_prompt(
+    report: &str,
+    run: &Run<'_>,
+    member: &super::super::Member,
+    supervised: bool,
+) -> io::Result<()> {
+    let hash = field(report, "input_sha256")?;
+    if supervised
+        && !report.contains("\nguidance_version=")
+        && hash == project::sha256(super::trial::input(run, member, false).as_bytes())?
+    {
+        return Ok(());
+    }
+    // Historical trials, approved guidance and offline replays use the short prompt.
+    require(
+        hash == project::sha256(worker_input(run, member).as_bytes())?,
+        "Entrada alterada",
+    )
 }
 
 fn verdict(case: Input<'_>, report: &str) -> io::Result<Verdict> {

@@ -3,6 +3,17 @@ use super::*;
 use crate::bootstrap::AGENTS;
 use std::{cell::Cell, os::unix::fs::MetadataExt};
 
+mod reply;
+
+pub(super) fn input(run: &Run<'_>, member: &super::super::Member, guided: bool) -> String {
+    let instructions = match member.role.id {
+        "reviewer" => reply::REVIEW,
+        "qa" if !guided => &plan::qa::instructions(run.profile),
+        _ => return worker_input(run, member),
+    };
+    member.prompt(&run.goal, instructions, &scope::context(&run.selected))
+}
+
 // Only the selected member receives a permit. The other members keep their
 // simulators, even when they happen to have the same registered adapter.
 pub(in crate::bootstrap::team) struct Permit {
@@ -84,7 +95,10 @@ impl Permit {
             identity(adapter, path.as_deref(), self.model)? == self.worker,
             "O cliente mudou",
         )?;
-        let (answer, reported) = call.invoke(path, prompt, self.model);
+        let (mut answer, reported) = call.invoke(path, prompt, self.model);
+        if member.role.id == "qa" && !self.guided && answer.as_deref().is_ok_and(reply::refused) {
+            answer = Ok("REQUEST_CHANGES".into());
+        }
         let proposal = (member.role.id != "reviewer").then_some(member.role.id);
         Self::response(proposal, report, answer, self.model, reported)
     }
@@ -121,10 +135,8 @@ impl Permit {
         writeln!(report, "dispatch={}", member.role.id)?;
         let answer = self.invoke(call, input, report)?;
         match member.role.id {
-            "reviewer" if matches!(answer.as_str(), "APPROVE" | "REQUEST_CHANGES") => {
-                dispatch::record(member, &answer, dir, report).map(|_| ())
-            }
-            "qa" => match plan::qa::case(&answer) {
+            "reviewer" => record_review(member, &answer, dir, report),
+            "qa" => match reply::test_source(&answer, self.guided) {
                 Ok(test) => writeln!(
                     report,
                     "qa_sha256={}\nresult=review_required",
@@ -135,6 +147,21 @@ impl Permit {
             _ => invalid_reply(report),
         }
     }
+}
+
+fn record_review(
+    member: &super::super::Member,
+    answer: &str,
+    dir: &Path,
+    report: &mut File,
+) -> io::Result<()> {
+    let Some((decision, reason)) = reply::review(answer) else {
+        return invalid_reply(report);
+    };
+    if let Some(reason) = reason {
+        writeln!(report, "review_reason={reason}")?;
+    }
+    dispatch::record(member, decision, dir, report).map(|_| ())
 }
 
 fn record_model(
@@ -269,7 +296,7 @@ impl Trial<'_> {
             .iter()
             .position(|m| m.role.id == self.case.role)
             .ok_or(Error::other("Papel inexistente"))?;
-        let input = worker_input(run, &run.members[pos]);
+        let input = input(run, &run.members[pos], self.guidance.is_some());
         let worker = identity(self.adapter, self.adapter.path().as_deref(), self.model)?;
         let member = &mut run.members[pos];
         member.adapter = self.adapter;

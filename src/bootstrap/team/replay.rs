@@ -215,10 +215,11 @@ fn specialist(
         .iter()
         .find(|m| m.role.id == role)
         .ok_or(Error::other("Simulador em falta"))?;
-    let input = worker_input(run, member);
     if let Some(permit) = &member.permit {
+        let input = trial::input(run, member, permit.guided);
         return trace.worker(member, |call| permit.specialist(call, &input, dir, report));
     }
+    let input = worker_input(run, member);
     writeln!(
         report,
         "input_sha256={}",

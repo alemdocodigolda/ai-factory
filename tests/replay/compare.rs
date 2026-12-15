@@ -201,6 +201,35 @@ fn seal(w: &Workspace, id: &str, mut text: String) -> String {
 }
 
 #[test]
+fn historical_reviews_remain_readable_but_cannot_be_paired_with_new_prompts() {
+    let w = fixture();
+    let old = observe(&w, "review-a", "codex", "APPROVE", "-\t-");
+    let new = observe(&w, "review-a", "claude", "APPROVE", "-\t-");
+    let id = old.split('\t').next().unwrap();
+    let path = w.0.join("target/replays").join(id).join("attempt.txt");
+    let report = fs::read_to_string(&path).unwrap();
+    let (legacy, _) = w.replay("review-a", 0);
+    let previous = field(&legacy, "input_sha256");
+    let current = field(&report, "input_sha256");
+    assert_ne!(previous, current);
+    let historical = report.replace(&current, &previous);
+    fs::write(&path, historical.split_once("approval_sha256=").unwrap().0).unwrap();
+    let historical = historical.replace(&field(&report, "approval_sha256"), &digest(&path));
+    manifest(&w, "a.tsv", &seal(&w, id, historical));
+    manifest(&w, "b.tsv", &new);
+    assert!(
+        w.invoke(&["evaluate", "outcome", "--attempt", id], 0)
+            .starts_with("outcome=pass\n")
+    );
+    let comparison = w.invoke(&ARGS, 1);
+    assert!(comparison.contains("unmatched=left") && comparison.contains("unmatched=right"));
+    let another = observe(&w, "review-a", "codex", "APPROVE", "-\t-");
+    let historical = entry(&w, id);
+    manifest(&w, "a.tsv", &format!("{historical}{another}"));
+    assert!(w.invoke(&ARGS, 1).contains("duplicate_case"));
+}
+
+#[test]
 fn compare_counts_a_timeout_and_a_process_deviation_without_retrying() {
     let w = fixture();
     let a = observe(&w, "review-a", "codex", "", "0.01\tUSD");

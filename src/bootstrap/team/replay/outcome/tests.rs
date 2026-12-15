@@ -197,6 +197,29 @@ fn compare_counts_a_failed_engineering_proposal_with_an_observed_rejection() {
 }
 
 #[test]
+fn new_prompts_are_bound_to_standard_trials_only() {
+    for case in [CASES[2], CASES[3], CASES[4]] {
+        let run = definition(case, Path::new(""), "PRIVATE_TEST").unwrap();
+        let member = run.members.iter().find(|m| m.role.id == case.role).unwrap();
+        let input = super::super::trial::input(&run, member, false);
+        assert!(input.contains(case.scope) && input.contains(case.goal));
+        assert!(!input.contains("PRIVATE_TEST"));
+        let hash = project::sha256(input.as_bytes()).unwrap();
+        let report = format!("input_sha256={hash}\n");
+        verify_prompt(&report, &run, member, true).unwrap();
+        assert!(verify_prompt(&report, &run, member, false).is_err());
+        let guided = format!("{report}guidance_version=current\n");
+        assert!(verify_prompt(&guided, &run, member, true).is_err());
+        if case.role == "qa" {
+            assert_eq!(
+                super::super::trial::input(&run, member, true),
+                worker_input(&run, member)
+            );
+        }
+    }
+}
+
+#[test]
 fn trial_does_not_run_or_reward_an_unreviewed_qa_test() {
     let h = "a".repeat(64);
     let qa = trial_record(

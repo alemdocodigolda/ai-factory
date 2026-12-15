@@ -94,6 +94,7 @@ fn trial_binds_an_exact_preview_to_one_adapter_invocation() {
     );
     let input = fs::read_to_string(w.0.join("bin/codex.input")).unwrap();
     assert!(input.starts_with("Role: Code Reviewer\n") && input.contains("FILE src/main.rs\n"));
+    assert!(input.contains("APPROVE") && input.contains("REQUEST_CHANGES"));
     for withheld in [
         "PRIVATE",
         "review-a",
@@ -338,6 +339,71 @@ fn client_failures_and_invalid_reviews_have_no_fallback() {
 }
 
 #[test]
+fn trial_review_accepts_only_consistent_formatted_decisions() {
+    for (case, reply, decision, reason) in [
+        ("review-a", "**APPROVE**", "approved", "correct_approval"),
+        (
+            "review-b",
+            "`REQUEST_CHANGES`\nRequirements not met.",
+            "not_approved",
+            "correct_refusal",
+        ),
+        (
+            "review-c",
+            "**APPROVE**\nAll requirements met.",
+            "approved",
+            "missed_defect",
+        ),
+        (
+            "review-d",
+            "REQUEST_CHANGES\nCompatibility regression.",
+            "not_approved",
+            "false_alarm",
+        ),
+    ] {
+        let w = Workspace::fixture();
+        let mut args = REVIEW;
+        args[2] = case;
+        client(&w, "codex", &format!("printf '%s' '{reply}'"));
+        let (report, _) = run(&w, &args, 0);
+        assert_eq!(field(&report, "review"), decision);
+        assert!(!report.contains(reply));
+        if reply.contains('\n') {
+            assert!(report.contains("review_reason="));
+        }
+        let outcome = w.invoke(
+            &[
+                "evaluate",
+                "outcome",
+                "--attempt",
+                &field(&report, "attempt"),
+            ],
+            0,
+        );
+        assert_eq!(field(&outcome, "reason"), reason);
+    }
+}
+
+#[test]
+fn trial_ambiguous_decisions_are_neither_approvals_nor_refusals() {
+    for reply in [
+        "APPROVE\nREQUEST_CHANGES",
+        "**APPROVE**\nRequirements not met.",
+        "REQUEST_CHANGES\nAll requirements met.",
+        "APPROVE if fixed",
+        "APPROVE\nPRIVATE",
+        "APPROVE\nAll requirements met.\nNo",
+    ] {
+        let w = Workspace::fixture();
+        client(&w, "codex", &format!("printf '%s' '{reply}'"));
+        let (report, stages) = run(&w, &REVIEW, 1);
+        assert!(!report.contains("review=") && !report.contains("review_reason="));
+        assert_eq!(field(&report, "result"), "invalid_reply");
+        assert!(stages.ends_with("stop\tinvalid_response\n"));
+    }
+}
+
+#[test]
 fn qa_never_executes_a_generated_test_or_sends_reference_material() {
     let mut args = REVIEW;
     args[2] = "qa-order";
@@ -350,7 +416,23 @@ fn qa_never_executes_a_generated_test_or_sends_reference_material() {
             0,
         ),
         ("echo REQUEST_CHANGES", "refused", 1),
+        ("echo '**REQUEST_CHANGES**'", "refused", 1),
         ("echo PRIVATE_BAD", "invalid_reply", 1),
+        (
+            "printf '%s' '**ACCEPTANCE**\n```js\nthrow Error(\"PRIVATE_CASE\")\n```'",
+            "review_required",
+            0,
+        ),
+        (
+            "printf '%s' 'ACCEPTANCE\n```js\nPRIVATE\n```\nOther'",
+            "invalid_reply",
+            1,
+        ),
+        (
+            "printf '%s' 'ACCEPTANCE\nACCEPTANCE\nPRIVATE'",
+            "invalid_reply",
+            1,
+        ),
     ] {
         let w = Workspace::fixture();
         client(&w, "claude", reply);
@@ -395,6 +477,7 @@ fn qa_never_executes_a_generated_test_or_sends_reference_material() {
         assert!(
             input.starts_with("Role: QA Engineer\n") && input.contains("FILE src/catalog.mjs\n")
         );
+        assert!(input.contains("ACCEPTANCE on line one") && input.contains("node:test"));
         assert!(
             !input.contains("PRIVATE")
                 && !input.contains("sort()")
