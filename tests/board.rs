@@ -497,3 +497,6 @@ fn quality_summaries_only_show_bound_numeric_evidence() {
 
 #[path = "board/metrics.rs"]
 mod metrics;
+
+#[path = "board/efficiency.rs"]
+mod efficiency;

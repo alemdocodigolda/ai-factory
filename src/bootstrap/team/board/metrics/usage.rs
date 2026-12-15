@@ -45,10 +45,7 @@ impl Provider {
         for (sample, n) in self.tokens.iter_mut().zip(usage) {
             sample.add(n);
         }
-        if currency.len() == 3
-            && currency.bytes().all(|b| b.is_ascii_uppercase())
-            && let Some(n) = micros(price)
-        {
+        if let Some(n) = micros(price, currency) {
             self.cost
                 .entry(currency.to_owned())
                 .or_default()

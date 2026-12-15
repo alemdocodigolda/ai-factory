@@ -68,7 +68,7 @@ pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
         return team::preview::preview(&args);
     }
     if command == "compare" {
-        return team::replay::compare::start(&args);
+        return compare(&args);
     }
     if command == "trial" {
         return team::replay::trial::start(&args);
@@ -83,6 +83,14 @@ pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
         return team::replay::start(&args);
     }
     run_command(args)
+}
+
+fn compare(args: &[OsString]) -> ExitCode {
+    if args.first().is_some_and(|s| s == "--project") {
+        team::board::efficiency::start(args)
+    } else {
+        team::replay::compare::start(args)
+    }
 }
 
 fn run_command(args: Vec<OsString>) -> ExitCode {

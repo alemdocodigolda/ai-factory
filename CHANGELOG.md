@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory compare --project` for two explicitly selected local attempts. It reconciles dispatches, timings and evidenced costs, flags regressions and keeps human acceptance separate.
+
 - Added `factory preview` to check a stage, data destinations, model choices and call limits offline. The review digest grants no permission to run.
 
 - Added `factory recommend model` to compare two eligible model configurations by cost per verified success or median duration. Trials now record their start time for the 30-day evidence window. Existing comparisons remain readable.

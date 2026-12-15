@@ -37,9 +37,7 @@ pub(super) fn parse(text: &str, role: &str, w: &Worker) -> Option<Usage> {
         return None;
     }
     let tokens = counts(agent, [*i, *o, *r, *c].map(number));
-    let cost = micros(price)
-        .filter(|_| currency.len() == 3 && currency.bytes().all(|b| b.is_ascii_uppercase()))
-        .map(|n| ((*currency).into(), n));
+    let cost = micros(price, currency).map(|n| ((*currency).into(), n));
     Some(Usage { tokens, cost })
 }
 

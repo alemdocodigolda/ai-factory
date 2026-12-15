@@ -501,6 +501,27 @@ worker  role  adapter  provider  model_id  input_tokens  output_tokens  cache_re
 - Missing, duplicated or invalid counts are unavailable. A Codex cache count greater than the reported input is invalid. Claude cache reads and creations stay separate from uncached input. Do not combine counts across attempts or treat missing data as zero.
 - As with stage timings, writing errors stop the operation. Usage records contain no free text or raw payloads and have no authority over approvals or delivery.
 
+## Compare two selected attempts
+
+Choose two distinct `selection_sha256` values printed by `factory select` in the same project. Pick the actual reference explicitly. The baseline preset in the preview only describes a ceiling.
+
+```sh
+factory compare --project . --baseline <baseline-selection-sha256> --candidate <candidate-selection-sha256>
+```
+
+This local command reads one pair of private `.factory/selection-<sha256>.tsv` records. It verifies the attempt IDs, assignments, dispatches and linked stage, usage and output digests. Both records must identify the same stage, task, project revision, inputs, scope, tests, required controls, profile, check implementation and environment. The command displays changed roles with their adapters and requested models. A dash denotes an unspecified model or an absent role. A changed worker, executable identity or guidance can also change the assignment. Names, instructions, replies and source paths stay private.
+
+- Exit 1 means `comparison=inconclusive` with the affected side, a duplicate attempt or incompatible evidence. A missing baseline, interruption before the final record, unknown environment or stale file cannot establish savings. No retries or other records are added to the pair. Use the separate `compare --role` or `compare --guidance` commands for trials.
+- Exit 0 means the pair matched. Read `verdict` before drawing conclusions. Exit 2 indicates incorrect arguments.
+- `ceiling` counts assigned roles. `limit` is the operator's cap. `calls` counts recorded dispatch attempts including errors. A blocked worker or a satisfied base contributes no dispatch. `elapsed_ms` sums measured steps, including failed steps. Each difference is baseline minus candidate, so a negative value means an increase.
+- Each currency shows its own amount and number of priced calls over dispatches. A percentage requires every call on both sides to have a price in the same single currency and a positive baseline amount. The current clients supply no verified charge. A lower amount or ceiling alone says nothing about quality or actual call reduction.
+
+For example, three priced calls totalling 0.300003 USD in 110 ms and two totalling 0.200002 USD in 90 ms yield one fewer call, 20 ms less time and 33.33% lower observed cost. Two attempts stopped on their first call have zero call reduction even with different ceilings.
+
+A failed candidate after a completed attempt, a failed quality check after a pass or a new human refusal takes precedence as `regression`. For the same measured Rust proposal and function count, lower minimum coverage or higher maximum CRAP also veto an improvement. Different measured scopes, unresolved checks, stale decisions and absent numerical quality evidence are inconclusive. This includes planning, QA, satisfied bases and Node runs without supported quality metrics.
+
+For two reviewable proposals with passing checks and comparable quality, `observed_reduction` means at least one measured cost, time or call count fell. Inspect all differences for increases elsewhere. Otherwise the verdict is `no_reduction`. A pending human decision stays pending. The command cannot accept a proposal, attribute a cause, change defaults, run a test, contact a provider or publish anything.
+
 ## Explain a stop
 
 After an interrupted team command, inspect its short PT and EN explanation. To read a saved run use `factory explain --project . --run <id>`. It reads only the selected local report. This read-only command exits 0 for a readable report, 1 for an unreadable one and 2 for invalid arguments. It cannot retry work or approve anything.

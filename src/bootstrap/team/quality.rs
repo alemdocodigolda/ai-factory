@@ -60,7 +60,7 @@ impl Summary {
         )
     }
 
-    fn verdict(&self) -> &'static str {
+    pub(super) fn verdict(&self) -> &'static str {
         if self.crap >= 10.0 {
             return "failed";
         }
