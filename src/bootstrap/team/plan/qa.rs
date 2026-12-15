@@ -1,3 +1,5 @@
+mod verify;
+
 use super::super::{
     Adapter, Run,
     evidence::{field, profile, require, run_dir},
@@ -17,6 +19,11 @@ pub enum Step {
 }
 
 pub fn start(args: &[OsString], step: Step) -> ExitCode {
+    if let (Step::Generate, [mode, rest @ ..]) = (&step, args)
+        && mode == "verify"
+    {
+        return verify::start(rest);
+    }
     let [project, root, flag, config, plan, id, approve, hash] = args else {
         return ExitCode::from(2);
     };
@@ -278,7 +285,7 @@ mod tests {
         assert!(case(&format!("ACCEPTANCE\n{limit}!")).is_err());
     }
 
-    fn inputs() -> Inputs {
+    pub(super) fn inputs() -> Inputs {
         Inputs {
             profile: Profile::Node,
             base: Files::from([

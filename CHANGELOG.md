@@ -10,6 +10,8 @@
 
 - Added `factory run --require-security` to require an existing Security worker and bind its decision to the tested patch before human review.
 
+- Added `factory qa verify` to report which issue criteria an approved Rust or Node test detects using reviewed faulty variants. It makes no AI calls and leaves manual runs unchanged.
+
 - `factory doctor` now checks whether the first Node executable on PATH starts within two seconds. It distinguishes missing, operational and failed startup in Portuguese and English, discards process output, avoids implicit shell execution and stops the probe's process group on timeout where permitted.
 
 - Added ten versioned reference cases with separate answer keys and offline checks for the Rust and Node examples.
