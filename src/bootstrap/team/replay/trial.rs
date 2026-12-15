@@ -1,4 +1,4 @@
-use super::super::{Member, evidence::validate_id};
+use super::super::{Call, evidence::validate_id};
 use super::*;
 use crate::bootstrap::AGENTS;
 use std::{cell::Cell, os::unix::fs::MetadataExt};
@@ -54,21 +54,25 @@ impl Permit {
 
     pub(in crate::bootstrap::team) fn invoke(
         &self,
-        member: &Member,
+        call: Call<'_>,
         prompt: &str,
         report: &mut File,
     ) -> io::Result<String> {
         self.consume(prompt)?;
+        let member = call.member;
         let adapter = member.adapter;
         let path = adapter.path();
         require(
             identity(adapter, path.as_deref())? == self.worker,
             "O cliente mudou",
         )?;
-        let answer = match path {
-            None => Err(io::Error::from(io::ErrorKind::NotFound)),
-            Some(program) => adapter.invoke(program, prompt),
-        };
+        let answer = call.ask(
+            |adapter, prompt| match path {
+                None => Err(io::Error::from(io::ErrorKind::NotFound)),
+                Some(program) => adapter.invoke(program, prompt),
+            },
+            prompt,
+        );
         Self::response(member.role.id, report, answer)
     }
 
@@ -84,13 +88,14 @@ impl Permit {
 
     pub(super) fn specialist(
         &self,
-        member: &Member,
+        call: Call<'_>,
         input: &str,
         dir: &Path,
         report: &mut File,
     ) -> io::Result<()> {
+        let member = call.member;
         writeln!(report, "dispatch={}", member.role.id)?;
-        let answer = self.invoke(member, input, report)?;
+        let answer = self.invoke(call, input, report)?;
         match member.role.id {
             "reviewer" if matches!(answer.as_str(), "APPROVE" | "REQUEST_CHANGES") => {
                 dispatch::record(member, &answer, dir, report).map(|_| ())

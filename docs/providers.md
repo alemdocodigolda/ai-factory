@@ -22,6 +22,19 @@ The CLI name is the executable name. The adapter definition provides its provide
 
 Each adapter receives the same task-specific prompt on stdin in an empty working directory. The factory accepts plain output and strips a single Rust code fence when present. A missing executable, timeout, nonzero exit or invalid proposal terminates the task without switching providers. The report stores the agent ID and provider, the task type, source digests and evaluation results. The attempt counter records an attempted dispatch, including an unavailable executable. Each invocation has its own report.
 
+## Per-invocation usage
+
+The current team adapters receive text. Neither exposes a reliable model ID, token counts or monetary charge to the factory. The [private usage record](teams.md#inspect-provider-usage) marks these fields unavailable for every live attempt. Text resembling a usage event remains part of the proposal. There is no account lookup, price calculation, extra request or fallback.
+
+| Client | Configured output | Separate usage fields exercised with synthetic fixtures only |
+|---|---|---|
+| [Codex](https://developers.openai.com/codex/noninteractive/) | `exec` writes the final message to stdout | The documented JSONL `turn.completed` event has `usage.input_tokens`, `output_tokens` and `cached_input_tokens`. Cache reads are already included in input. Cache creation is unavailable. |
+| [Claude Code](https://code.claude.com/docs/en/headless) | `--print --output-format text` returns the answer | A JSON result can include `usage.input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Input excludes both cache counts. [Anthropic describes reported costs as local estimates](https://code.claude.com/docs/en/agent-sdk/cost-tracking), so the factory excludes them. |
+
+The fixtures supply individual fields from one invocation separately from the answer. They test preservation of known counts even on failure. They do not enable or test a live JSON or JSONL transport. Enabling either requires a separate protocol decision and verification of per-call scope. Never attribute a session or account total to a worker.
+
+Run `cargo test --frozen usage` to check the fixtures and the text-only planning and QA flow locally.
+
 ## Extending the registry
 
 For a compatible text CLI, add one `Adapter` to [the registry](../src/bootstrap/registry.rs). Review flags against the installed version, constrain tools, and add tests for actual argument boundaries, no fallback and provider identity. A different transport or response encoding requires additional reviewed code. No repository-supplied executable definitions are loaded at runtime.

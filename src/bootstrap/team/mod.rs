@@ -8,7 +8,7 @@ pub(super) mod plan;
 pub(super) mod replay;
 mod scope;
 mod stages;
-use stages::Trace;
+use stages::{Call, Trace};
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
 use checks::Profile;
@@ -327,8 +327,8 @@ impl Run<'_> {
                 &context
             };
             if member.role.id == "engineer" {
-                return trace.worker(member, || {
-                    let answer = self.dispatch(member, data, report)?;
+                return trace.worker(member, |call| {
+                    let answer = self.dispatch(call, data, report)?;
                     scope::candidate(&self.base, &self.selected, &answer)
                 });
             }
@@ -346,8 +346,8 @@ impl Run<'_> {
         trace: &mut Trace,
         protected: bool,
     ) -> io::Result<()> {
-        trace.worker(member, || {
-            let answer = self.request_review(member, context, report, protected)?;
+        trace.worker(member, |call| {
+            let answer = self.request_review(call, context, report, protected)?;
             dispatch::decision(member, &answer, dir, report)
         })
     }

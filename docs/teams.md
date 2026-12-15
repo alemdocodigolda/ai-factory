@@ -236,3 +236,18 @@ The first row contains four tab-separated fields, the literal v1, the phase (pla
 - Each operation has its own timer. Human approval waits, argument validation and time between commands are excluded. Recording failures stop the operation. Only stages actually entered have a begin row.
 
 The workflow bounds the number of rows by the fixed role list and two check stages. There are no free-text fields, sources, prompts or raw replies. Treat older runs without this file and malformed records as missing evidence. Timings are never read as approval, delivery instructions or test results. Deleting these private metrics does not change the report or plan digests.
+
+## Inspect provider usage
+
+Each team attempt has a private `usage-<attempt>.tsv` file (mode 0600) next to its stage timings. Its first row matches the timing header exactly. Match the phase, attempt and plan before joining each row to the worker stage with the same role and adapter. Each role runs at most once per attempt. A QA retry has a new attempt ID.
+
+The remaining rows use this tab-separated order.
+
+```text
+worker  role  adapter  provider  model_id  input_tokens  output_tokens  cache_read_tokens  cache_creation_tokens  cost  currency
+```
+
+- A dash means unavailable. Zero means an explicit count of zero tokens. Both [configured clients](providers.md#per-invocation-usage) currently return only text, so all seven measurement fields are dashes. The provider name comes from the registry.
+- The factory records one row when an adapter returns, including errors. A row is evidence of an attempted dispatch, never proof of a billable request. A skipped worker, failed preflight or interrupted call can leave no row. A run satisfied by the base has just the header.
+- Missing, duplicated or invalid counts are unavailable. A Codex cache count greater than the reported input is invalid. Claude cache reads and creations stay separate from uncached input. Do not combine counts across attempts or treat missing data as zero.
+- As with stage timings, writing errors stop the operation. Usage records contain no free text or raw payloads and have no authority over approvals or delivery.

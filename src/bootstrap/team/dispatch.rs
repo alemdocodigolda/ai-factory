@@ -1,4 +1,4 @@
-use super::{Member, Run};
+use super::{Call, Member, Run};
 use std::{
     fs,
     io::{self, Error, Write},
@@ -8,12 +8,13 @@ use std::{
 impl Run<'_> {
     pub(super) fn request_review(
         &self,
-        member: &Member,
+        call: Call<'_>,
         patch: &str,
         report: &mut fs::File,
         protected: bool,
     ) -> io::Result<String> {
-        let answer = self.dispatch(member, patch, report);
+        let member = call.member;
+        let answer = self.dispatch(call, patch, report);
         if protected && member.role.id == "security" {
             if answer.is_ok() {
                 writeln!(
@@ -30,17 +31,18 @@ impl Run<'_> {
 
     pub(super) fn dispatch(
         &self,
-        member: &Member,
+        call: Call<'_>,
         context: &str,
         report: &mut fs::File,
     ) -> io::Result<String> {
         self.verify(self.root, &self.base)?;
+        let member = call.member;
         let prompt = member.dispatch_prompt(&self.goal, context);
         writeln!(report, "dispatch={}", member.role.id)?;
         if let Some(permit) = &member.permit {
-            return permit.invoke(member, &prompt, report);
+            return permit.invoke(call, &prompt, report);
         }
-        (self.ask)(member.adapter, &prompt)
+        call.ask(self.ask, &prompt)
     }
 }
 

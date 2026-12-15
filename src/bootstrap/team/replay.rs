@@ -180,14 +180,14 @@ fn specialist(
         .ok_or(Error::other("Simulador em falta"))?;
     let input = worker_input(run, member);
     if let Some(permit) = &member.permit {
-        return trace.worker(member, || permit.specialist(member, &input, dir, report));
+        return trace.worker(member, |call| permit.specialist(call, &input, dir, report));
     }
     writeln!(
         report,
         "input_sha256={}",
         project::sha256(input.as_bytes())?
     )?;
-    trace.worker(member, || record_reply(run, member, task, dir, report))?;
+    trace.worker(member, |_| record_reply(run, member, task, dir, report))?;
     if let Task::Qa(fault) = task {
         reference(run, dir, report, trace, fault)?;
     }
@@ -243,7 +243,7 @@ fn available(run: &Run<'_>, task: &Task) -> bool {
 }
 
 fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io::Result<()> {
-    let mut trace = Trace::run(attempt, None)?;
+    let mut trace = Trace::replay(attempt)?;
     let dir = run.root.with_file_name("checks");
     fs::create_dir(&dir)?;
     let ready = available(run, task);

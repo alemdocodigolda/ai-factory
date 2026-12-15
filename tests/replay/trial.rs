@@ -99,6 +99,14 @@ pub(crate) fn run(w: &Workspace, args: &[&str], exit: i32) -> (String, String) {
     w.invoke(&args, 1);
     let report = fs::read_to_string(dir.join("attempt.txt")).unwrap();
     let stages = fs::read_to_string(dir.join("stages-v1.tsv")).unwrap();
+    let usage = fs::read_to_string(dir.join(format!("usage-{id}.tsv"))).unwrap();
+    let role = field(&report, "role");
+    let adapter = field(&report, "adapter");
+    let provider = field(&report, "provider");
+    assert_eq!(
+        usage,
+        format!("v1\trun\t{id}\t-\nworker\t{role}\t{adapter}\t{provider}\t-\t-\t-\t-\t-\t-\t-\n")
+    );
     assert!(report.contains("mode=trial\norigin=adapter\n"));
     assert!(report.contains("worker_sha256=") && !report.contains("PRIVATE"));
     assert!(!stages.contains("PRIVATE"));
