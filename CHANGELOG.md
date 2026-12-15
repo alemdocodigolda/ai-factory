@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- Added a two-step `factory trial` command for one explicitly authorised worker on a fixed case. Replays stay offline and generated QA tests remain unexecuted.
+
 - Added a read-only process verdict for evaluation attempts, including required stops, first deviations and incomplete evidence.
 
-- Added `factory evaluate outcome` to check the quality of an offline attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
+- Added `factory evaluate outcome` to check the quality of a recorded attempt using reviewed assertions, explicit decisions and local evidence. Older reports without a proof digest are inconclusive.
 
 - Added `factory replay` for one versioned offline case with simulated workers, isolated checks and private evidence kept apart from ordinary runs.
 

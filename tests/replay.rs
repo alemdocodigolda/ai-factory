@@ -23,7 +23,12 @@ impl Workspace {
     }
 
     pub fn invoke(&self, args: &[&str], exit: i32) -> String {
+        self.invoke_mode(args, exit, "text")
+    }
+
+    fn invoke_mode(&self, args: &[&str], exit: i32, mode: &str) -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_factory"))
+            .env("FACTORY_USAGE", mode)
             .current_dir(&self.0)
             .env("PATH", self.0.join("bin"))
             .args(args)
@@ -216,6 +221,9 @@ fn missing_runtime_and_missing_security_worker_have_distinct_zero_dispatch_outco
     assert!(!protected.contains("dispatch="));
     assert_eq!(stages.lines().count(), 1);
 }
+
+#[path = "replay/trial.rs"]
+pub(crate) mod trial;
 
 #[test]
 fn verdict_checks_the_attempt_and_does_not_change_or_publish_it() {

@@ -61,6 +61,9 @@ struct Job<'a> {
 }
 
 pub fn start(command: &str, args: Vec<OsString>) -> ExitCode {
+    if command == "trial" {
+        return team::replay::trial::start(&args);
+    }
     if command == "evaluate" {
         return match args.first().and_then(|a| a.to_str()) {
             Some("process") => team::replay::process::start(&args),

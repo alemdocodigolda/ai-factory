@@ -79,7 +79,7 @@ impl Trace {
         let call = Call {
             member,
             // Simulated collaborators have stages but never incur adapter usage.
-            file: (!self.evaluation).then_some(&mut self.usage),
+            file: (!self.evaluation || member.permit.is_some()).then_some(&mut self.usage),
         };
         Self::measure(
             &mut self.file,

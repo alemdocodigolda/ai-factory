@@ -137,7 +137,7 @@ fn trial(report: &str, case: Input<'_>, name: &str) -> io::Result<()> {
 
 fn evidence(report: &str, case: Input<'_>, run: &Run<'_>) -> io::Result<()> {
     let supervised = field(report, "mode")? == "trial";
-    if matches!(case.role, "engineer" | "qa") {
+    if case.role == "engineer" || (case.role == "qa" && !supervised) {
         let (stage, line) = assertion(&run.test).ok_or(Error::other("Asserção em falta"))?;
         require(
             field(report, "assertion")? == format!("{stage}:{line}"),
