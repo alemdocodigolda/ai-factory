@@ -304,3 +304,106 @@ pub(super) fn start(project: &OsStr, root: &OsStr, action: &OsStr) -> ExitCode {
         }
     }
 }
+
+pub(in crate::bootstrap::team) struct Problem {
+    original: Note,
+    clean: String,
+}
+
+#[derive(Debug, PartialEq)]
+pub(in crate::bootstrap::team) enum Finding {
+    Repeat(String),
+    Clean(String),
+    Missing,
+}
+
+impl Problem {
+    pub(in crate::bootstrap::team) fn read(
+        root: &Path,
+        run: &str,
+        hash: &str,
+        id: &str,
+    ) -> io::Result<Self> {
+        let (dir, scope, _) = select(root, run, hash)?;
+        let text = data(&super::observation_body(&dir, &scope, id)?, &scope)?;
+        Self::from_text(id, &text)
+    }
+
+    fn from_text(id: &str, text: &str) -> io::Result<Self> {
+        let original = note(id, text)?;
+        require(
+            original.labels.role.as_deref() == Some("qa")
+                && original.labels.criterion.is_some()
+                && original.labels.category != "useful_result",
+            "Observação de QA inválida",
+        )?;
+        let expected = field(text, "expected")?;
+        let clean = sha256(format!("{expected}\0{expected}").as_bytes())?;
+        require(original.behavior != clean, "Falha sem diferença")?;
+        Ok(Self { original, clean })
+    }
+
+    fn classify(&self, n: Note) -> Option<Finding> {
+        let a = &self.original;
+        if n.labels.role != a.labels.role || n.labels.criterion != a.labels.criterion {
+            return None;
+        }
+        if n.behavior == a.behavior && n.labels.category == a.labels.category {
+            return Some(Finding::Repeat(n.id));
+        }
+        if n.labels.category == "useful_result" && n.behavior == self.clean {
+            return Some(Finding::Clean(n.id));
+        }
+        None
+    }
+
+    pub(in crate::bootstrap::team) fn check(
+        &self,
+        root: &Path,
+        run: &str,
+        report: &str,
+    ) -> io::Result<Finding> {
+        let (dir, scope, _) = select(root, run, &sha256(report.as_bytes())?)?;
+        let mut findings = notes(&dir, &scope)?
+            .into_iter()
+            .filter_map(|n| self.classify(n));
+        Ok(match (findings.next(), findings.next()) {
+            (Some(one), None) => one,
+            _ => Finding::Missing,
+        })
+    }
+}
+
+#[cfg(test)]
+mod follow_up_tests {
+    use super::*;
+    const RAW: &str =
+        "role=qa\ncriterion=CA-01\ncategory=missed_requirement\nexpected=Deadline\nobserved=Late";
+    #[test]
+    fn only_a_current_matching_observation_can_mark_a_check() {
+        let problem = Problem::from_text("source", RAW).unwrap();
+        let classify = |s: &str| problem.classify(note("id", s).unwrap());
+        assert_eq!(classify(RAW), Some(Finding::Repeat("id".into())));
+        let clear = RAW
+            .replace("missed_requirement", "useful_result")
+            .replace("Late", "Deadline");
+        assert_eq!(classify(&clear), Some(Finding::Clean("id".into())));
+        for input in [
+            RAW.replace("role=qa", "role=engineer"),
+            RAW.replace("criterion=CA-01\n", ""),
+            RAW.replace("Late", "Deadline"),
+            RAW.replace("missed_requirement", "useful_result"),
+        ] {
+            assert!(Problem::from_text("source", &input).is_err());
+            assert_eq!(classify(&input), None);
+        }
+        for input in [
+            RAW.replace("Late", "Different"),
+            RAW.replace("missed_requirement", "unnecessary_step"),
+            clear.replace("Deadline", "Different"),
+            clear.replace("CA-01", "CA-02"),
+        ] {
+            assert_eq!(classify(&input), None);
+        }
+    }
+}

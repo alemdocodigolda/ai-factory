@@ -360,3 +360,41 @@ fn requires_an_explicit_project_and_respects_the_local_root() {
         1,
     );
 }
+
+#[test]
+fn follow_up_missing_or_simulated_evidence_is_inconclusive_and_private() {
+    let p = Project::new();
+    let before = fs::read(p.report()).unwrap();
+    let plan = p.0.join(".factory/revision.tsv");
+    let pairs = p.0.join("pairs.tsv");
+    for fixture in [
+        "",
+        "origin=simulated\ncurrent=PRIVATE\nproposed=PRIVATE_NEW\n",
+    ] {
+        if !fixture.is_empty() {
+            for (file, data) in [(&plan, fixture), (&pairs, "PRIVATE_PAIRS\n")] {
+                fs::write(file, data).unwrap();
+                fs::set_permissions(file, fs::Permissions::from_mode(0o600)).unwrap();
+            }
+        }
+        let result = Command::new(env!("CARGO_BIN_EXE_factory"))
+            .env_clear()
+            .env("PATH", &p.0)
+            .envs(std::env::vars_os().filter(|(k, _)| k == "LLVM_PROFILE_FILE"))
+            .args(["feedback", "--project"])
+            .arg(&p.0)
+            .arg("--follow-up")
+            .arg(&plan)
+            .arg("--pairs")
+            .arg(&pairs)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(1));
+        assert_eq!(
+            String::from_utf8(result.stdout).unwrap(),
+            "follow_up=inconclusive\nreason=revision\n"
+        );
+        assert!(result.stderr.is_empty());
+    }
+    assert_eq!(fs::read(p.report()).unwrap(), before);
+}

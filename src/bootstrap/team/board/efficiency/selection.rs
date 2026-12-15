@@ -53,10 +53,13 @@ pub(super) struct Assignment<'a> {
     pub model: &'a str,
     binding: &'a str,
     identity: &'a str,
-    guidance: &'a str,
+    pub(super) guidance: &'a str,
 }
 
 impl Assignment<'_> {
+    pub(super) fn same_worker(&self, other: &Self) -> bool {
+        self.binding == other.binding && self.identity == other.identity
+    }
     pub fn matches(&self, text: &str) -> bool {
         let binding = self
             .binding
