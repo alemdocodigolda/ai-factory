@@ -103,7 +103,7 @@ fn definition<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run
         goal: case.goal.into(),
         evidence: None,
         test: test.into(),
-        ask: fixtures::team_reply,
+        simulate: Some(fixtures::team_reply),
         check: checked,
     })
 }
@@ -161,6 +161,9 @@ fn reference(
 }
 
 fn worker_input(run: &Run<'_>, member: &super::Member) -> String {
+    if member.role.id == "engineer" {
+        return member.dispatch_prompt(&run.goal, &scope::context(&run.selected));
+    }
     let instruction = if member.role.id == "qa" {
         "Return ACCEPTANCE and one test."
     } else {
@@ -213,7 +216,7 @@ fn specialist(
         "input_sha256={}",
         project::sha256(input.as_bytes())?
     )?;
-    trace.worker(member, || record_reply(run, member, task, dir, report))?;
+    trace.worker(member, |_| record_reply(run, member, task, dir, report))?;
     if let Task::Qa(fault) = task {
         reference(run, dir, report, trace, fault)?;
     }
@@ -281,7 +284,7 @@ fn record_assertion(run: &Run<'_>, task: &Task, report: &mut File) -> io::Result
 }
 
 fn observe(run: &Run<'_>, attempt: &Path, task: &Task, report: &mut File) -> io::Result<()> {
-    let mut trace = Trace::run(attempt, None)?;
+    let mut trace = Trace::replay(attempt)?;
     let dir = run.root.with_file_name("checks");
     fs::create_dir(&dir)?;
     record_assertion(run, task, report)?;
@@ -404,6 +407,7 @@ mod tests {
     #[test]
     fn only_the_role_input_reaches_the_simulation() {
         for (case, instruction) in [
+            (CASES[0], "Implement the goal."),
             (CASES[2], "Return ACCEPTANCE"),
             (CASES[4], "Review this proposed file"),
         ] {
@@ -440,7 +444,7 @@ mod tests {
             REVIEWED,
         )
         .unwrap();
-        let mut trace = Trace::run(&temp.path, None).unwrap();
+        let mut trace = Trace::replay(&temp.path).unwrap();
         let stop = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             evaluate(&run, &temp.path, &mut report, &mut trace, &task)
         }));

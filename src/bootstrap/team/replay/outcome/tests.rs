@@ -166,22 +166,26 @@ fn qa_uses_both_references_and_the_pinned_assertion_not_a_test_claim() {
 #[test]
 fn trial_does_not_run_or_reward_an_unreviewed_qa_test() {
     let h = "a".repeat(64);
-    let trial = |scope: &str, answer: &str| {
+    let trial = |case: Input<'_>, answer: &str| {
+        let run = definition(case, Path::new(""), "").unwrap();
+        let member = run.members.iter().find(|m| m.role.id == case.role).unwrap();
+        let input = project::sha256(worker_input(&run, member).as_bytes()).unwrap();
+        let (role, name, scope) = (case.role, member.name.as_str(), case.scope);
         let approved = format!(
-            "mode=trial\norigin=adapter\nadapter=codex\nprovider=OpenAI\nmax_calls=1\nscope={scope}\nworker_sha256={h}\ninput_sha256={h}\nlocation_sha256={h}\n"
+            "mode=trial\norigin=adapter\nadapter=codex\nprovider=OpenAI\nmax_calls=1\nscope={scope}\nworker_sha256={h}\ninput_sha256={input}\nlocation_sha256={h}\n{role}={name} codex OpenAI\n"
         );
         let hash = project::sha256(approved.as_bytes()).unwrap();
         format!("{approved}approval_sha256={hash}\nclient_status=returned\n{answer}\n")
     };
     let qa = trial(
-        "src/doctor/tools.rs",
+        CASES[2],
         &format!("assertion=candidate:2\nqa_sha256={h}\nresult=review_required"),
     );
     assert_eq!(
         verdict(CASES[2], &sealed(&qa, "complete")).unwrap(),
         ("inconclusive", "review_required")
     );
-    let body = trial("src/main.rs", "review=not_approved");
+    let body = trial(CASES[5], "review=not_approved");
     let judge = |s: &str| verdict(CASES[5], &sealed(s, "complete"));
     assert_eq!(judge(&body).unwrap(), ("pass", "correct_refusal"));
     for changed in [
@@ -192,6 +196,8 @@ fn trial_does_not_run_or_reward_an_unreviewed_qa_test() {
         body.replace("OpenAI", "other"),
         body.replace("max_calls=1", "max_calls=2"),
         body.replace("input_sha256=", "bad="),
+        body.replace(field(&body, "input_sha256").unwrap(), &h),
+        body.replace(" codex OpenAI", " claude Anthropic"),
         body.replace("worker_sha256=", "bad="),
         body.replace("approval_sha256=", "bad="),
         body.replace(
