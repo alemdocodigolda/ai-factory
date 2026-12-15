@@ -150,6 +150,16 @@ fn exercise(agent: Propose, check: Check, expected: &str) -> String {
 }
 
 fn scenario(config: &str, agent: Propose, check: Check, expected: &str) -> String {
+    exercise_team(config, false, agent, check, expected)
+}
+
+fn exercise_team(
+    config: &str,
+    protected: bool,
+    agent: Propose,
+    check: Check,
+    expected: &str,
+) -> String {
     let tmp = Temp::new().unwrap();
     let root = tmp.path.join("root");
     let mut args = fixture(&root);
@@ -160,7 +170,7 @@ fn scenario(config: &str, agent: Propose, check: Check, expected: &str) -> Strin
         fs::write(&args[3], config).unwrap();
     }
     let original = Profile::Node.snapshot(&root).unwrap();
-    let result = run(parse(&args).unwrap(), agent, check);
+    let result = run(parse(&args).unwrap(), protected, agent, check);
     assert_eq!(result.is_err(), expected == "failed");
     assert_eq!(Profile::Node.snapshot(&root).unwrap(), original);
     let dir = fs::read_dir(root.join(".factory"))
@@ -202,7 +212,7 @@ fn excludes_local_feedback_from_future_worker_requests() {
     fs::write(dir.join("note.txt"), "PRIVATE note").unwrap();
     fs::write(dir.join("feedback.tsv"), "observed=PRIVATE feedback\n").unwrap();
     // Both worker prompts go through ask(), which rejects the PRIVATE sentinel.
-    run(parse(&args).unwrap(), ask, assess).unwrap();
+    run(parse(&args).unwrap(), false, ask, assess).unwrap();
 }
 
 #[test]
@@ -437,6 +447,7 @@ fn invalid_team_never_creates_a_run() {
     assert!(
         run(
             parse(&args).unwrap(),
+            false,
             |_, _| panic!("unexpected dispatch"),
             assess
         )
@@ -457,4 +468,172 @@ fn team_requires_one_goal_and_exact_operator_flags() {
     args.pop();
     args.extend(["--issue".into(), "1".into()]);
     assert!(matches!(parse(&args).unwrap().goal, Goal::Issue(1)));
+}
+
+#[test]
+fn stage_records_are_private_ordered_and_separate_from_delivery() {
+    let tmp = Temp::new().unwrap();
+    let root = tmp.path.join("root");
+    let args = fixture(&root);
+    let check: Check = |_, _, _| {
+        Ok(ResultSet {
+            passed: 3,
+            satisfied: true,
+        })
+    };
+    run(parse(&args).unwrap(), false, ask, assess).unwrap();
+    run(
+        parse(&args).unwrap(),
+        false,
+        |_, _| panic!("unexpected worker"),
+        check,
+    )
+    .unwrap();
+    run(
+        parse(&args).unwrap(),
+        false,
+        |_, _| Err(Error::other("PRIVATE")),
+        assess,
+    )
+    .unwrap_err();
+    let dirs = fs::read_dir(root.join(".factory"))
+        .unwrap()
+        .collect::<io::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(dirs.len(), 3);
+    for dir in dirs {
+        let text = project::regular(&dir.path().join("stages-v1.tsv")).unwrap();
+        let report = project::regular(&dir.path().join("report.txt")).unwrap();
+        let id = dir.file_name();
+        assert!(text.starts_with(&format!(
+            "v1\trun\t{}\t-\nbegin\tbase\t-\t-\n",
+            id.to_str().unwrap()
+        )));
+        // The exact header above includes a random ID that may itself contain "old" or "new".
+        let (_, events) = text.split_once('\n').unwrap();
+        assert!(!events.contains("PRIVATE") && !events.contains("old") && !events.contains("new"));
+        let stages: Vec<_> = text.lines().filter(|s| s.starts_with("begin")).collect();
+        if report.contains("state=already_satisfied") {
+            assert_eq!(stages.len(), 1);
+            assert!(text.ends_with("skip\tworkers\nskip\tcandidate\n"));
+        } else if report.contains("state=failed") {
+            assert_eq!(stages.len(), 2);
+            assert!(text.contains("end\tfailed\t"));
+        } else {
+            assert_eq!(
+                stages,
+                [
+                    "begin\tbase\t-\t-",
+                    "begin\tworker\tengineer\tclaude",
+                    "begin\tcandidate\t-\t-",
+                    "begin\tworker\treviewer\tcodex"
+                ]
+            );
+            assert_eq!(text.matches("end\tok\t").count(), 4);
+            for modified in [None, Some("begin"), Some("v9\\tPRIVATE")] {
+                let path = dir.path().join("stages-v1.tsv");
+                match modified {
+                    None => fs::remove_file(path).unwrap(),
+                    Some(value) => fs::write(path, value).unwrap(),
+                }
+                let unchanged = project::regular(&dir.path().join("report.txt")).unwrap();
+                assert_eq!(unchanged, report);
+                assert_eq!(delivery::gates(&unchanged).unwrap(), Profile::Node);
+            }
+        }
+        for line in text.lines().filter(|s| s.starts_with("end\t")) {
+            assert!(line.split('\t').next_back().unwrap().parse::<u64>().is_ok());
+        }
+    }
+}
+
+const PROTECTED_TEAM: &str = "engineer e codex\nsecurity s claude\nreviewer r claude";
+
+#[test]
+fn protected_security_approves_the_exact_tested_diff_before_final_review() {
+    let report = exercise_team(
+        PROTECTED_TEAM,
+        true,
+        |a, prompt| {
+            if prompt.starts_with("Role: Security Engineer") {
+                for scope in ["process lifetime", "environment", "output privacy"] {
+                    assert!(prompt.contains(scope));
+                }
+            }
+            by_role(a, prompt)
+        },
+        assess,
+        "review_required",
+    );
+    assert_eq!(calls(&report), ["engineer", "security", "reviewer"]);
+    assert!(report.contains("candidate_satisfied=true\ndispatch=security\n"));
+    assert!(report.contains("security_decision=approved\ndispatch=reviewer\nreview=approved"));
+    assert!(report.contains("security_required=true\n"));
+    assert_eq!(
+        evidence::field(&report, "security_patch_sha256").unwrap(),
+        evidence::field(&report, "patch_sha256").unwrap()
+    );
+    assert_eq!(delivery::gates(&report).unwrap(), Profile::Node);
+    let unchanged = scenario(PROTECTED_TEAM, by_role, assess, "review_required");
+    assert!(!unchanged.contains("security_required="));
+    assert!(!unchanged.contains("security_patch_sha256="));
+    assert!(delivery::gates(&unchanged).is_ok());
+}
+
+#[test]
+fn protected_security_failures_stop_before_review() {
+    let cases: [(Propose, &str); 3] = [
+        (
+            |a, p| {
+                if a.id == "claude" {
+                    Ok("REQUEST_CHANGES".into())
+                } else {
+                    by_role(a, p)
+                }
+            },
+            "not_approved",
+        ),
+        (
+            |a, p| {
+                if a.id == "claude" {
+                    Ok("APPROVE".into())
+                } else {
+                    by_role(a, p)
+                }
+            },
+            "not_approved",
+        ),
+        (
+            |a, p| {
+                if a.id == "claude" {
+                    Err(Error::other("PRIVATE"))
+                } else {
+                    by_role(a, p)
+                }
+            },
+            "unavailable",
+        ),
+    ];
+    for (ask, reason) in cases {
+        let report = exercise_team(PROTECTED_TEAM, true, ask, assess, "failed");
+        assert_eq!(calls(&report), ["engineer", "security"]);
+        assert_eq!(
+            evidence::field(&report, "security_decision").unwrap(),
+            reason
+        );
+    }
+    let report = exercise_team(
+        PROTECTED_TEAM,
+        true,
+        by_role,
+        |_, _, _| {
+            Ok(ResultSet {
+                passed: 1,
+                satisfied: true,
+            })
+        },
+        "already_satisfied",
+    );
+    assert!(calls(&report).is_empty());
+    assert!(!report.contains("security_decision="));
 }

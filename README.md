@@ -55,7 +55,9 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 
 The newest report by modification time represents each repository and issue pair. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
 
-The board reads only regular `report.txt` files up to 64 KiB in local run directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. Unavailable quality measurements remain unassessed.
+The board reads only regular `report.txt` and optional `decision.txt` files up to 64 KiB each in local run directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. Unavailable quality measurements remain unassessed.
+
+For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
 
 ## Record local feedback
 
@@ -76,6 +78,8 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 ```
 
 Run the final host check on macOS against a trusted build. It verifies wrapper cleanup and the startup deadline on the release binary. The Factory test sandbox only permits signals to direct children, so its isolated checks alone cannot verify cleanup of a wrapper's helper.
+
+Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally.
 
 ## Inspect the installed roles
 
@@ -98,11 +102,15 @@ factory teams show full
 
 Use the path to your built binary in place of `factory` if it is outside PATH. The default pairs an engineer with a reviewer. The full template also includes product, architecture, QA, security and release. A template lists the role, worker name and suggested adapter on each line. Only running a task can contact providers.
 
+[Check worker eligibility offline](docs/teams.md#check-worker-eligibility-offline) with `factory eligible` to compare candidates for one role against your permissions and project restrictions.
+
 ## Give the team a task
 
 To start with an issue and no file selection, [prepare a plan](docs/teams.md#plan-an-issue) with Product and Architecture. This step shares eligible paths with Architecture and keeps source contents local.
 
 After you inspect the plan, [ask QA for an independent test](docs/teams.md#review-a-plan-and-test). `factory qa` needs the plan digest before it shares the proposed sources. Inspect the generated test, then use `factory run --plan` with the separate review digest to test the base and request a change. The manual `--accept` workflow remains available.
+
+You can also [verify individual criteria](docs/teams.md#verify-the-acceptance-criteria) with `factory qa verify`. It compares a reviewed reference and known faulty variants in isolated copies without contacting AI providers.
 
 For a GitHub.com project, you can replace the final goal with `--issue 42` to use the title and description of an open issue. Review the [GitHub run requirements](docs/teams.md#start-from-a-github-issue) before sharing content with providers. After inspecting a successful issue run, an operator can [publish the approved patch as a draft PR](docs/teams.md#deliver-an-approved-issue-run) with a separate `factory deliver` command.
 

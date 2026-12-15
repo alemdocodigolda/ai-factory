@@ -106,3 +106,43 @@ fn rejects_stale_snapshots_and_substituted_patches_even_with_an_updated_patch_di
     let other = format!("patch_sha256={}", project::sha256(b"invalid").unwrap());
     assert!(verified_patch(dir, &other, &base, &next).is_err());
 }
+
+#[test]
+fn protected_approval_requires_the_security_worker_and_the_reviewed_patch() {
+    let patch = "a".repeat(64);
+    let secure = GATES.replace(
+        "dispatch=reviewer",
+        "security=sec codex OpenAI\ndispatch=security\nsecurity_decision=approved\ndispatch=reviewer",
+    );
+    let evidence =
+        format!("security_required=true\nsecurity_patch_sha256={patch}\npatch_sha256={patch}\n");
+    let report = format!("{evidence}{secure}");
+    assert!(gates(&report).is_ok());
+    assert!(gates(&format!("{evidence}{GATES}")).is_err());
+    assert!(gates(&format!("security_status=missing_worker\n{report}")).is_err());
+    for bad in ["short".to_string(), "x".repeat(64)] {
+        assert!(gates(&report.replace(&patch, &bad)).is_err());
+    }
+    for line in evidence.lines().chain([
+        "security=sec codex OpenAI",
+        "dispatch=security",
+        "security_decision=approved",
+        "review=approved",
+    ]) {
+        let mut lines: Vec<_> = report.lines().filter(|l| *l != line).collect();
+        assert!(gates(&lines.join("\n")).is_err(), "missing {line}");
+        lines.extend([line, line]);
+        assert!(gates(&lines.join("\n")).is_err(), "duplicate {line}");
+    }
+    for (before, after) in [
+        ("security_required=true", "security_required=false"),
+        (
+            "security_decision=approved",
+            "security_decision=not_approved",
+        ),
+        ("security_patch_sha256=a", "security_patch_sha256=b"),
+        ("review=approved", "review=not_approved"),
+    ] {
+        assert!(gates(&report.replace(before, after)).is_err(), "{after}");
+    }
+}

@@ -40,7 +40,7 @@ pub(super) const ROLES: &[Role] = &[
     Role {
         id: "security",
         title: "Security Engineer",
-        practice: "Check input validation, sensitive data and least privilege. Reject unsafe access or weakened safeguards.",
+        practice: "Check input validation, sensitive data and least privilege. Check process lifetime, environment and output privacy for startup probes. Reject unsafe access or weakened safeguards.",
         adapter: "claude",
     },
     Role {
