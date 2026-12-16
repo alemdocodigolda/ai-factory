@@ -49,7 +49,7 @@ pub(super) const SKILLS: &[Skill] = &[
     },
     Skill {
         id: "pstack/interrogate",
-        policy: "[coordinator-unavailable] default=no roles=reviewer trigger=independent-review requires=coordinator,independent-workers",
+        policy: "[coordinator-opt-in] default=no roles=reviewer trigger=independent-review requires=coordinator,independent-workers",
         instructions: "Assign independent reviewers distinct failure scenarios. Require an affected location, reproduction and smallest correction for each finding. Reconcile conflicting evidence before recommending changes.",
         reference: None,
     },

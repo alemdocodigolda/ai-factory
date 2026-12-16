@@ -425,10 +425,8 @@ pub(super) fn prepare(args: &[OsString]) -> io::Result<Selection<'_>> {
 }
 
 pub fn preview(args: &[OsString]) -> ExitCode {
-    if let [stage, rest @ ..] = args
-        && stage == "swarm"
-    {
-        return super::swarm::start(rest, None);
+    if let Some(code) = super::swarm::optional(args, None) {
+        return code;
     }
     match prepare(args) {
         Ok(s) => {

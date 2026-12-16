@@ -164,9 +164,9 @@ fn changes(base: &Files, next: &Files, report: &str) -> io::Result<Vec<String>> 
 }
 
 pub(super) struct Proposal {
-    patch: String,
-    changed: Vec<String>,
-    candidate: Files,
+    pub(super) patch: String,
+    pub(super) changed: Vec<String>,
+    pub(super) candidate: Files,
 }
 
 fn snapshots(
@@ -203,7 +203,7 @@ fn verified_patch(dir: &Path, report: &str, base: &Files, candidate: &Files) -> 
     Ok(patch)
 }
 
-fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
+pub(super) fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
     if profile(report)? == Profile::Rust {
         super::quality::approved(report)?;
     }

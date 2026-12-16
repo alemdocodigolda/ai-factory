@@ -1,3 +1,6 @@
+#[path = "delivery/interrogate.rs"]
+mod interrogate;
+
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
