@@ -3,7 +3,7 @@ use super::{
     Profile,
     evidence::{digest, field, profile, require, run_dir},
     github::{self, Issue, git, invoke},
-    project, review, scope,
+    local_task, project, review, scope,
 };
 use std::{
     ffi::OsString,
@@ -210,8 +210,22 @@ fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
     inspect(root, dir, report)
 }
 
+fn verify_local(root: &Path, dir: &Path, report: &str, profile: Profile) -> io::Result<()> {
+    let task = local_task::identity(report).ok_or(Error::other("Tarefa local inválida"))?;
+    let id = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::other("Execução inválida"))?;
+    super::board::efficiency::selected_run(root, id, report)?;
+    verify_evidence(&local_task::input(root, profile, task)?.1, report)
+}
+
 pub(super) fn inspect(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
-    let (base, candidate) = snapshots(root, dir, report, gates(report)?)?;
+    let profile = gates(report)?;
+    if local_task::marked(report) {
+        verify_local(root, dir, report, profile)?;
+    }
+    let (base, candidate) = snapshots(root, dir, report, profile)?;
     let changed = changes(&base, &candidate, report)?;
     let patch = verified_patch(dir, report, &base, &candidate)?;
     Ok(Proposal {
@@ -221,14 +235,14 @@ pub(super) fn inspect(root: &Path, dir: &Path, report: &str) -> io::Result<Propo
     })
 }
 
-fn verify_issue(issue: &Issue, report: &str) -> io::Result<()> {
-    for line in issue.evidence()?.lines() {
+fn verify_evidence(evidence: &str, report: &str) -> io::Result<()> {
+    for line in evidence.lines() {
         let (key, value) = line
             .split_once('=')
             .ok_or(Error::other("Evidência inválida"))?;
         require(
             field(report, key)? == value,
-            "A issue ou a revisão de destino mudou",
+            "A tarefa ou a revisão de destino mudou",
         )?;
     }
     Ok(())
@@ -238,7 +252,7 @@ fn destination(root: &Path, report: &str) -> io::Result<Issue> {
     let number =
         github::number(field(report, "issue")?).ok_or(Error::other("Número de issue inválido"))?;
     let issue = github::read(root, number)?;
-    verify_issue(&issue, report)?;
+    verify_evidence(&issue.evidence()?, report)?;
     let push = git(root, &["remote", "get-url", "--push", "--all", "origin"])?;
     require(
         github::repository(&push).is_some_and(|s| s.eq_ignore_ascii_case(&issue.repo)),

@@ -1,6 +1,6 @@
 use super::{
     MAX_GOAL_BYTES, Profile,
-    evidence::{bounded, field, open_regular, require},
+    evidence::{bounded, digest, field, open_regular, require},
     github, project, scope,
     stages::clock::project_id,
 };
@@ -179,7 +179,15 @@ pub(super) fn load(root: &Path, profile: Profile, id: &str) -> io::Result<(Strin
 }
 
 pub(super) fn marked(text: &str) -> bool {
-    text.lines().any(|line| line.starts_with("local_task="))
+    text.lines().any(|line| {
+        matches!(
+            line.split_once('='),
+            Some((
+                "local_task" | "task_sha256" | "task_review_sha256" | "project_sha256",
+                _
+            ))
+        )
+    })
 }
 
 pub(super) fn mixed(text: &str) -> bool {
@@ -187,9 +195,34 @@ pub(super) fn mixed(text: &str) -> bool {
         && text.lines().any(|line| {
             matches!(
                 line.split_once('='),
-                Some(("task" | "repository" | "issue", _))
+                Some((
+                    "task" | "repository" | "issue" | "branch" | "goal_sha256",
+                    _
+                ))
             )
         })
+}
+
+pub(super) fn identity(text: &str) -> Option<&str> {
+    let id = field(text, "local_task").ok()?.strip_prefix("local:")?;
+    let revision = field(text, "revision").ok()?;
+    if mixed(text)
+        || !valid_id(id)
+        || !matches!(revision.len(), 40 | 64)
+        || !revision.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    ["project_sha256", "task_sha256", "task_review_sha256"]
+        .iter()
+        .all(|key| digest(text, key).is_ok())
+        .then_some(id)
+}
+
+pub(super) fn reference(text: &str) -> Option<String> {
+    let id = identity(text)?;
+    let hash = digest(text, "task_sha256").ok()?;
+    Some(format!("Local · {id} · {}", &hash[..12]))
 }
 
 // The run already records its profile and base. Keep the task review distinct from a QA approval.

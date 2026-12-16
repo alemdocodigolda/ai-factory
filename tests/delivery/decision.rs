@@ -269,3 +269,6 @@ fn copying_the_same_report_and_id_to_a_new_run_directory_cannot_replay_consent()
     assert_ne!(command, fresh);
     assert!(repo.offline(&fresh).status.success());
 }
+
+#[path = "decision/local.rs"]
+mod local;
