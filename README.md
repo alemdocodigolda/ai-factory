@@ -77,7 +77,7 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 
 | Column | Evidence in the selected project's local reports |
 |---|---|
-| To do | A run is starting. No worker dispatch has been recorded yet. |
+| To do | A queued task has no run yet, or a run is starting before the first worker dispatch. |
 | In progress | A team member or a single agent has started work. The unfinished report is recent. |
 | Needs you | The latest attempt needs a decision, stopped, or needs inspection. Only an eligible issue proposal with no recorded answer offers decision commands. |
 | Done / Decided or done | The original code already passed, or the operator approved, declined or requested changes on this attempt. None of these choices confirms a merge. |
@@ -85,6 +85,26 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 The three counters above the board add up to **Only what needs me**. A stale decision or a proposal that only supports manual review goes under **Check evidence**. Refresh after answering. A later proposal on the same issue needs its own decision. Open the card to check earlier choices and their UTC dates. Execution metrics keep the original run result.
 
 The latest dated attempt represents each repository and issue pair. Undated attempts follow in file modification order for compatibility. Their event date stays unknown. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
+
+To show planned work under **Production** before the first attempt, add a private queue in the project root. Only include titles approved for display. They appear in the HTML, including saved snapshots. Keep the queue out of version control. This macOS example creates a new file and refuses to replace an existing one.
+
+```sh
+(
+  set -eC
+  umask 077
+  mkdir -p .factory
+  {
+    printf 'v1\t%s\n' "$(stat -f '%d:%i' .)"
+    printf 'team/tool\t42\tCheck totals\n'
+    printf 'team/tool\t51\n'
+  } > .factory/queue.tsv
+)
+./target/debug/factory board --project . --lang en --watch
+```
+
+The header identifies this directory by device and inode. A copy in another checkout is ignored. Use UTF-8, tabs and a final newline. The board ignores linked, publicly readable or incomplete files and files over 64 KiB. Each row needs a repository and a positive issue number. The optional third field accepts up to 80 letters, digits, spaces and common punctuation. Missing, unsafe or ambiguous titles leave only the number. Remove a row to stop showing its title.
+
+Expect two cards in **To do** on an empty project. Once a matching report appears, its card takes the title and replaces the waiting card. The board never edits the queue or contacts GitHub. Removing all matching reports makes the waiting card visible again. Queued work has no effect on execution metrics or the attention filter. A single-run view shows only the selected attempt and its matching title.
 
 Open a card to see which version the acceptance test checked. A failed baseline test means the original code still needs work. The task can stay in **To do** until an agent starts. Once the proposal has test results, the card shows its acceptance result. Missing or unverified results appear as **No result**.
 

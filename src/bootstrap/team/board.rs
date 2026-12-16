@@ -3,6 +3,7 @@ pub(in crate::bootstrap) mod efficiency;
 mod history;
 mod metrics;
 mod progress;
+mod queue;
 mod report;
 mod view;
 
@@ -49,6 +50,21 @@ fn language(args: &[OsString]) -> Option<bool> {
 
 fn project_dir(root: &Path) -> bool {
     root.symlink_metadata().is_ok_and(|info| info.is_dir())
+}
+
+fn private_record(root: &Path, name: &str, error: &'static str) -> io::Result<String> {
+    use super::evidence::{bounded, open_regular, require};
+    use std::{fs::File, io::Error, os::unix::fs::MetadataExt};
+
+    let dir = root.join(".factory");
+    require(project_dir(root) && project_dir(&dir), error)?;
+    let path = dir.join(name);
+    let file = open_regular(&path, File::options().read(true))?;
+    require(file.metadata()?.mode() & 0o077 == 0, error)?;
+    let text = bounded(&file, 65536)?;
+    text.ends_with('\n')
+        .then_some(text)
+        .ok_or(Error::other(error))
 }
 
 fn options(args: &[OsString]) -> Option<Options<'_>> {

@@ -40,6 +40,7 @@ pub(super) enum Acceptance {
 }
 
 pub(super) struct Attempt {
+    pub title: Option<String>,
     pub outcome: Option<Outcome>,
     pub quality: Quality,
     pub review: Option<super::decision::Review>,
@@ -106,12 +107,17 @@ fn adapter(text: &str, role: &str) -> Option<&'static str> {
     agent_ids().find(|id| *id == name)
 }
 
+pub(super) fn issue_key(repo: &str, number: &str) -> Option<(String, i32)> {
+    let n = github::number(number)?;
+    let repo = github::slug(repo)?;
+    Some((format!("{}#{n}", repo.to_ascii_lowercase()), n))
+}
+
 pub(in super::super) fn task_key(text: &str, id: &str) -> (String, Option<i32>) {
     if let (Ok(repo), Ok(number)) = (field(text, "repository"), field(text, "issue"))
-        && let Some(n) = github::number(number)
-        && let Some(repo) = github::slug(repo)
+        && let Some((key, n)) = issue_key(repo, number)
     {
-        return (format!("{}#{n}", repo.to_ascii_lowercase()), Some(n));
+        return (key, Some(n));
     }
     (id.into(), None)
 }
@@ -290,6 +296,7 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
         _ => None,
     };
     let item = Attempt {
+        title: None,
         outcome,
         quality: checks(&text, profile),
         review,
@@ -325,13 +332,19 @@ pub(in super::super) fn ids(root: &Path) -> io::Result<Vec<String>> {
     Ok(ids)
 }
 
+#[derive(Default)]
+pub(super) struct Board {
+    pub tasks: Vec<Vec<Attempt>>,
+    pub queued: Vec<super::queue::Entry>,
+}
+
 pub(super) fn tasks(
     root: &Path,
     filter: Option<&str>,
     metrics: &mut super::metrics::Summary,
-) -> Vec<Vec<Attempt>> {
+) -> Board {
     if !super::project_dir(root) {
-        return Vec::new();
+        return Board::default();
     }
     let ids = match filter {
         Some(id) => vec![id.to_owned()],
@@ -348,14 +361,28 @@ pub(super) fn tasks(
         let (key, run) = attempt(root, &id, metrics);
         groups.entry(key).or_default().push(run);
     }
-    let starts = metrics.history.order();
-    let mut tasks: Vec<_> = groups.into_values().collect();
-    for runs in &mut tasks {
+    assemble(groups, &metrics.history.order(), root, filter.is_none())
+}
+
+fn assemble(
+    groups: BTreeMap<String, Vec<Attempt>>,
+    starts: &BTreeMap<String, (u64, u64)>,
+    root: &Path,
+    include_waiting: bool,
+) -> Board {
+    let mut queue = super::queue::read(root).unwrap_or_default();
+    let mut board = Board::default();
+    for (key, mut runs) in groups {
         for run in runs.iter_mut() {
             run.start = starts.get(&run.id).copied();
         }
         runs.sort_by(|a, b| b.order().cmp(&a.order()));
+        runs[0].title = queue.remove(&key).and_then(|entry| entry.title);
+        board.tasks.push(runs);
     }
-    tasks.sort_by(|a, b| b[0].order().cmp(&a[0].order()));
-    tasks
+    board.tasks.sort_by(|a, b| b[0].order().cmp(&a[0].order()));
+    if include_waiting {
+        board.queued = queue.into_values().collect();
+    }
+    board
 }

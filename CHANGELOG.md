@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an optional private queue to the Kanban. Planned tasks show approved titles before their first attempt. The matching run keeps the title and replaces the waiting card.
+
 - Fixed the Kanban attention filter and totals after a local decision. Cards show the choice, keep dated proposal and decision history when available, and separate pending decisions from stopped runs and evidence to inspect.
 
 - Added local project history to the Kanban. Team plans, QA retries and runs keep their recorded order after file timestamps change. The board identifies a uniquely verified QA attempt and labels missing dates or ambiguous links. Stage icons accompany the status labels, and narrow screens show one card per attempt.
