@@ -13,6 +13,8 @@ pub struct Member {
     pub adapter: &'static Adapter,
     pub guidance: String,
     pub(super) skills: String,
+    pub(super) team_sha256: String,
+    pub(super) preferences: Vec<(std::path::PathBuf, String)>,
     pub(super) project_skills: Vec<(std::path::PathBuf, String)>,
     pub(super) permit: Option<super::replay::trial::Permit>,
 }
@@ -42,7 +44,7 @@ pub(super) fn project_guidance(note: &str) -> io::Result<String> {
     Ok(format!("{PREFIX}{note}\n"))
 }
 
-fn member(row: &str, role: &'static Role) -> io::Result<Member> {
+fn member(row: &str, role: &'static Role, team_sha256: &str) -> io::Result<Member> {
     let (binding, guidance) = guidance(row)?;
     let parts: Vec<_> = binding.split_ascii_whitespace().collect();
     let [_, name, id] = parts.as_slice() else {
@@ -61,19 +63,22 @@ fn member(row: &str, role: &'static Role) -> io::Result<Member> {
         adapter,
         guidance,
         skills: String::new(),
+        team_sha256: team_sha256.into(),
+        preferences: Vec::new(),
         project_skills: Vec::new(),
         permit: None,
     })
 }
 
 pub fn team(config: &str) -> io::Result<Vec<Member>> {
+    let digest = crate::bootstrap::skills::sha256(config).map_err(Error::other)?;
     let mut rows = config.lines().peekable();
     let mut members = Vec::new();
     let mut names = std::collections::BTreeSet::new();
     for role in ROLES {
         if let Some(row) = rows.next_if(|row| row.split_ascii_whitespace().next() == Some(role.id))
         {
-            let item = member(row, role)?;
+            let item = member(row, role, &digest)?;
             if !names.insert(item.name.clone()) {
                 return Err(Error::other("Identidades repetidas"));
             }

@@ -6,7 +6,8 @@ use assets::{NOTICE, REFERENCES, SKILLS, SOURCES, UNAVAILABLE};
 use std::{collections::BTreeSet, process::ExitCode};
 
 pub(super) const VERSION: &str = "v1";
-const CATALOGUE_SHA256: &str = "021459b1f6355da8a1823b9a70b59e1eaeb12f38bc8dd759c618b689fb0a266a";
+pub(super) const CATALOGUE_SHA256: &str =
+    "021459b1f6355da8a1823b9a70b59e1eaeb12f38bc8dd759c618b689fb0a266a";
 
 #[derive(Clone, Copy)]
 struct Skill {
@@ -100,9 +101,9 @@ pub(super) struct Instruction {
     pub shared: Option<String>,
 }
 
-pub(super) fn effective(role: &str, id: &str) -> Result<Instruction, &'static str> {
+pub(super) fn effective(role: &str, id: &str, has_ub: bool) -> Result<Instruction, &'static str> {
     let (text, digest) = portable(role, id)?;
-    if id == "pstack/tdd" && defaults(role).any(|s| s == "ub-mode") {
+    if id == "pstack/tdd" && has_ub {
         // UB Mode already covers the failing test, minimal fix and verification gap.
         let mut extra = String::new();
         if role != "qa" {

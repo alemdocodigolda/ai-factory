@@ -6,7 +6,7 @@ const SOURCE: &str = ".agents/skills/dates/SKILL.md";
 const NOTE: &str = ".agents/skills/dates/references/calendar.md";
 const DOC: &str = "---\nname: dates\ndescription: Date conventions\nreference: references/calendar.md\n---\nUse ISO dates.\n";
 
-fn fixture() -> Project {
+pub(super) fn fixture() -> Project {
     let p = project();
     fs::create_dir_all(p.0.join(ROOT).join("references")).unwrap();
     fs::write(p.0.join(SOURCE), DOC).unwrap();
@@ -24,14 +24,14 @@ fn inspect(p: &Project, name: &str) -> Command {
     cmd
 }
 
-fn approve(p: &Project, name: &str) -> String {
+pub(super) fn approve(p: &Project, name: &str) -> String {
     let view = result(&mut inspect(p, name), 0);
     let review = value(&view, "review_sha256=");
     let approved = result(inspect(p, name).args(["--approve", review]), 0);
     value(&approved, "approval_sha256=").into()
 }
 
-fn withdraw(p: &Project, id: &str, code: i32) {
+pub(super) fn withdraw(p: &Project, id: &str, code: i32) {
     result(
         p.cli().args(["skills", "withdraw", "--project", ".", id]),
         code,

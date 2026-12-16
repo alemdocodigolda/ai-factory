@@ -2,7 +2,7 @@
 use super::{GUIDES, INSTRUCTIONS, Inventory, LOCKS};
 use crate::bootstrap::team::{
     Profile, eligibility,
-    evidence::{bounded, field, open_regular, require, valid_digest},
+    evidence::{field, private_review, require, valid_digest},
     preview::Job,
     project, scope,
 };
@@ -10,7 +10,7 @@ use std::{
     ffi::OsString,
     fs::File,
     io::{self, Error, Write},
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::fs::OpenOptionsExt,
     path::Path,
     process::ExitCode,
 };
@@ -55,17 +55,8 @@ pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
     }
 }
 
-fn read(path: &Path) -> io::Result<String> {
-    let file = open_regular(path, File::options().read(true))?;
-    require(
-        file.metadata()?.mode() & 0o077 == 0,
-        "O ficheiro deve ser privado (modo 600).",
-    )?;
-    bounded(&file, 4096)
-}
-
 fn review(root: &Path, file: &Path, approval: Option<&OsString>) -> io::Result<()> {
-    let text = read(file)?;
+    let text = private_review(file)?;
     let decisions = Decisions::parse(&text)?;
     let id = decisions.bind(root, &text)?;
     let Some(approval) = approval else {
@@ -243,7 +234,7 @@ pub(in crate::bootstrap::team) fn apply(
     require(valid_digest(id), INVALID)?;
     let local = root.join(".factory");
     require(local.symlink_metadata()?.is_dir(), INVALID)?;
-    let text = read(&local.join(format!("align-{id}.txt")))?;
+    let text = private_review(&local.join(format!("align-{id}.txt")))?;
     let decisions = Decisions::parse(&text)?;
     require(decisions.bind(root, &text)? == id, INVALID)?;
     decisions.apply(job)?;

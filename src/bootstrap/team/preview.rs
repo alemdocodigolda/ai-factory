@@ -38,7 +38,8 @@ struct Options<'a> {
     protected: bool,
     issue: Option<&'a Path>,
     models: BTreeMap<&'a str, Choice<'a>>,
-    skills: BTreeMap<&'a str, Vec<&'a str>>,
+    skills: Vec<super::preferences::Decision>,
+    preferences: Vec<&'a str>,
     evidence: Vec<String>,
     guidance: Option<&'a [OsString]>,
     alignment: Option<&'a str>,
@@ -81,7 +82,8 @@ fn options(args: &[OsString]) -> io::Result<(&str, Options<'_>, &[OsString])> {
         protected: false,
         issue: None,
         models: BTreeMap::new(),
-        skills: BTreeMap::new(),
+        skills: Vec::new(),
+        preferences: Vec::new(),
         evidence: Vec::new(),
         guidance: None,
         alignment: None,
@@ -130,8 +132,10 @@ impl<'a> Options<'a> {
         if flag == "--alignment" {
             let id = value.to_str().ok_or(Error::other("alignment"))?;
             require(self.alignment.replace(id).is_none(), "alignment")?;
-        } else if flag == "--skill" {
-            self.skill(value)?;
+        } else if let Some(action @ ("--skill" | "--without-skill" | "--preferences")) =
+            flag.to_str()
+        {
+            self.skill(action, value)?;
         } else {
             self.option(flag, value)?;
         }
