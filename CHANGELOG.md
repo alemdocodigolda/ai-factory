@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added local tracking for confirmed defects within 30 days of integration. Overview separates defects, affected changes and tasks, with coverage and links to Production. Incident text and defect identifiers stay out of the page.
+
 - Added 7-day and 30-day comparisons of distinct human-approved tasks to Overview. Daily counts link to their decisions. Gaps in the local record suppress the change.
 
 - Added a read-only Overview tab to the local board. Pending decisions link to the exact plan, generated test, approved question or proposal in Production. Stopped work and records needing inspection stay separate.

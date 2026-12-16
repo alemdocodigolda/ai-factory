@@ -55,8 +55,9 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
         );
         let hidden = if days == LENGTHS[0] { "" } else { " hidden" };
         panels += &format!(
-            r#"<section data-period="{days}" style="--days:{days}"{hidden}>{}</section>"#,
-            approvals.html(period, t)
+            r#"<section data-period="{days}" style="--days:{days}"{hidden}>{}{}</section>"#,
+            approvals.html(period, t),
+            super::defects::html(board, period, now, t)
         );
     }
     format!(
@@ -69,8 +70,8 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
             "Each task counts on its first recorded human approval. Today and pending decisions are excluded."
         ),
         t(
-            "Ainda sem indicadores de aprovação à primeira proposta, tempo ativo, custo e regressões.",
-            "First-proposal approval, active time, cost and regression metrics are unavailable."
+            "Ainda sem indicadores de aprovação à primeira proposta, tempo ativo e custo.",
+            "First-proposal approval, active time and cost metrics are unavailable."
         )
     )
 }

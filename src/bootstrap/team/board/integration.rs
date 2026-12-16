@@ -13,6 +13,7 @@ pub(super) struct Integration {
     pub sha: String,
     pub ms: u64,
     pub branch: String,
+    pub observation: super::defects::Observation,
 }
 
 fn earliest(response: &Response, delivery: Option<&Delivery>, pr: &str) -> Option<u64> {
@@ -38,6 +39,14 @@ fn entry<'a>(text: &'a str, id: &str) -> Option<&'a str> {
         .lines()
         .filter(|row| row.split('\t').nth(6) == Some(sha));
     rows.chain(unique).all(|row| row == first).then_some(first)
+}
+
+pub(super) fn record<'a>(text: &'a str, id: &str) -> Option<[&'a str; 6]> {
+    let fields = entry(text, id)?.split('\t').collect::<Vec<_>>();
+    let ["merged", _, hash, repo, branch, pr, sha, time] = fields.as_slice() else {
+        return None;
+    };
+    Some([hash, repo, branch, pr, sha, time])
 }
 
 fn bound(report: &str, hash: &str, repo: &str, branch: &str) -> Option<()> {
@@ -70,10 +79,7 @@ pub(super) fn confirmed(
     delivery: Option<&Delivery>,
 ) -> Option<Integration> {
     let text = super::project_record(root, "integrations.tsv")?;
-    let fields = entry(&text, id)?.split('\t').collect::<Vec<_>>();
-    let ["merged", _, hash, repo, branch, pr, sha, time] = fields.as_slice() else {
-        return None;
-    };
+    let [hash, repo, branch, pr, sha, time] = record(&text, id)?;
     bound(report, hash, repo, branch)?;
     let ms = date(time, response, delivery, pr)?;
     let dir = run_dir(root, id).ok()?;
@@ -82,5 +88,6 @@ pub(super) fn confirmed(
         sha: sha.to_string(),
         ms,
         branch: branch.to_string(),
+        observation: Default::default(),
     })
 }

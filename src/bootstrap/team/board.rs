@@ -1,5 +1,6 @@
 mod approvals;
 mod decision;
+mod defects;
 pub(in crate::bootstrap) mod efficiency;
 mod history;
 mod inbox;
@@ -109,8 +110,12 @@ pub fn board(args: &[OsString]) -> ExitCode {
     };
     let page = || {
         let mut metrics = metrics::Summary::default();
-        let tasks = report::tasks(opts.root, opts.run, &mut metrics);
-        view::render(tasks, opts.english, opts.watch, metrics)
+        let mut tasks = report::tasks(opts.root, opts.run, &mut metrics);
+        let now = crate::bootstrap::utc_ms();
+        if let Some(ms) = now {
+            defects::attach(opts.root, &mut tasks, ms);
+        }
+        view::render(tasks, opts.english, opts.watch, metrics, now)
     };
     let result = if opts.watch {
         watch(page)

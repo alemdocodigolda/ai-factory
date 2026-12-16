@@ -713,3 +713,30 @@ The board groups local runs by case-insensitive repository and issue number with
 Coverage counts usable local decision histories over all histories with a recorded decision or evidence to inspect. A missing date, a stale receipt, an incomplete proposal or dates in the wrong order can hide the first approval. The board excludes that history and withholds the change. Without usable decisions the figure is unavailable. A verified refusal alone yields zero. File modification times never supply dates. The board cannot detect a history removed in full or recover decisions from GitHub.
 
 Run `cargo test --frozen --bin factory --test board -- approvals periods` for offline examples of UTC boundaries, repeated approvals, incomplete evidence and refresh.
+
+## Track confirmed defects
+
+First [verify the exact integrated change](#check-an-integration-locally). A reviewed local attribution is required for every defect. Drafts, test failures, suspicions and benchmark results cannot create a defect record. The board does not read incident descriptions or contact a tracker.
+
+Keep a private UTF-8 file named `.factory/defects.tsv` beside `integrations.tsv`. Use the same project header, tabs, final newline, owner-only permissions and 64 KiB limit. Keep the records out of version control. Add a row only after a person checks the attribution and time. Never include a name, incident title, URL or free text.
+
+| Field in order | Value |
+|---|---|
+| Event | `confirmed` for one defect, `checked` for reviewed follow-up, or `superseded` to withdraw a row |
+| Attempt | Exact local run ID from the integration |
+| Commit | Full integrated commit ID from that row |
+| Integration date | The same reviewed UTC milliseconds since the Unix epoch |
+| Defect ID | A stable, private 64-digit hexadecimal key for one defect in this project, or `-` for follow-up |
+| Evidence date | UTC milliseconds of confirmation, or the end of the reviewed follow-up |
+
+Assign each defect one random identifier, for example with `openssl rand -hex 32`. Reuse it for every confirmation of that defect. A second defect on the same change gets another identifier. The board uses the earliest valid confirmation per identifier. A link to multiple recorded integrations requires correction. Copy the exact row with `superseded` as its first field to withdraw it. Withdraw every obsolete confirmation, then add any replacement with its corrected fields. A withdrawn row stays withdrawn regardless of file order.
+
+Record `checked` only after reviewing the change from integration through the stated time. To attest to no defects, use this row alone. Retain the separate `confirmed` rows when there were defects. An empty file provides no such evidence. A review recorded after the observation deadline can confirm coverage through the deadline. Future dates cannot count.
+
+In **Overview**, select 7 or 30 complete UTC days. A defect counts on its first confirmation date, from the instant of integration through exactly 30 × 24 hours later, including both endpoints. A duplicate in the current week cannot move an earlier confirmation into that week. Two defects in one change and one in another give three defects and two affected changes. If both changes belong to one task, the task count is one.
+
+Each period shows changes whose observation interval overlaps it. Follow-up covers a change when the latest review reaches the earlier of the observation deadline and the last millisecond of the period. A conflicting attribution leaves follow-up incomplete. Open windows have yet to pass their deadline at snapshot time. Verified defects remain visible with partial coverage. A zero requires at least one eligible change and complete follow-up for all eligible changes.
+
+Select **View changes** and open the relevant attempt to inspect the dates in Production. The saved page includes the task, run and dates. It omits the private defect ID. The single-run view preserves the selected attempt's history and omits project totals.
+
+Run `cargo test --frozen --test delivery --bin factory -- defects` for local checks of exact deadlines, corrections, overlapping periods, privacy and two integrations of the same task.
