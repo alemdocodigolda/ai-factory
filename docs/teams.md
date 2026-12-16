@@ -530,6 +530,10 @@ The workflow bounds the number of rows by the fixed role list and two check stag
 
 ## Inspect dated history
 
+Open a task card and scroll to **Task path** (**Percurso da tarefa**). A verified plan appears as **Preparation** before any run and shares the card with a matching queue entry. Review the scope, then inspect each QA attempt. When a reviewed test has been uniquely matched to a run, the card marks it as used. A plan or QA attempt adds no run to the project totals.
+
+Use Tab and Enter to inspect a stage. Its heading shows the role or check, result, duration and worker when recorded. The input reference names the parent plan for QA and for a verified planned run. Other runs show their own ID. An incomplete stage gives no proof of success. A missing required security worker can stop work before any stage is recorded. In that case the attempt history carries the reason. No board action dispatches a worker or approves a plan.
+
 Run `factory board --project .` and expand **Histórico do projeto**. Use `--lang en` for **Project history**. Read top to bottom by start sequence. A shared plan and its QA attempts appear once, even across several runs. Each stage shows its start, end if recorded, and the original monotonic duration. A stop includes the recorded reason when available. A skipped stage and a stage still running or interrupted have no invented completion time. The ordinary card keeps the execution result. A single-run filter reads only that run and omits the project table.
 
 On narrow screens each attempt appears as a vertical card with its origin and stages. The same labels and icons appear in the wider table. A green check means completed, a red cross means stopped, a grey dash means skipped and amber dots mean interrupted or still in progress.

@@ -41,6 +41,8 @@ pub(super) enum Acceptance {
 
 pub(super) struct Attempt {
     pub title: Option<String>,
+    pub missing_security: bool,
+    pub key: String,
     pub outcome: Option<Outcome>,
     pub quality: Quality,
     pub review: Option<super::decision::Review>,
@@ -266,7 +268,14 @@ pub(super) fn pending(root: &Path, id: &str) -> io::Result<String> {
     Ok(text)
 }
 
-fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (String, Attempt) {
+fn missing_security(text: &str, state: State, roles: &[&str]) -> bool {
+    state == State::Failed
+        && roles.is_empty()
+        && field(text, "security_required").ok() == Some("true")
+        && field(text, "security_status").ok() == Some("missing_worker")
+}
+
+fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> Attempt {
     let report = read_report(root, id);
     let missing = matches!(&report, Err(e) if e.kind() == io::ErrorKind::NotFound);
     let (text, modified) = report.unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
@@ -295,8 +304,10 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
         }
         _ => None,
     };
-    let item = Attempt {
+    Attempt {
+        key,
         title: None,
+        missing_security: missing_security(&text, state, &roles),
         outcome,
         quality: checks(&text, profile),
         review,
@@ -312,8 +323,7 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
         candidate,
         acceptance,
         elapsed: field(&text, "elapsed_ms").ok().and_then(|v| v.parse().ok()),
-    };
-    (key, item)
+    }
 }
 
 pub(in super::super) fn ids(root: &Path) -> io::Result<Vec<String>> {
@@ -335,7 +345,7 @@ pub(in super::super) fn ids(root: &Path) -> io::Result<Vec<String>> {
 #[derive(Default)]
 pub(super) struct Board {
     pub tasks: Vec<Vec<Attempt>>,
-    pub queued: Vec<super::queue::Entry>,
+    pub queued: BTreeMap<String, super::queue::Entry>,
 }
 
 pub(super) fn tasks(
@@ -358,19 +368,21 @@ pub(super) fn tasks(
         if filter.is_none() && metrics.preparation(root, &id) {
             continue;
         }
-        let (key, run) = attempt(root, &id, metrics);
-        groups.entry(key).or_default().push(run);
+        let run = attempt(root, &id, metrics);
+        groups.entry(run.key.clone()).or_default().push(run);
     }
-    assemble(groups, &metrics.history.order(), root, filter.is_none())
+    let starts = metrics.history.order();
+    let mut queue = super::queue::read(root).unwrap_or_default();
+    metrics.history.add_plans(&mut queue);
+    assemble(groups, &starts, queue, filter.is_none())
 }
 
 fn assemble(
     groups: BTreeMap<String, Vec<Attempt>>,
     starts: &BTreeMap<String, (u64, u64)>,
-    root: &Path,
+    mut queue: BTreeMap<String, super::queue::Entry>,
     include_waiting: bool,
 ) -> Board {
-    let mut queue = super::queue::read(root).unwrap_or_default();
     let mut board = Board::default();
     for (key, mut runs) in groups {
         for run in runs.iter_mut() {
@@ -382,7 +394,7 @@ fn assemble(
     }
     board.tasks.sort_by(|a, b| b[0].order().cmp(&a[0].order()));
     if include_waiting {
-        board.queued = queue.into_values().collect();
+        board.queued = queue;
     }
     board
 }

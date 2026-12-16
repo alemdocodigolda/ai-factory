@@ -10,7 +10,7 @@ pub(in super::super) fn utc(ms: u64) -> String {
     format!(r#"<time data-utc="{ms}">{ms} ms UTC</time>"#)
 }
 
-fn stage(row: &Stage, t: Label) -> String {
+pub(super) fn stage(row: &Stage, t: Label) -> String {
     let name = match row.name {
         "base" => t("Base", "Baseline"),
         "candidate" => t("Proposta", "Candidate"),
@@ -33,18 +33,22 @@ fn stage(row: &Stage, t: Label) -> String {
     format!(r#"<b aria-hidden="true">{icon}</b> {name} · {status}{elapsed}"#)
 }
 
+pub(super) fn interval(stamps: &mut std::slice::Iter<'_, (u64, u64)>, row: &Stage) -> String {
+    let start = date(*stamps.next().unwrap());
+    if row.elapsed_ms.is_some() {
+        format!("{start} → {}", date(*stamps.next().unwrap()))
+    } else {
+        start
+    }
+}
+
 fn stages(entry: &Entry, t: Label) -> String {
     let mut stamps = entry.events.stamps[1..].iter();
     let mut html = String::new();
     for row in &entry.record.rows {
-        let begin = date(*stamps.next().unwrap());
-        let end = if row.elapsed_ms.is_some() {
-            format!(" → {}", date(*stamps.next().unwrap()))
-        } else {
-            String::new()
-        };
+        let dates = interval(&mut stamps, row);
         html += &format!(
-            r#"<p data-outcome="{}">{}<span>{begin}{end}</span></p>"#,
+            r#"<p data-outcome="{}">{}<span>{dates}</span></p>"#,
             row.outcome,
             stage(row, t)
         );

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an expandable task path to Kanban cards. A verified plan, QA retries, selected test and execution stages share one card. Skipped and interrupted stages stay distinct from successful work.
+
 - Added an optional private queue to the Kanban. Planned tasks show approved titles before their first attempt. The matching run keeps the title and replaces the waiting card.
 
 - Fixed the Kanban attention filter and totals after a local decision. Cards show the choice, keep dated proposal and decision history when available, and separate pending decisions from stopped runs and evidence to inspect.

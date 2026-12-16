@@ -290,7 +290,7 @@ pub(in super::super) fn validate_source(source: &str) -> io::Result<&str> {
     Ok(source)
 }
 
-fn manifest(digest: &str, test: &str) -> io::Result<String> {
+pub(in crate::bootstrap::team) fn manifest(digest: &str, test: &str) -> io::Result<String> {
     Ok(format!(
         "plan_sha256={digest}\nacceptance_sha256={}\n",
         project::sha256(test.as_bytes())?
