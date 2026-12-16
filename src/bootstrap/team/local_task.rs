@@ -228,17 +228,24 @@ pub(super) fn reference(text: &str) -> Option<String> {
 // The run already records its profile and base. Keep the task review distinct from a QA approval.
 pub(super) fn input(root: &Path, profile: Profile, id: &str) -> io::Result<(String, String)> {
     let (goal, header) = load(root, profile, id)?;
-    let evidence = format!(
-        "local_task=local:{id}\nproject_sha256={}\nrevision={}\ntask_sha256={}\ntask_review_sha256={}\n",
-        field(&header, "project_sha256")?,
-        field(&header, "revision")?,
-        field(&header, "task_sha256")?,
-        field(&header, "review_sha256")?,
-    );
-    Ok((goal, evidence))
+    Ok((goal, run_header(&header)?))
+}
+
+pub(super) fn run_header(header: &str) -> io::Result<String> {
+    Ok(format!(
+        "local_task={}\nproject_sha256={}\nrevision={}\ntask_sha256={}\ntask_review_sha256={}\n",
+        field(header, "local_task")?,
+        field(header, "project_sha256")?,
+        field(header, "revision")?,
+        field(header, "task_sha256")?,
+        field(header, "review_sha256")?,
+    ))
 }
 
 pub(super) fn current(root: &Path, profile: Profile, evidence: &str) -> io::Result<()> {
+    if let Some(plan) = plan_id(evidence)? {
+        return super::plan::qa::recheck(root, plan, evidence);
+    }
     let id = field(evidence, "local_task")?
         .strip_prefix("local:")
         .ok_or(Error::other("Tarefa local inválida"))?;
@@ -246,4 +253,16 @@ pub(super) fn current(root: &Path, profile: Profile, evidence: &str) -> io::Resu
         input(root, profile, id)?.1 == evidence,
         "Tarefa local desatualizada",
     )
+}
+
+pub(super) fn plan_id(text: &str) -> io::Result<Option<&str>> {
+    if text.lines().any(|line| {
+        matches!(
+            line.split_once('='),
+            Some(("plan_id" | "plan_sha256" | "review_sha256", _))
+        )
+    }) {
+        return field(text, "plan_id").map(Some);
+    }
+    Ok(None)
 }

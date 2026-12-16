@@ -1,7 +1,7 @@
 use super::super::{
     Profile, board, delivery,
     evidence::{field, profile, read_local, require, valid_digest},
-    github,
+    github, local_task,
     project::sha256,
     stages::reader::{self, Record},
 };
@@ -127,7 +127,7 @@ fn same_fields(text: &str, other: &str, keys: &[&str]) -> io::Result<()> {
     Ok(())
 }
 
-fn plan_matches(text: &str, plan: &str, review: &str) -> io::Result<()> {
+fn issue_matches(text: &str, plan: &str) -> io::Result<()> {
     require(
         board::issue_revision(text).is_some(),
         "Identidade incompleta",
@@ -148,9 +148,43 @@ fn plan_matches(text: &str, plan: &str, review: &str) -> io::Result<()> {
             "goal_sha256",
             "base_sha256",
         ],
+    )
+}
+
+fn plan_origin(root: &Path, id: &str, text: &str, plan: &str) -> io::Result<()> {
+    if !local_task::marked(text) {
+        return issue_matches(text, plan);
+    }
+    let project = super::super::stages::clock::project_id(root)?;
+    require(
+        field(text, "project_sha256")? == project && field(text, "plan_id")? == id,
+        "Plano de outro projeto ou tentativa",
     )?;
-    require(paths(plan) == paths(text), "Âmbito diferente")?;
-    same_fields(text, review, &["plan_sha256", "acceptance_sha256"])
+    local_matches(text, plan)
+}
+
+fn local_matches(text: &str, plan: &str) -> io::Result<()> {
+    require(
+        local_task::identity(text).is_some(),
+        "Identidade local inválida",
+    )?;
+    same_fields(
+        text,
+        plan,
+        &[
+            "profile",
+            "local_task",
+            "project_sha256",
+            "revision",
+            "task_sha256",
+            "base_sha256",
+            "plan_id",
+        ],
+    )?;
+    require(
+        field(text, "task_review_sha256")? == field(plan, "review_sha256")?,
+        "Revisão diferente",
+    )
 }
 
 pub(in crate::bootstrap::team) fn verify_plan(root: &Path, id: &str, text: &str) -> io::Result<()> {
@@ -161,7 +195,9 @@ pub(in crate::bootstrap::team) fn verify_plan(root: &Path, id: &str, text: &str)
         Profile::Node => "acceptance.test.mjs",
     };
     linked(root, id, text, test, "acceptance_sha256")?;
-    plan_matches(text, &plan, &review)
+    plan_origin(root, id, text, &plan)?;
+    require(paths(&plan) == paths(text), "Âmbito diferente")?;
+    same_fields(text, &review, &["plan_sha256", "acceptance_sha256"])
 }
 
 fn stages(rows: &mut Vec<String>, phase: &str, id: &str, record: Record) {

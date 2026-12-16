@@ -250,7 +250,7 @@ shasum -a 256 ".factory/$plan/plan.txt" ".factory/$plan/acceptance.rs"
 shasum -a 256 ".factory/$plan/review.txt"
 ```
 
-Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. For a local task, stop after this review. Execution, variant checks and delivery are unavailable for local plans.
+Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. For a local task, [preview a separate run selection](preview.md#run-a-reviewed-local-plan). The direct command below only accepts GitHub plans.
 
 For a GitHub issue, only after approving **both** the plan and the test, run
 
@@ -326,7 +326,7 @@ factory decide --project . --run factory.Example123 --gate review \
 
 The confirmation binds the selected action, gate, run ID, local directory identity and report bytes. A copied directory requires a fresh review. The command checks the local base, tested snapshots, selected files, review gates and exact patch using the delivery checks. It creates a private `decision.txt` once with only the run ID, gate, action and digest. A second answer is refused. Reopen or refresh the board to see the local decision. Treat an invalid record as a stop and start a fresh run.
 
-For a local task, keep the original private `selection-<digest>.tsv` receipt, stages, usage record and report together in the project. Confirmation checks the receipt for this attempt against the report, including the recorded test digest. It does not reopen the operator's original test file. It also checks the current project, task, HEAD and working files. Changed or ambiguous evidence blocks confirmation. Local approval creates no branch or commit and cannot authorise GitHub delivery.
+For a local task, keep the original private `selection-<digest>.tsv` receipt, stages, usage record and report together in the project. Confirmation checks the receipt for this attempt against the report, including the recorded test digest. For a manual case, the original test remains with the operator. For a planned run, confirmation reopens the original plan, review and generated test and checks their digests, task version and file scope. It also checks the current project, task, HEAD and working files. Changed or ambiguous evidence blocks confirmation. Local approval creates no branch or commit and cannot authorise GitHub delivery.
 
 Viewing and confirming cost no provider calls, share no data and execute no project tests. The command relies on the operator's trusted local session. A digest alone cannot authenticate a person or protect against someone able to rewrite or remove local evidence. Protect `.factory/` and saved board pages.
 

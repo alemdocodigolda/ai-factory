@@ -63,7 +63,8 @@ fn receipt(root: &Path, entry: std::fs::DirEntry, trace: &str) -> Option<(String
 
 // The original selection binds the acceptance digest and the run ID to the completed checks.
 pub(in super::super) fn selected_run(root: &Path, id: &str, report: &str) -> io::Result<()> {
-    let trace = format!("v1\trun\t{id}\t-");
+    let plan = super::super::local_task::plan_id(report)?.unwrap_or("-");
+    let trace = format!("v1\trun\t{id}\t{plan}");
     let mut receipts = std::fs::read_dir(root.join(".factory"))?
         .filter_map(Result::ok)
         .filter_map(|entry| receipt(root, entry, &trace));

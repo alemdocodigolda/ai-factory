@@ -332,3 +332,52 @@ fn a_plan_copied_over_another_completed_attempt_cannot_authorise_qa() {
     assert!(!target.join(TEST).exists() && !target.join("review.txt").exists());
     no_follow_up(&p, &BEFORE.repeat(2));
 }
+
+// A QA approval covers the exact plan and test. Running still needs a fresh selection.
+#[test]
+fn local_run_preview_rechecks_plan_review_and_project_before_execution() {
+    let (p, dir, scope) = plan("node", "src/a.mjs");
+    let qa = options(&dir, &scope);
+    let qa_key = preview(&p, &qa);
+    result(
+        command(&p, &qa_key, &qa).env("CODEX", format!("ACCEPTANCE\n{CASE}")),
+        0,
+    );
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let review = digest(&dir.join("review.txt"));
+    let mut run = selection::planned("run", id, &review);
+    result(p.cli().arg("preview").args(&run), 1);
+    let issue = run.iter().position(|v| *v == "--issue-file").unwrap();
+    run.drain(issue..issue + 2);
+    let key = preview(&p, &run);
+    result(&mut command(&p, &qa_key, &run), 1);
+    let mut wrong = run.clone();
+    *wrong.last_mut().unwrap() = &scope;
+    result(p.cli().arg("preview").args(&wrong), 1);
+    result(&mut command(&p, &key, &wrong), 1);
+    let mut protected = run.clone();
+    protected.insert(issue, "--require-security");
+    result(p.cli().arg("preview").args(&protected), 1);
+    let other = repo();
+    let copy = other.0.join(".factory").join(id);
+    fs::create_dir(&copy).unwrap();
+    for file in ["plan.txt", "stages-v1.tsv", TEST, "review.txt"] {
+        fs::copy(dir.join(file), copy.join(file)).unwrap();
+    }
+    result(&mut command(&other, &key, &run), 1);
+    assert!(!other.0.join("calls").exists() && !other.0.join("github").exists());
+    for path in [
+        dir.join("plan.txt"),
+        dir.join(TEST),
+        dir.join("review.txt"),
+        p.0.join(TASK),
+        p.0.join("src/a.mjs"),
+    ] {
+        let bytes = read(&path);
+        fs::write(&path, format!("{bytes}\n")).unwrap();
+        result(&mut command(&p, &key, &run), 1);
+        fs::write(path, bytes).unwrap();
+        assert_eq!(key, preview(&p, &run));
+    }
+    no_follow_up(&p, AFTER);
+}

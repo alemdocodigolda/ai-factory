@@ -217,6 +217,9 @@ fn verify_local(root: &Path, dir: &Path, report: &str, profile: Profile) -> io::
         .and_then(|n| n.to_str())
         .ok_or(Error::other("Execução inválida"))?;
     super::board::efficiency::selected_run(root, id, report)?;
+    if let Some(plan) = local_task::plan_id(report)? {
+        super::feedback::verify_plan(root, plan, report)?;
+    }
     verify_evidence(&local_task::input(root, profile, task)?.1, report)
 }
 

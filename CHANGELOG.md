@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added supervised execution for reviewed local plans and generated tests. The private proposal retains its plan, test and task evidence for a separate decision.
+
 - Added local project history to the Kanban. Team plans, QA retries and runs keep their recorded order after file timestamps change. The board identifies a uniquely verified QA attempt and labels missing dates or ambiguous links. Stage icons accompany the status labels, and narrow screens show one card per attempt.
 
 - Fixed the English Kanban summary when exactly one task needs attention.
