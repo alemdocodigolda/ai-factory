@@ -1,3 +1,5 @@
+#[path = "decision/integration.rs"]
+mod integration;
 use super::{Fixture, RUN};
 use std::{fs, os::unix::fs::PermissionsExt, process::Output};
 

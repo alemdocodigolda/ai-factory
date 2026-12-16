@@ -24,6 +24,7 @@ pub(super) struct Review {
     pub candidate: String,
     pub patch: String,
     pub response: Response,
+    pub integration: Option<super::integration::Integration>,
     pub delivery: Option<super::receipt::Delivery>,
 }
 
@@ -111,10 +112,7 @@ pub(in super::super) fn issue_revision(text: &str) -> Option<&str> {
     github::number(field(text, "issue").ok()?)?;
     let revision = field(text, "revision").ok()?;
     let branch = field(text, "branch").ok()?;
-    (!branch.trim().is_empty()
-        && revision.len() == 40
-        && revision.bytes().all(|b| b.is_ascii_hexdigit()))
-    .then_some(revision)
+    (!branch.trim().is_empty() && github::valid_revision(revision)).then_some(revision)
 }
 
 pub(in super::super) fn reviewed_revision(text: &str) -> Option<&str> {
@@ -137,15 +135,19 @@ pub(super) fn review(
     text: &str,
     verified: Option<&'static str>,
 ) -> Option<Review> {
+    let revision = reviewed_revision(text)?.into();
+    let response = response(root, id, text, verified).unwrap_or(Response::Invalid);
+    let delivery = super::receipt::read(root, id, text);
     Some(Review {
-        revision: reviewed_revision(text)?.into(),
+        revision,
+        integration: super::integration::confirmed(root, id, text, &response, delivery.as_ref()),
         ready: field(text, "proposal_ready_utc_ms")
             .ok()
             .and_then(timestamp),
         candidate: field(text, "candidate_sha256").ok()?.into(),
         patch: field(text, "patch_sha256").ok()?.into(),
-        delivery: super::receipt::read(root, id, text),
-        response: response(root, id, text, verified).unwrap_or(Response::Invalid),
+        delivery,
+        response,
     })
 }
 

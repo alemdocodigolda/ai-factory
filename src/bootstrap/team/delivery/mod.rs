@@ -1,3 +1,5 @@
+pub(super) mod integration;
+
 use super::super::{Files, process::Temp};
 use super::{
     Profile,
@@ -169,15 +171,9 @@ pub(super) struct Proposal {
     candidate: Files,
 }
 
-fn snapshots(
-    root: &Path,
-    dir: &Path,
-    report: &str,
-    profile: Profile,
-) -> io::Result<(Files, Files)> {
+fn snapshots(dir: &Path, report: &str, profile: Profile) -> io::Result<(Files, Files)> {
     let base = profile.snapshot(&dir.join("base"))?;
     let candidate = profile.snapshot(&dir.join("candidate"))?;
-    require(profile.snapshot(root)? == base, "A base local mudou")?;
     verify_snapshot(&base, report, "base_sha256")?;
     verify_snapshot(&candidate, report, "candidate_sha256")?;
     Ok((base, candidate))
@@ -211,7 +207,9 @@ fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
 }
 
 pub(super) fn inspect(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
-    let (base, candidate) = snapshots(root, dir, report, gates(report)?)?;
+    let profile = gates(report)?;
+    let (base, candidate) = snapshots(dir, report, profile)?;
+    require(profile.snapshot(root)? == base, "A base local mudou")?;
     let changed = changes(&base, &candidate, report)?;
     let patch = verified_patch(dir, report, &base, &candidate)?;
     Ok(Proposal {

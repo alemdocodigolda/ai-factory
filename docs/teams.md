@@ -271,7 +271,7 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 Open a Human review card for a team proposal from a GitHub issue. For one specific attempt, use `factory board --project . --run factory.Example123 --lang en` with its real run ID. The card gives the recorded Git revision and SHA-256 digests of the candidate and patch. The reviewer’s recommendation comes from an agent. The decision belongs to the operator.
 
 1. In a trusted local project, open `.factory/<run>/report.txt` as plain text with execution disabled. Check the repository, issue, target branch, revision, selected files and tests. Verify the independent test against its recorded digest.
-2. Read `change.patch` as text, compare `base/` and `candidate/` in a trusted viewer and check the patch digest with `shasum -a 256 .factory/<run>/change.patch`. Do not execute files to inspect them. The board does not inspect the patch or project snapshots. The confirmation checks both.
+2. Read `change.patch` as text, compare `base/` and `candidate/` in a trusted viewer and check the patch digest with `shasum -a 256 .factory/<run>/change.patch`. Do not execute files to inspect them. Confirmation checks both. The board checks them when validating reviewed integration evidence.
 3. Expand **Approve**, **Decline** or **Request changes**. Inspect the displayed command and run exactly one from that project’s root with your trusted Factory executable. The following illustrates its form.
 
 ```sh
@@ -316,6 +316,31 @@ Git builds a commit using a temporary index and verifies the proposed file conte
 Open the task on the Production board. Approval alone never confirms delivery. After a successful push the CLI writes a private, exclusive `delivery.tsv` in the run directory. It records the draft only after receiving the exact HTTPS GitHub.com pull request URL for the reviewed repository and a positive canonical PR number. The date is when the CLI received confirmation. The board reconstructs the link from the validated repository and number. Following the link opens GitHub in a new tab. Saved HTML now includes the repository name for confirmed drafts.
 
 Keep the receipt with the attempt until the attempt is removed. Its first row binds the push to the checkout, directory, run and reviewed report, including issue, base revision and patch digest. The second row binds the PR number and UTC date to that evidence. The board never refreshes this information from GitHub. Missing or foreign evidence leaves delivery unknown. A truncated draft row leaves only a confirmed push. A recorded draft is historical evidence of creation. Check the PR itself for its current state and integration.
+
+### Check an integration locally
+
+A draft, closed PR or successful push alone leaves the integration unconfirmed. After reviewing the result, an operator can add one entry per approved attempt to the private file `.factory/integrations.tsv` in the same project. Keep the report, local approval, snapshots, patch and any delivery receipt. First check the destination branch in a trusted, up-to-date local clone. The board reads local Git objects and never refreshes that clone.
+
+Use UTF-8, tabs, a final newline, owner-only access (0600) and at most 64 KiB. The first line is `v1`, a tab and the value of `stat -f '%d:%i' .` on macOS. Each following line has these eight fields in order.
+
+| Field | Example or source |
+|---|---|
+| Event | `merged` |
+| Attempt | `factory.Example123` |
+| Report digest | First field of `shasum -a 256 .factory/factory.Example123/report.txt` |
+| Repository | `team/tool`, matching the report and local GitHub origin |
+| Target | Original branch from the report, such as `main` |
+| PR | Recorded draft number such as `11`, or `-` when there is no recorded draft |
+| Integrated commit | Full 40-digit hexadecimal commit ID on that local branch |
+| Integration time | Reviewed UTC milliseconds since the Unix epoch, after or at the recorded approval and draft times, never in the future |
+
+Open `factory board --project . --lang en` and inspect the task. **Integrated** shows the target, date and commit. A recorded PR remains clickable. Saved HTML includes the branch and commit. The time comes from the operator. Protect the file as local evidence. It does not authenticate the reviewer or establish the current remote state.
+
+The integrated commit must be in the first-parent history of the local target. Its first parent must descend from or equal the reviewed base. Compare the entire change against that parent. Every path, old and new file object and file mode must match the reviewed change. A squash or rebase is accepted only when this comparison is exact. Extra changes, missing objects or a different starting file leave the earlier milestone in place.
+
+Repeated identical lines count once. To withdraw a proof, append the same line with `superseded` in place of `merged`. A conflicting record for the same attempt or use of one integrated commit for different attempts prevents confirmation. Keep separate attempts for separate changes. A legacy report without evidence remains readable.
+
+Run `cargo test --frozen --test delivery -- decision::integration` for the local Git fixtures and `cargo test --frozen --bin factory -- only_full_git_revisions` for the ID check.
 
 ### Recover after an interrupted delivery
 

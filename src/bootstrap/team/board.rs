@@ -1,6 +1,7 @@
 mod decision;
 pub(in crate::bootstrap) mod efficiency;
 mod history;
+mod integration;
 mod metrics;
 mod progress;
 mod queue;
@@ -66,6 +67,14 @@ fn private_record(root: &Path, name: &str, error: &'static str) -> io::Result<St
     text.ends_with('\n')
         .then_some(text)
         .ok_or(Error::other(error))
+}
+
+fn project_record(root: &Path, name: &str) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let text = private_record(root, name, "Registo inválido").ok()?;
+    let project = root.symlink_metadata().ok()?;
+    let header = format!("v1\t{}:{}\n", project.dev(), project.ino());
+    text.strip_prefix(&header).map(str::to_owned)
 }
 
 fn options(args: &[OsString]) -> Option<Options<'_>> {
