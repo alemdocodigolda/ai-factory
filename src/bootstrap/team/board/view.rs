@@ -103,8 +103,9 @@ fn history(runs: &[Attempt], t: Label) -> String {
         let duration = time(run);
         let id = &run.id;
         let feedback = progress::history(run, t);
+        let reference = run.local.as_deref().map(|name|format!("<span>{name}</span>")).unwrap_or_default();
         let date = run.start.map(super::history::view::date).unwrap_or_else(|| t("Data indisponível","Date unavailable").into());
-        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{date}</span><span>{steps}</span>{feedback}</li>"#)
+        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code>{reference}<span>{date}</span><span>{steps}</span>{feedback}</li>"#)
     }).collect()
 }
 

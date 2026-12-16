@@ -190,7 +190,7 @@ struct Evidence {
 type Groups = BTreeMap<Group, Evidence>;
 
 fn task_key(text: &str, run: &str) -> io::Result<String> {
-    let (key, issue) = board::task_key(text, run);
+    let (key, issue) = board::group_key(text, run)?;
     if text
         .lines()
         .any(|s| s.starts_with("issue=") || s.starts_with("repository="))

@@ -71,6 +71,8 @@
 
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
 
+- Grouped local retries by project and stable task ID across Kanban and feedback. Each attempt retains its task version, evidence and individual decision.
+
 - Added terminal decisions for supervised local proposals. The Kanban shows the local ID and task digest prefix. Confirmation verifies the exact proposal and records one private choice without changing Git or starting delivery.
 
 - Added bilingual proposal review details and `factory decide` to record one local operator decision per issue run. Declines and requests for changes block delivery. Approval still requires a separate explicit delivery command.
