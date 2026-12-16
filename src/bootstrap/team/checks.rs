@@ -16,6 +16,14 @@ pub enum Profile {
 }
 
 impl Profile {
+    pub(super) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "rust" => Some(Self::Rust),
+            "node" => Some(Self::Node),
+            _ => None,
+        }
+    }
+
     pub fn from_test(test: &Path) -> Option<Self> {
         match test.extension()?.to_str()? {
             "rs" => Some(Self::Rust),

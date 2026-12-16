@@ -153,6 +153,33 @@ Build with `cargo build --frozen --release` from the repository root. Check `./t
 
 For a new request, supply one standalone acceptance case in the same format as [the Rust example](examples/count.rs) or [the JavaScript example](examples/count.test.mjs). Write it so it can compile and run against the baseline. A missing Rust symbol at compile time is an invalid baseline. A failing assertion about CLI output is a usable failure. Review the failing assertion yourself to ensure it captures the intended behavior. To authorize several editable files, repeat `--file` before the goal.
 
+## Check a private local task
+
+Use the root of a trusted [Rust or Node project](#project-profiles) with Git on PATH, a first commit and a clean checkout. No remote is required. Keep `/.factory/` out of version control. The check never creates a repository, starts a worker, runs the task text or contacts a remote, even with an origin configured.
+
+From the project root, choose an unused ID and create a private file. Replace `node` with `rust` for the Rust profile.
+
+```sh
+(
+  set -eC
+  umask 077
+  mkdir -p .factory/tasks
+  cat > .factory/tasks/81.txt <<'TASK'
+title=Count distinct names
+goal=Trim the names before counting them.
+CA-01=Alice and Alice with trailing spaces count once.
+CA-02=Alice and alice count twice.
+TASK
+  factory task check --project . --profile node --local-task 81
+)
+```
+
+The filename supplies the stable ID. Use 1 to 64 lowercase ASCII letters, digits, hyphens or underscores, starting with a letter or digit. Keep the untracked file readable only by its owner (mode `600`). Use at most 2,000 UTF-8 bytes including field names and line endings. Include one nonempty title, one goal and at least one criterion numbered consecutively from `CA-01`. Use one line per field in the order shown. Task text cannot grant permissions or select commands.
+
+Review the file locally. Exit 0 prints `local_task=local:81` (distinct from GitHub issue 81), the profile, HEAD as `revision`, and SHA-256 digests of the canonical checkout path, the project snapshot and the exact task bytes. The final `review_sha256` covers those fields. Repeating the check gives the same evidence. Moving to a second checkout, editing a criterion or changing HEAD changes the review digest while preserving the ID. The report omits task text and paths. It grants no approval and cannot start a run.
+
+Exit 2 means invalid arguments, including mixed task selectors. Exit 1 stops the check. Use a clean, complete checkout without linked task files or folders, hidden Git index flags (`assume-unchanged` or `skip-worktree`), submodules or local Git clean/process filters. If you have work to preserve, use another checkout. Extra files under `src/` or `tests/` block it even when ignored. The same [eligible source limits](#plan-an-issue) apply. If HEAD moves during the check, repeat it.
+
 ## Start from a GitHub issue
 
 Use the project root of a trusted clone with Git and an authenticated GitHub CLI (`gh`) on PATH. The origin must be a single `https://github.com/OWNER/REPO.git` or `git@github.com:OWNER/REPO.git` URL. The checkout must match the default branch tip, with no tracked changes or extra files under `src/` and `tests/`. Use a clean clone if you have local work to preserve.

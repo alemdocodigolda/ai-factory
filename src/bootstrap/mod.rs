@@ -27,6 +27,7 @@ pub use team::board::board;
 pub use team::discover::discover;
 pub use team::eligibility::{eligible, recommend};
 pub use team::feedback;
+pub use team::local_task;
 pub use team::plan::plan;
 use team::stops;
 pub use team::stops::explain;
