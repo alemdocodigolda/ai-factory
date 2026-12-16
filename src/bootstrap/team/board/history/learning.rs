@@ -18,13 +18,17 @@ fn kind(group: &Group, t: Label) -> &'static str {
     }
 }
 
-fn category(group: &Group, t: Label) -> String {
-    let name = match group.category.as_str() {
+fn category_name(code: &str, t: Label) -> &'static str {
+    match code {
         "useful_result" => t("Resultado útil", "Useful result"),
         "unnecessary_step" => t("Passo desnecessário", "Unnecessary step"),
         "missed_requirement" => t("Requisito em falta", "Missed requirement"),
         _ => t("Paragem", "Stop"),
-    };
+    }
+}
+
+fn category(group: &Group, t: Label) -> String {
+    let name = category_name(&group.category, t);
     match stops::reason(group.reason) {
         Some(reason) if group.category == "stop" => reason.label(t).into(),
         Some(reason) => format!("{name} · {}", reason.label(t)),
@@ -139,6 +143,20 @@ impl Timeline {
                     "No verifiable observations."
                 )
             )
+        }
+        if let Some(comparison) = &board.comparison {
+            groups += &comparison.html(
+                &links.issues,
+                |run, qa| {
+                    self.entries
+                        .iter()
+                        .find(|e| e.phase == "run" && e.id == run)
+                        .and_then(|entry| self.selected(entry))
+                        == Some(qa)
+                },
+                category_name,
+                t,
+            );
         }
         format!(
             r#"<div id="learning" role="tabpanel" aria-labelledby="learning-tab" hidden><h2 class="production">{}</h2><p>{}</p><p>{} · {missing}</p>{groups}</div>"#,

@@ -221,3 +221,38 @@ fn learning_keeps_a_stage_stop_out_of_worker_activity() {
     .unwrap();
     assert!(learning(&p.board(&[])).contains("Proposta · Sem critério"));
 }
+
+#[test]
+fn follow_up_keeps_project_fixtures_private_and_simulations_inconclusive() {
+    let p = Project::new();
+    p.attempt(ID, 17, None);
+    p.note(ID, INPUT);
+    let local = p.0.join(".factory");
+    let revision = local.join("revision.tsv");
+    let pairs = local.join("pairs.tsv");
+    assert!(!p.board(&[]).contains("<section data-follow-up="));
+    let before = history::snapshot(&p.dir());
+    let check = || {
+        let page = p.board(&["--lang", "en"]);
+        assert!(page.starts_with("<!doctype html>"));
+        assert!(page.contains(r#"<section data-follow-up="inconclusive""#));
+        assert!(page.contains("Inconclusive") && page.contains("CA-01"));
+        assert!(!page.contains("<details data-pair"));
+        assert!(!page.contains("PRIVATE_") && !page.contains("follow_up="));
+        assert!(!p.board(&["--run", ID]).contains("<section data-follow-up="));
+    };
+    fs::write(&pairs, "PRIVATE_PAIRS\n").unwrap();
+    fs::set_permissions(&pairs, fs::Permissions::from_mode(0o600)).unwrap();
+    check();
+    let simulated = "origin=simulated\ncurrent=PRIVATE_OLD\nproposed=PRIVATE_NEW\ntarget=PRIVATE_CASE\nreserved=PRIVATE_RESERVE\nwithheld_when_drafting=true\n";
+    fs::write(&revision, simulated).unwrap();
+    fs::set_permissions(&revision, fs::Permissions::from_mode(0o600)).unwrap();
+    check();
+    fs::write(&revision, simulated.replace("simulated", "live")).unwrap();
+    check();
+    fs::remove_file(&revision).unwrap();
+    symlink(&pairs, &revision).unwrap();
+    check();
+    assert_eq!(fs::read_to_string(&pairs).unwrap(), "PRIVATE_PAIRS\n");
+    assert_eq!(before, history::snapshot(&p.dir()));
+}

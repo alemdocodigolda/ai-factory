@@ -184,7 +184,7 @@ fn require_private(file: &File) -> io::Result<()> {
 
 fn read_log(file: &File, scope: &str) -> io::Result<String> {
     require_private(file)?;
-    file.lock()?;
+    file.try_lock_shared()?;
     locked_log(file, scope)
 }
 
@@ -254,7 +254,9 @@ fn labels(data: &str) -> io::Result<Observation> {
 
 fn append(path: &Path, scope: &str, line: &str, previous: Option<&str>) -> io::Result<()> {
     let mut file = journal(path, previous.is_none())?;
-    let log = read_log(&file, scope)?;
+    require_private(&file)?;
+    file.lock()?;
+    let log = locked_log(&file, scope)?;
     if log.split_inclusive('\n').any(|entry| entry == line) {
         return Ok(());
     }

@@ -90,7 +90,7 @@ In **Overview**, select 7 or 30 complete UTC days to [compare human-approved tas
 
 Open **Equipa** or **Team** to [inspect activity by role](docs/teams.md#inspect-activity-by-role). Select a role, open a recorded stage in Production and press Escape to return. The 7 or 30 complete UTC days apply only to the duration table. Local records cannot confirm whether a worker is still running. The saved page can contain worker names and adapters.
 
-Open **Aprendizagem** or **Learning** to [trace recurring feedback](docs/teams.md#trace-recurring-feedback-on-the-board). Compare distinct tasks and attempts across the project history. Expand a group to open the corresponding attempt in Production or the recorded worker in Team.
+Open **Aprendizagem** or **Learning** to [trace recurring feedback](docs/teams.md#trace-recurring-feedback-on-the-board). Compare distinct tasks and attempts across the project history. Expand a group to open the corresponding attempt in Production or the recorded worker in Team. With a [reviewed QA instruction and local pairs](docs/teams.md#follow-up-after-a-reviewed-qa-change), check how often the same problem returned before and after confirmed use.
 
 The three counters above the board add up to **Only what needs me**. A stale decision or a proposal that only supports manual review goes under **Check evidence**. Refresh after answering. A later proposal on the same issue needs its own decision. Open the card to check earlier choices and their UTC dates. Execution metrics keep the original run result.
 

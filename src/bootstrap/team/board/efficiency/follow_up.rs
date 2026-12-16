@@ -1,3 +1,4 @@
+mod dashboard;
 use super::*;
 use crate::bootstrap::{
     catalogue::inputs::CASES,
@@ -10,6 +11,7 @@ use crate::bootstrap::{
         },
     },
 };
+pub(in super::super) use dashboard::Comparison;
 use std::{collections::BTreeSet, io::Error};
 
 const INVALID: &str = "Incompatible follow-up";
@@ -17,6 +19,7 @@ const INVALID: &str = "Incompatible follow-up";
 struct Change {
     problem: Problem,
     target: &'static str,
+    version: u16,
     revision: String,
     original: String,
     proposed: String,
@@ -25,7 +28,10 @@ struct Change {
 
 impl Change {
     fn read(root: &Path, path: &Path) -> io::Result<Self> {
-        let revision = Revision::read(path)?;
+        Self::verified(root, Revision::read(path)?)
+    }
+
+    fn verified(root: &Path, revision: Revision) -> io::Result<Self> {
         let project = sha256(root.canonicalize()?.as_os_str().as_encoded_bytes())?;
         require(
             revision.origin == "live" && project == revision.project,
@@ -35,10 +41,11 @@ impl Change {
     }
 
     fn from_plan(root: &Path, text: &str) -> io::Result<Self> {
-        let (target, problem, link) = Self::observation(root, field(text, "target")?)?;
+        let (target, version, problem, link) = Self::observation(root, field(text, "target")?)?;
         Ok(Self {
             problem,
             target,
+            version,
             link,
             revision: sha256(text.as_bytes())?,
             original: sha256(field(text, "current")?.as_bytes())?,
@@ -46,7 +53,7 @@ impl Change {
         })
     }
 
-    fn observation(root: &Path, target: &str) -> io::Result<(&'static str, Problem, String)> {
+    fn observation(root: &Path, target: &str) -> io::Result<(&'static str, u16, Problem, String)> {
         let refs = target.split('\t').collect::<Vec<_>>();
         let [target, run, report, id, attempt] = refs.as_slice() else {
             return Err(Error::other(INVALID));
@@ -60,7 +67,7 @@ impl Change {
             "original_run={run} original_feedback={id} case={target}@{} qualification={attempt}",
             case.version
         );
-        Ok((case.id, problem, link))
+        Ok((case.id, case.version, problem, link))
     }
 
     fn matches(&self, used: &Usage) -> bool {
@@ -88,8 +95,12 @@ impl Count {
         }
     }
 
+    fn checked(&self) -> usize {
+        self.eligible - self.missing
+    }
+
     fn summary(&self, side: &str, note: &str) -> String {
-        let checked = self.eligible - self.missing;
+        let checked = self.checked();
         let observed = if checked == 0 {
             "inconclusive".to_owned()
         } else {
@@ -108,6 +119,7 @@ struct Report {
     after: Count,
     excluded: usize,
     seen: BTreeSet<String>,
+    pairs: Option<Vec<dashboard::Pair>>,
 }
 
 impl Report {
@@ -268,11 +280,34 @@ impl Report {
         self.unique([a.qa.id, a.run.id, b.qa.id, b.run.id])?;
         self.before.add(&a.finding);
         self.after.add(&b.finding);
-        println!("approval_sha256={}", used.approval_sha256);
-        super::report(&a.run, &b.run, &a.check, &b.check);
-        a.show("baseline", left);
-        b.show("later", right);
+        let number = self.position();
+        if let Some(pairs) = &mut self.pairs {
+            pairs.push((
+                number,
+                [dashboard::Side::capture(&a), dashboard::Side::capture(&b)],
+            ));
+        } else {
+            println!("approval_sha256={}", used.approval_sha256);
+            super::report(&a.run, &b.run, &a.check, &b.check);
+            a.show("baseline", left);
+            b.show("later", right);
+        }
         Ok(())
+    }
+
+    fn position(&self) -> usize {
+        self.before.eligible + self.excluded
+    }
+
+    fn collect(&mut self, root: &Path, change: &Change, text: &str) {
+        for line in text.lines() {
+            if self.pair(root, change, line).is_err() {
+                self.excluded += 1;
+                if self.pairs.is_none() {
+                    println!("pair={} status=unverified_or_incompatible", self.position());
+                }
+            }
+        }
     }
 
     fn unique(&mut self, ids: [&str; 4]) -> io::Result<()> {
@@ -291,12 +326,7 @@ fn report(root: &Path, path: &Path, pairs: &Path) -> Result<bool, &'static str> 
 
 fn observe(root: &Path, change: &Change, text: &str) -> bool {
     let mut report = Report::default();
-    for (index, line) in text.lines().enumerate() {
-        if report.pair(root, change, line).is_err() {
-            report.excluded += 1;
-            println!("pair={} status=unverified_or_incompatible", index + 1);
-        }
-    }
+    report.collect(root, change, text);
     report.show(change)
 }
 

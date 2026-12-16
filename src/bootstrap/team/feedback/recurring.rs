@@ -309,10 +309,8 @@ fn board_notes(root: &Path, run: &str, text: &str) -> io::Result<Vec<Note>> {
         super::check_report(text)?;
         return Ok(Vec::new());
     };
-    super::require_private(&file)?;
     let (_, scope, _) = select(root, run, &sha256(text.as_bytes())?)?;
-    file.try_lock_shared()?;
-    let log = super::locked_log(&file, &scope)?;
+    let log = read_log(&file, &scope)?;
     drop(file); // Let writers proceed while we verify the copied observations.
     current(&log, &scope)
 }
@@ -441,6 +439,11 @@ pub(in crate::bootstrap::team) enum Finding {
 }
 
 impl Problem {
+    pub(in crate::bootstrap::team) fn labels(&self) -> (&str, &str) {
+        let labels = &self.original.labels;
+        (labels.criterion.as_deref().unwrap(), &labels.category)
+    }
+
     pub(in crate::bootstrap::team) fn read(
         root: &Path,
         run: &str,

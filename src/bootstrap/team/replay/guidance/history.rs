@@ -19,6 +19,15 @@ pub(super) struct History {
 
 impl History {
     pub fn open(root: &Path, target: &'static str, create: bool) -> io::Result<Self> {
+        Self::acquire(root, target, create, File::lock)
+    }
+
+    fn acquire(
+        root: &Path,
+        target: &'static str,
+        create: bool,
+        lock: fn(&File) -> io::Result<()>,
+    ) -> io::Result<Self> {
         let local = root.join(".factory");
         require(local.symlink_metadata()?.is_dir(), INVALID)?;
         let project = project::sha256(root.canonicalize()?.as_os_str().as_encoded_bytes())?;
@@ -36,13 +45,12 @@ impl History {
             Err(e) if !create && e.kind() == io::ErrorKind::NotFound => return Ok(history),
             result => result?,
         };
-        history.load(file)
+        history.load(file, lock)
     }
 
-    fn load(mut self, file: File) -> io::Result<Self> {
+    fn load(mut self, file: File, lock: fn(&File) -> io::Result<()>) -> io::Result<Self> {
         require(file.metadata()?.mode() & 0o077 == 0, INVALID)?;
-        // Serialise review, withdrawal and use on the same per-task journal.
-        file.lock()?;
+        lock(&file)?;
         let log = bounded(&file, LIMIT)?;
         for line in log.split_inclusive('\n') {
             self.apply(line)?;
@@ -168,7 +176,8 @@ pub(in crate::bootstrap::team) fn usage(
 ) -> io::Result<Option<Usage>> {
     let mut result = None;
     for case in CASES.iter().filter(|c| c.role == "qa") {
-        let mut h = History::open(root, case.id, false)?;
+        // An active dispatch holds the exclusive lock until its receipt is saved.
+        let mut h = History::acquire(root, case.id, false, |f| Ok(f.try_lock_shared()?))?;
         if let Some((hash, used)) = h.uses.remove(selection) {
             require(
                 result.is_none() && hash == project::sha256(record.as_bytes())?,
