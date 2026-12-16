@@ -76,7 +76,7 @@ fn execute(root: &Path, job: Job<'_>, approval: Approval) -> io::Result<()> {
         Job::Qa(task, path, members) => {
             task.generate(root, &path, plan::member(&members, "qa")?, Some(approval))
         }
-        Job::Run(run, plan, protected) => run.start(plan, protected, Some(approval)),
+        Job::Run(mut run, plan, protected) => run.start(plan, protected, Some(approval)),
     }
 }
 

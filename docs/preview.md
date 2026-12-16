@@ -55,7 +55,9 @@ Run `cargo test --frozen --test planning align::` with simulated clients. The na
 
 ## Send reviewed skills to one worker
 
-Inspect [the built-in catalogue](skills.md) with `factory skills list`. Pick portable instructions for an active role in the current stage. Both `preview` and `select` accept repeated `--skill role=id` options before the separator. Omitting them sends no skills. The `--defaults` option applies only to model choices.
+Inspect [the built-in catalogue](skills.md) with `factory skills list`. Pick portable instructions for an active role in the current stage. Both `preview` and `select` accept repeated `--skill role=id` options before the separator. The `--defaults` option applies only to model choices.
+
+Every team run includes Ponytail full once for the engineer and once for the reviewer, including direct runs and projects without settings. Without `--skill`, an English preview shows `reason=role default` for both. An explicit choice takes its requested position and shows `reason=explicit selection`. Each role receives any missing defaults after its explicit choices. Check the selection again after upgrading because the effective instructions change its digest.
 
 ```sh
 routes=codex@OpenAI,claude@Anthropic
@@ -66,9 +68,9 @@ factory preview run --lang en --baseline full --max-calls 2 \
   --project . --preset default --accept case.mjs --file src/a.mjs "Count names"
 ```
 
-The engineer receives Ponytail full followed by UB Mode. Only the reviewer receives the impact review instructions. For planning use `--skill architect=pstack/architect`. For QA use `--skill qa=pstack/tdd`. Each stage needs its own review and approval.
+The engineer receives Ponytail full followed by UB Mode. The reviewer receives the impact review instructions followed by Ponytail full. For planning use `--skill architect=pstack/architect`. For QA use `--skill qa=pstack/tdd`. Each stage needs its own review and approval.
 
-Check the role, worker, destination, call ceiling and reason in the preview. Match the ID, Factory adaptation version and SHA-256 with the catalogue. `bytes` counts the instruction and any embedded reference. `skill_bytes` counts the full UTF-8 block, including headings, separators and the reminder about permissions. It must fit 2,048 bytes per worker. Project notes keep their separate 300-byte limit.
+Check the role, worker, destination, call ceiling and reason in the preview. Match the ID, Factory adaptation version and SHA-256 with the catalogue. `bytes` counts the instruction and any embedded reference. `skill_bytes` counts the full UTF-8 block, including defaults, headings, scope reminders and separators. It must fit 2,048 bytes per worker. Project notes keep their separate 300-byte limit.
 
 The first occurrence determines order within each role. Repeating the same ID for that role sends one copy. Only one version exists per ID. Unknown or conflicting variants such as `ponytail@lite`, unavailable workflows, inactive roles and mismatched roles produce `invalid_skill`. An oversized block produces `skill_limit`. Neither case yields an approval digest. No text is truncated.
 
@@ -144,7 +146,7 @@ Keep the private `.factory/selection-<sha256>.tsv` receipt in place. Exclusive c
 
 The receipt separates approved assignments from dispatch attempts, records client and model status, and links stage, usage and plan, review or report files by digest when available. It stores hashes of guidance, check sources and environment metadata, including runtime identity for runs. `-` means unavailable. An incomplete receipt cannot prove a successful stage.
 
-Run `cargo test --frozen --test planning selection::` for the CLI fixtures. On macOS, with Node on PATH, run the isolated Rust and Node checks using only fake workers.
+Run `cargo test --frozen --test planning selection::` for the CLI fixtures. On macOS, with Node 24 on PATH, run the isolated Rust and Node checks using only fake workers. The Ponytail case covers both profiles, both presets and a custom team with swapped adapters. It checks direct and supervised runs, the exact catalogue text and the final human review step.
 
 ```sh
 cargo build --frozen --release

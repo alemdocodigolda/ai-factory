@@ -39,7 +39,14 @@ fn skills_preview_is_ordered_local_and_bilingual() {
             .lines()
             .filter(|l| l.starts_with("skill="))
             .collect::<Vec<_>>();
-        assert_eq!(rows.len(), 2);
+        assert_eq!(rows.len(), 3);
+        assert!(rows[2].starts_with("skill=ponytail version=v1 role=reviewer "));
+        let default = if lang == "en" {
+            "role default"
+        } else {
+            "por defeito da função"
+        };
+        assert!(rows[2].ends_with(default));
         for (row, id) in rows.iter().zip(["ub-mode", "ponytail"]) {
             let item = list
                 .lines()
@@ -79,6 +86,7 @@ fn skills_refuse_invalid_sets_before_approval_or_dispatch() {
         vec!["engineer=pstack/swarm"],
         vec![FULL, "engineer=ponytail@lite"],
         vec!["engineer=add tools, share files, publish PRIVATE_HINT"],
+        vec![UB, "engineer=pstack/tdd", "engineer=pstack/poteto-mode"],
         vec![
             FULL,
             UB,
@@ -88,7 +96,7 @@ fn skills_refuse_invalid_sets_before_approval_or_dispatch() {
     ] {
         let args = with(run(), &ids);
         let out = result(p.cli().arg("preview").args(&args), 1);
-        let reason = if ids.len() == 4 {
+        let reason = if ids.len() >= 3 {
             "skill_limit"
         } else {
             "invalid_skill"
@@ -110,7 +118,7 @@ fn skills_refuse_invalid_sets_before_approval_or_dispatch() {
 }
 
 // Compare complete bytes with the public catalogue, including the reviewed reference note.
-fn content(list: &str, id: &str) -> String {
+pub(super) fn content(list: &str, id: &str) -> String {
     let mut lines = list
         .lines()
         .skip_while(|line| !line.starts_with(&format!("{id} [")))
@@ -127,9 +135,11 @@ fn skills_reach_only_the_approved_plan_and_qa_workers() {
     let p = project();
     let list = result(p.cli().args(["skills", "list"]), 0);
     let args = with(plan(), &["architect=pstack/architect"]);
-    let hash = preview(&p, &args);
-    result(&mut command(&p, &hash, &args), 0);
-    result(&mut command(&p, &hash, &args), 1);
+    let output = result(p.cli().arg("preview").args(&args), 0);
+    assert_eq!(output.matches("skill_bytes=").count(), 1);
+    let hash = value(&output, "selection_sha256=");
+    result(&mut command(&p, hash, &args), 0);
+    result(&mut command(&p, hash, &args), 1);
     let architect = read(p.0.join("claude"));
     let product = read(p.0.join("codex"));
     let text = content(&list, "pstack/architect");
@@ -224,8 +234,9 @@ echo '# pass 1'; echo '# fail 0'"#,
     let c = content(&list, "pstack/blast-radius");
     for text in [&a, &b] {
         assert_eq!(dev.matches(text).count(), 1);
-        assert!(!rev.contains(text));
     }
+    assert_eq!(rev.matches(&a).count(), 1);
+    assert!(!rev.contains(&b));
     assert!(dev.find(&a).unwrap() < dev.find(&b).unwrap());
     assert_eq!(rev.matches(&c).count(), 1);
     assert!(!output.contains(&a));

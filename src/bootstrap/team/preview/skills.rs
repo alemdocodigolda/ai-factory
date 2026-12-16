@@ -27,43 +27,76 @@ impl<'a> Options<'a> {
             Job::Run(run, ..) => &mut run.members,
         };
         for member in team {
-            if let Some(ids) = self.skills.remove(member.role.id) {
-                member.skills = block(member, &ids, self.en)?;
-            }
+            let ids = self.skills.remove(member.role.id).unwrap_or_default();
+            member.set_skills(&ids, Some(self.en))?;
         }
         require(self.skills.is_empty(), "invalid_skill")
     }
 }
 
 fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
-    block.push_str(&format!("Skill {id} ({VERSION})\n{text}\n"));
+    let scope = match id {
+        "ponytail" => {
+            " · full\nReuse existing helpers, preserve validation and update affected callers and tests only within scope. Stop if a required file is unavailable."
+        }
+        _ => "",
+    };
+    block.push_str(&format!("Skill {id} ({VERSION}){scope}\n{text}\n"));
     require(block.len() <= LIMIT, "skill_limit")
 }
 
-fn block(member: &Member, ids: &[&str], en: bool) -> io::Result<String> {
-    let role = member.role.id;
-    let destination = eligibility::destination(member.adapter).ok_or(Error::other("route"))?;
-    let reason = if en {
-        "explicit selection"
-    } else {
-        "escolha explícita"
-    };
-    let mut block = String::from(BOUNDARY);
-    for id in ids {
-        let (text, digest) = portable(role, id).map_err(Error::other)?;
-        append(&mut block, id, &text)?;
-        println!(
-            "skill={id} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={digest} reason={reason}",
-            member.name,
-            text.len()
-        );
+fn defaults(role: &str) -> &'static [&'static str] {
+    match role {
+        "engineer" | "reviewer" => &["ponytail"],
+        _ => &[],
     }
-    println!(
-        "worker={} skill_bytes={} skill_limit={LIMIT}",
-        member.name,
-        block.len()
-    );
-    Ok(block)
+}
+
+fn reason(en: bool, explicit: bool) -> &'static str {
+    let (choice, default) = if en {
+        ("explicit selection", "role default")
+    } else {
+        ("escolha explícita", "por defeito da função")
+    };
+    if explicit { choice } else { default }
+}
+
+impl Member {
+    pub(in crate::bootstrap::team) fn set_skills(
+        &mut self,
+        explicit: &[&str],
+        preview_en: Option<bool>,
+    ) -> io::Result<()> {
+        let role = self.role.id;
+        let missing = defaults(role).iter().filter(|id| !explicit.contains(id));
+        let mut block = String::new();
+        for id in explicit.iter().chain(missing) {
+            if block.is_empty() {
+                block.push_str(BOUNDARY);
+            }
+            let (text, digest) = portable(role, id).map_err(Error::other)?;
+            append(&mut block, id, &text)?;
+            if let Some(en) = preview_en {
+                let destination =
+                    eligibility::destination(self.adapter).ok_or(Error::other("route"))?;
+                println!(
+                    "skill={id} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={digest} reason={}",
+                    self.name,
+                    text.len(),
+                    reason(en, explicit.contains(id))
+                );
+            }
+        }
+        if preview_en.is_some() && !block.is_empty() {
+            println!(
+                "worker={} skill_bytes={} skill_limit={LIMIT}",
+                self.name,
+                block.len()
+            );
+        }
+        self.skills = block;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -90,7 +123,9 @@ mod tests {
         let Job::Plan(_, team) = &mut selection.job else {
             unreachable!()
         };
-        team[1].skills = block(&team[1], &["pstack/architect"], true).unwrap();
+        team[1]
+            .set_skills(&["pstack/architect"], Some(true))
+            .unwrap();
         let approved = selection.seal(&[], &[]).unwrap();
         for field in ["Map inputs", "Revise a design"] {
             let Job::Plan(_, team) = &mut selection.job else {

@@ -310,3 +310,128 @@ fn comparing_two_selections_counts_a_refusal_and_never_asks_another_worker() {
     assert_eq!(read(p.0.join("src/a.mjs")), BEFORE);
     assert!(!p.0.join("github").exists());
 }
+
+#[test]
+fn ponytail_full_reaches_only_engineering_and_review() {
+    for profile in ["node", "rust"] {
+        for team in [
+            ["--preset", "default"],
+            ["--preset", "full"],
+            ["--team", "team"],
+        ] {
+            for supervised in [false, true] {
+                ponytail_run(profile, team, supervised);
+            }
+        }
+    }
+}
+
+fn ponytail_run(profile: &str, team: [&str; 2], supervised: bool) {
+    let p = Project::new();
+    let (file, before, case, test) = if profile == "rust" {
+        rust_project(&p);
+        fs::write(
+            p.0.join("tests/suite.rs"),
+            "#[test] fn preserves_zero() { assert_eq!(probe::second(0), 0); }",
+        )
+        .unwrap();
+        (
+            "src/lib.rs",
+            "fn helper(n: u32) -> u32 { if n == 0 { 0 } else { n + 1 } }\npub fn first(n: u32) -> u32 { helper(n) }\npub fn second(n: u32) -> u32 { helper(n) }\n",
+            "case.rs",
+            "#[test] fn both() { assert_eq!(probe::first(3), 5); assert_eq!(probe::second(4), 6); }",
+        )
+    } else {
+        node_project(&p);
+        (
+            "src/a.mjs",
+            "const helper = n => n === 0 ? 0 : n + 1;\nexport const first = n => helper(n);\nexport const second = n => helper(n);\n",
+            "case.mjs",
+            "import test from 'node:test'; import assert from 'node:assert/strict'; import {first,second} from '../src/a.mjs'; test('both',()=>assert.deepEqual([first(3), second(4), second(0)], [5,6,0]));",
+        )
+    };
+    fs::write(p.0.join(file), before).unwrap();
+    fs::write(p.0.join(case), test).unwrap();
+    fs::write(
+        p.0.join("team"),
+        "engineer dev claude | Keep zero valid\nreviewer rev codex\n",
+    )
+    .unwrap();
+    for tool in ["codex", "claude"] {
+        p.stub(
+            tool,
+            r#"input="$HOME/${0##*/}"
+/bin/cat "$input" >> "$HOME/requests"
+case "$(/usr/bin/head -n1 "$input")" in
+    "Role: Software Engineer") printf %s "$CODEX" ;;
+    "Role: Code Reviewer") printf APPROVE ;;
+    *) printf 'APPROVE\nWithin scope' ;;
+esac"#,
+        );
+    }
+    let list = result(p.cli().args(["skills", "list"]), 0);
+    let skill = skills::content(&list, "ponytail");
+    let args = [
+        "--project",
+        ".",
+        team[0],
+        team[1],
+        "--accept",
+        case,
+        "--file",
+        file,
+        "Add two to non-zero inputs",
+    ];
+    let mut run = if supervised {
+        let mut options = stage("run", "7");
+        options.drain(12..14);
+        options.extend(&args[2..]);
+        let text = result(p.cli().arg("preview").args(&options), 0);
+        assert_eq!(text.matches("skill=ponytail ").count(), 2);
+        assert!(!text.contains("Reuse existing helpers"));
+        assert!(!text.contains(&skill));
+        command(&p, value(&text, "selection_sha256="), &options)
+    } else {
+        let mut cmd = p.cli();
+        cmd.arg("run").args(args);
+        cmd
+    };
+    let patch = format!("FILE {file}\n{}END FILE", before.replace("n + 1", "n + 2"));
+    let out = result(run.env("CODEX", patch), 0);
+    assert!(out.contains("review_required"));
+    assert!(!out.contains("Reuse existing helpers"));
+    assert!(!out.contains(&skill));
+    if !supervised {
+        assert!(!out.contains("skill_bytes="));
+    }
+    assert_eq!(read(p.0.join(file)), before);
+    let requests = read(p.0.join("requests"));
+    assert_eq!(
+        requests.matches("Role: ").count(),
+        if team[1] == "full" { 7 } else { 2 }
+    );
+    assert_eq!(requests.matches(&skill).count(), 2);
+    for role in ["Software Engineer", "Code Reviewer"] {
+        let input = requests
+            .split("Role: ")
+            .find(|s| s.starts_with(role))
+            .unwrap();
+        assert_eq!(input.matches(&skill).count(), 1);
+        for rule in [
+            "Skill ponytail (v1) · full",
+            "existing helpers",
+            "preserve validation",
+            "affected callers and tests",
+            "required file is unavailable",
+            "No tools.",
+        ] {
+            assert!(input.contains(rule), "missing {rule}");
+        }
+        assert!(!input.contains("PRIVATE_CONTENT"));
+    }
+    if team[0] == "--team" {
+        assert_eq!(read(p.0.join("calls")), "claude\ncodex\n");
+        assert!(read(p.0.join("claude")).contains("Project guidance: Keep zero valid"));
+        assert!(!read(p.0.join("codex")).contains("Keep zero valid"));
+    }
+}

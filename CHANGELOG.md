@@ -18,7 +18,9 @@
 
 - Added `factory align` to review and save project decisions locally. Supervised previews and selections can opt in with `--alignment` to constrain destinations and security review and include approved guidance.
 
-- Added repeatable `--skill role=id` to supervised previews and selections. Each approved worker receives only the chosen built-in instructions, in order, within a separate 2,048-byte limit.
+- Added repeatable `--skill role=id` to supervised previews and selections. Each approved worker receives the chosen built-in instructions in order within a separate 2,048-byte limit.
+
+- Team runs now include Ponytail full by default for engineering and review. Direct and supervised runs use the same instructions. Explicit choices count once within the same limit and keep the existing file and approval rules.
 
 - Added `factory skills list` to inspect the built-in Ponytail full, UB Mode and pstack inventory offline. It verifies the catalogue before displaying instructions, availability and source notices.
 

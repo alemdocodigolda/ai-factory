@@ -208,11 +208,17 @@ impl<'a> Request<'a> {
 
 impl Run<'_> {
     fn start(
-        &self,
+        &mut self,
         plan: Option<&str>,
         protected: bool,
         selection: Option<selection::Approval>,
     ) -> io::Result<()> {
+        // Supervised runs already carry the exact instructions approved in the preview.
+        if selection.is_none() {
+            for member in &mut self.members {
+                member.set_skills(&[], None)?;
+            }
+        }
         let dir = project::create_run(self.root)?;
         println!("Execução: {}", dir.display());
         let mut report = fs::File::create_new(dir.join("report.txt"))?;
