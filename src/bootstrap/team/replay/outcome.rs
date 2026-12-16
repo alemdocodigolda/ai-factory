@@ -229,7 +229,7 @@ fn verify_prompt(
     )
 }
 
-fn verdict(case: Input<'_>, report: &str) -> io::Result<Verdict> {
+pub(super) fn verdict(case: Input<'_>, report: &str) -> io::Result<Verdict> {
     let state = integrity(report)?;
     if case.role == "control" {
         return Ok(("inapplicable", "control"));

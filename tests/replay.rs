@@ -171,6 +171,9 @@ fn rejects_unknown_or_unreviewed_work_before_creating_an_attempt() {
     let w = Workspace::fixture();
     for args in [
         vec!["replay"],
+        vec!["replay", "--all", "--version", "1"],
+        vec!["replay", "--all", "--case", "review-a"],
+        vec!["replay", "--all", "--adapter", "codex"],
         vec!["replay", "--wrong", "agents-count", "--version", "1"],
         vec!["replay", "--case", "agents-count", "--wrong", "1"],
         vec!["replay", "--case", "agents-count", "--version", "2"],
@@ -191,6 +194,22 @@ fn rejects_unknown_or_unreviewed_work_before_creating_an_attempt() {
     fs::write(w.0.join("Cargo.toml"), "unrelated").unwrap();
     w.invoke(&["replay", "--case", "review-a", "--version", "1"], 1);
     assert!(!w.0.join("target/replays").exists());
+}
+
+#[test]
+fn all_cases_require_fresh_evidence_and_never_follow_an_output_link() {
+    let w = Workspace::fixture();
+    let outside = w.0.join("outside");
+    fs::create_dir(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, w.0.join("target/replays")).unwrap();
+    let report = w.invoke(&["replay", "--all"], 1);
+    assert_eq!(report.matches("case=").count(), 10);
+    assert!(report.contains("case=security-required "));
+    assert!(report.contains("workers=0/8 controls=0/2"));
+    assert!(report.contains("status=incomplete"));
+    assert!(report.contains("first_issue=agents-count"));
+    assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
+    assert!(w.invoke(&["--help"], 0).contains("factory replay --all"));
 }
 
 #[test]

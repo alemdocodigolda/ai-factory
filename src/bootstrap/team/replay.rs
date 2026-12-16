@@ -5,6 +5,7 @@ pub(in crate::bootstrap) mod guidance;
 mod outcome;
 pub(in super::super) mod process;
 pub(super) mod qualify;
+mod suite;
 pub(in crate::bootstrap) mod trial;
 pub(in super::super) use outcome::evaluate_attempt;
 
@@ -379,7 +380,12 @@ fn begin(dir: &Path, id: &str, case: Input<'_>, digest: &str, config: &str) -> i
     Ok(report)
 }
 
-fn replay(case: Input<'_>) -> io::Result<()> {
+struct Replay {
+    id: String,
+    complete: bool,
+}
+
+fn replay(case: Input<'_>) -> io::Result<Replay> {
     let config = configuration()?;
     let digest = verify(case, &config)?;
     let (task, test) = fixtures::simulator(case.id).ok_or(Error::other("Simulador em falta"))?;
@@ -391,10 +397,18 @@ fn replay(case: Input<'_>) -> io::Result<()> {
     println!("{}", dir.display());
     let mut report = begin(&dir, id, case, &digest, &config)?;
     run.describe(&mut report)?;
-    observe(&run, &dir, &task, &mut report)
+    // A stopped attempt can still prove that the coordinator handled the stop correctly.
+    let complete = observe(&run, &dir, &task, &mut report).is_ok();
+    Ok(Replay {
+        id: id.to_owned(),
+        complete,
+    })
 }
 
 pub(in super::super) fn start(args: &[OsString]) -> ExitCode {
+    if args == ["--all"] {
+        return suite::run();
+    }
     let [flag, id, version, value] = args else {
         return ExitCode::from(2);
     };
@@ -405,8 +419,8 @@ pub(in super::super) fn start(args: &[OsString]) -> ExitCode {
         return ExitCode::from(2);
     };
     match replay(*case) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(_) => {
+        Ok(record) if record.complete => ExitCode::SUCCESS,
+        _ => {
             eprintln!(
                 "Repetição incompleta. Confirme a versão, os pré-requisitos e os registos locais."
             );

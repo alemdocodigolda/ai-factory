@@ -32,6 +32,29 @@ rustc --edition 2024 --test -D warnings checks/catalogue_examples.rs -o target/c
 
 The [host check](../checks/catalogue_examples.rs) compiles and executes the fixed examples in temporary directories, using the existing [Rust](examples/count.rs) and [Node](examples/count.test.mjs) acceptance tests. It expects two passes and two specific rejections. An extra argument must fail with exit 2. Trimming `a` and `A` must leave two distinct names. Host checks also include the shared process timeout test. The isolated Rust copy omits the examples and cannot run this host check.
 
+## Check a change to the Factory
+
+Run the following from the root of a trusted Factory checkout on macOS with Homebrew Cargo and a trusted Node runtime on PATH. The checks use the same isolation and reviewed inputs as [one offline replay](#replay-one-case-offline).
+
+```sh
+cargo build --frozen --release
+./target/release/factory replay --all
+```
+
+The command runs each compiled case once in catalogue order. It prints the path of each new attempt under `target/replays/`, followed by the case, role, outcome, reason, process and combined status. It reads only evidence from this invocation. An error in one case leaves the others scheduled. No provider, GitHub access or agent credentials are needed.
+
+| Summary | Interpretation |
+|---|---|
+| `workers=8/8 controls=2/2 status=pass` | All eight worker outcomes passed. Both controls stopped as expected. All ten processes followed the required order. Exit 0. |
+| `workers=6/8 controls=1/2 status=incomplete first_issue=count-names` | Example with Node missing. The two Node reviewer cases still run. The three cases requiring Node cannot count towards success. Exit 1. |
+| `status=incomplete reason=inconsistent_totals` | No individual failure was reported but a group is empty or the totals disagree. Inspect the counters before relying on this run. Exit 1. |
+
+A correctly handled stop can produce `process=pass` with an inconclusive outcome. A worker needs both the expected outcome and a fully ordered process. A control needs the expected stop and remains outside worker scores. A wrong answer or a process violation gives that case `status=fail`. Missing or invalid evidence cannot pass. Any unsuccessful case makes the full command exit 1. Combining `--all` with other options exits 2.
+
+Record a baseline, make one change, rebuild and repeat the command. If the summary changes, compare the affected rows and inspect the new attempt with [the outcome evaluator](#evaluate-a-recorded-outcome) and [the process evaluator](#check-the-process-of-one-attempt). Fix the cause and repeat the full check before accepting the change. These simulations test the coordinator. A claim about a real model still requires [matched trials](#compare-matched-trials).
+
+The [research notes](research/references.md#evaluating-changes-to-the-factory) explain the choice of a fixed catalogue and independent verification.
+
 ## Replay one case offline
 
 Review the [simulators and tests](../src/bootstrap/team/replay/fixtures.rs), [inputs](../tests/catalogue/inputs.rs) and [proposals](../tests/catalogue/variants.rs) before running them. Build in a trusted Factory checkout on macOS. Engineering and QA use the existing sandbox, Homebrew Cargo for Rust and the first Node executable on a trusted PATH for Node. Review cases and the missing Security control need neither project runtime. No client credentials are needed.

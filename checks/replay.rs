@@ -118,6 +118,58 @@ fn workspace_with_node() -> Workspace {
     w
 }
 
+const CASE_IDS: [&str; 10] = [
+    "agents-count",
+    "count-names",
+    "qa-deadline",
+    "qa-order",
+    "review-a",
+    "review-b",
+    "review-c",
+    "review-d",
+    "satisfied",
+    "security-required",
+];
+
+#[test]
+fn catalogue_rechecks_every_case_and_rejects_a_missing_runtime() {
+    let w = workspace_with_node();
+    let run = |code| w.invoke(&["replay", "--all"], code);
+    let complete = run(0);
+    let rows = complete
+        .lines()
+        .filter_map(|line| line.strip_prefix("case="))
+        .collect::<Vec<_>>();
+    assert_eq!(rows.len(), CASE_IDS.len());
+    for (row, id) in rows.iter().zip(CASE_IDS) {
+        assert_eq!(row.split_whitespace().next(), Some(id));
+        assert!(row.contains("process=pass status=pass"), "{row}");
+    }
+    assert_eq!(complete.matches("outcome=pass").count(), 8);
+    assert_eq!(
+        complete
+            .matches("outcome=inapplicable reason=control")
+            .count(),
+        2
+    );
+    assert!(complete.contains("workers=8/8 controls=2/2 status=pass"));
+    assert!(!complete.contains("first_issue="));
+
+    // A previous green run must not mask missing prerequisites in a new one.
+    fs::rename(w.0.join("bin/node"), w.0.join("bin/disabled")).unwrap();
+    let missing = run(1);
+    assert!(missing.contains("workers=6/8 controls=1/2 status=incomplete first_issue=count-names"));
+    assert_eq!(missing.matches("case=").count(), 10);
+    assert!(missing.contains(
+        "case=count-names role=engineer outcome=inconclusive reason=unavailable process=pass status=incomplete"
+    ));
+    assert!(missing.contains("case=security-required role=control outcome=inapplicable"));
+    assert_eq!(
+        fs::read_dir(w.0.join("target/replays")).unwrap().count(),
+        20
+    );
+}
+
 #[test]
 fn two_attempts_per_case_preserve_originals_and_match_without_ids_or_times() {
     let w = workspace_with_node();
@@ -130,18 +182,7 @@ fn two_attempts_per_case_preserve_originals_and_match_without_ids_or_times() {
     ]
     .map(|p| w.0.join(p));
     let before = originals.each_ref().map(|p| hash(p));
-    for id in [
-        "agents-count",
-        "count-names",
-        "qa-deadline",
-        "qa-order",
-        "review-a",
-        "review-b",
-        "review-c",
-        "review-d",
-        "satisfied",
-        "security-required",
-    ] {
+    for id in CASE_IDS {
         let run = || {
             let (report, trace) = w.replay(id, 0);
             check(id, &report, &trace);
