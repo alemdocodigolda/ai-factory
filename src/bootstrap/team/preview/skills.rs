@@ -1,8 +1,10 @@
 use super::{Job, Member, Options, eligibility, require};
 use crate::bootstrap::skills::{VERSION, portable};
 use std::{
+    collections::BTreeSet,
     ffi::OsStr,
     io::{self, Error},
+    path::Path,
 };
 
 const LIMIT: usize = 2048;
@@ -15,20 +17,20 @@ impl<'a> Options<'a> {
             .and_then(|v| v.split_once('='))
             .ok_or(Error::other("invalid_skill"))?;
         let ids = self.skills.entry(role).or_default();
-        if !ids.contains(&id) {
+        if id.starts_with("project/") || !ids.contains(&id) {
             ids.push(id);
         }
         Ok(())
     }
 
-    pub(super) fn attach_skills(&mut self, job: &mut Job<'_>) -> io::Result<()> {
+    pub(super) fn attach_skills(&mut self, root: &Path, job: &mut Job<'_>) -> io::Result<()> {
         let team = match job {
             Job::Plan(_, members) | Job::Qa(_, _, members) => members,
             Job::Run(run, ..) => &mut run.members,
         };
         for member in team {
             if let Some(ids) = self.skills.remove(member.role.id) {
-                member.skills = block(member, &ids, self.en)?;
+                member.skills = block(root, member, &ids, self.en)?;
             }
         }
         require(self.skills.is_empty(), "invalid_skill")
@@ -40,7 +42,7 @@ fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
     require(block.len() <= LIMIT, "skill_limit")
 }
 
-fn block(member: &Member, ids: &[&str], en: bool) -> io::Result<String> {
+fn block(root: &Path, member: &mut Member, ids: &[&str], en: bool) -> io::Result<String> {
     let role = member.role.id;
     let destination = eligibility::destination(member.adapter).ok_or(Error::other("route"))?;
     let reason = if en {
@@ -49,9 +51,19 @@ fn block(member: &Member, ids: &[&str], en: bool) -> io::Result<String> {
         "escolha explícita"
     };
     let mut block = String::from(BOUNDARY);
+    let mut names = BTreeSet::new();
     for id in ids {
-        let (text, digest) = portable(role, id).map_err(Error::other)?;
-        append(&mut block, id, &text)?;
+        let (id, text, digest) = if let Some(key) = id.strip_prefix("project/") {
+            let item = super::super::discover::skill::approved(root, key)
+                .map_err(|_| Error::other("invalid_skill"))?;
+            require(names.insert(item.0.clone()), "invalid_skill")?;
+            member.project_skills.push((root.into(), key.into()));
+            item
+        } else {
+            let (text, digest) = portable(role, id).map_err(Error::other)?;
+            (id.to_string(), text, digest)
+        };
+        append(&mut block, &id, &text)?;
         println!(
             "skill={id} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={digest} reason={reason}",
             member.name,
@@ -90,7 +102,7 @@ mod tests {
         let Job::Plan(_, team) = &mut selection.job else {
             unreachable!()
         };
-        team[1].skills = block(&team[1], &["pstack/architect"], true).unwrap();
+        team[1].skills = block(Path::new("."), &mut team[1], &["pstack/architect"], true).unwrap();
         let approved = selection.seal(&[], &[]).unwrap();
         for field in ["Map inputs", "Revise a design"] {
             let Job::Plan(_, team) = &mut selection.job else {

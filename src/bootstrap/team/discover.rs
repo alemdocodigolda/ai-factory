@@ -1,5 +1,6 @@
 //! Local observations only. No project text becomes a command, permission or output label.
 pub(in crate::bootstrap) mod align;
+pub mod skill;
 use super::{
     Profile,
     evidence::{bounded, open_regular, require},
