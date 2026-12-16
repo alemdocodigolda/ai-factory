@@ -1,9 +1,11 @@
 use super::super::pstack::{self, Practice};
 use super::{Job, Member, Options, eligibility, require};
-use crate::bootstrap::skills::{VERSION, defaults, effective};
+use crate::bootstrap::skills::{Instruction, VERSION, defaults, effective};
 use std::{
+    collections::BTreeSet,
     ffi::OsStr,
     io::{self, Error},
+    path::Path,
 };
 
 const LIMIT: usize = 2048;
@@ -16,13 +18,13 @@ impl<'a> Options<'a> {
             .and_then(|v| v.split_once('='))
             .ok_or(Error::other("invalid_skill"))?;
         let ids = self.skills.entry(role).or_default();
-        if !ids.contains(&id) {
+        if id.starts_with("project/") || !ids.contains(&id) {
             ids.push(id);
         }
         Ok(())
     }
 
-    pub(super) fn attach_skills(&mut self, job: &mut Job<'_>) -> io::Result<()> {
+    pub(super) fn attach_skills(&mut self, root: &Path, job: &mut Job<'_>) -> io::Result<()> {
         let (practice, team) = match job {
             Job::Plan(inputs, members) => (inputs.practice(self.en), members),
             Job::Qa(plan, _, members) => (plan.inputs.practice(self.en), members),
@@ -30,7 +32,7 @@ impl<'a> Options<'a> {
         };
         for member in team {
             let ids = self.skills.remove(member.role.id).unwrap_or_default();
-            member.set_skills(&ids, practice, Some(self.en))?;
+            member.set_skills(&ids, practice, Some((root, self.en)))?;
         }
         require(self.skills.is_empty(), "invalid_skill")
     }
@@ -62,11 +64,36 @@ fn reason(en: bool, explicit: bool, practice: Option<Practice>) -> &'static str 
 }
 
 impl Member {
+    fn instruction(
+        &mut self,
+        id: &str,
+        preview: Option<(&Path, bool)>,
+        names: &mut BTreeSet<String>,
+    ) -> io::Result<(String, Instruction)> {
+        let Some(key) = id.strip_prefix("project/") else {
+            let item = effective(self.role.id, id).map_err(Error::other)?;
+            return Ok((id.into(), item));
+        };
+        let (root, _) = preview.ok_or(Error::other("invalid_skill"))?;
+        let (name, text, digest) = super::super::discover::skill::approved(root, key)
+            .map_err(|_| Error::other("invalid_skill"))?;
+        require(names.insert(name.clone()), "invalid_skill")?;
+        self.project_skills.push((root.into(), key.into()));
+        Ok((
+            name,
+            Instruction {
+                text,
+                digest,
+                shared: None,
+            },
+        ))
+    }
+
     pub(in crate::bootstrap::team) fn set_skills(
         &mut self,
         explicit: &[&str],
         practice: Option<Practice>,
-        preview_en: Option<bool>,
+        preview: Option<(&Path, bool)>,
     ) -> io::Result<()> {
         let role = self.role.id;
         let task = practice.filter(|p| p.applies(role));
@@ -74,13 +101,14 @@ impl Member {
             .chain(task.map(|p| p.id))
             .filter(|id| !explicit.contains(id));
         let mut block = String::new();
+        let mut names = BTreeSet::new();
         for id in explicit.iter().copied().chain(missing) {
             if block.is_empty() {
                 block.push_str(BOUNDARY);
             }
-            let item = effective(role, id).map_err(Error::other)?;
-            append(&mut block, id, &item.text)?;
-            if let Some(en) = preview_en {
+            let (name, item) = self.instruction(id, preview, &mut names)?;
+            append(&mut block, &name, &item.text)?;
+            if let Some((_, en)) = preview {
                 let destination =
                     eligibility::destination(self.adapter).ok_or(Error::other("route"))?;
                 let shared = item
@@ -88,7 +116,7 @@ impl Member {
                     .map(|digest| format!(" shared_with=ub-mode catalogue_sha256={digest}"))
                     .unwrap_or_default();
                 println!(
-                    "skill={id} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={}{shared} reason={}",
+                    "skill={name} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={}{shared} reason={}",
                     self.name,
                     item.text.len(),
                     item.digest,
@@ -96,7 +124,7 @@ impl Member {
                 );
             }
         }
-        if preview_en.is_some() && !block.is_empty() {
+        if preview.is_some() && !block.is_empty() {
             println!(
                 "worker={} skill_bytes={} skill_limit={LIMIT}",
                 self.name,
@@ -133,7 +161,7 @@ mod tests {
             unreachable!()
         };
         team[1]
-            .set_skills(&["pstack/architect"], None, Some(true))
+            .set_skills(&["pstack/architect"], None, Some((Path::new("."), true)))
             .unwrap();
         let approved = selection.seal(&[], &[]).unwrap();
         for field in ["Map inputs", "Revise a design"] {

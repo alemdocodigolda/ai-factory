@@ -26,6 +26,8 @@
 
 - Direct and supervised stages now select pstack practices for clear goals and eligible roles. Previews explain the choice and show suggested multi-worker workflows without starting them. TDD shares test-first instructions with UB Mode.
 
+- Added offline inspection, project-specific approval and withdrawal for a named `SKILL.md` and one optional text reference. Supervised stages recheck the selected approval before sharing the text.
+
 - Added `factory skills list` to inspect the built-in Ponytail full, UB Mode and pstack inventory offline. It verifies the catalogue before displaying instructions, availability and source notices.
 
 - Added `factory discover --project <dir>` for a read-only inventory of existing projects. It points to instructions, observed project conventions, possible execution profiles and decisions that need human review.

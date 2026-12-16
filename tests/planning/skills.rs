@@ -325,3 +325,6 @@ fn skills_include_ub_mode_in_direct_and_supervised_qa_without_a_request() {
         assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
     }
 }
+
+#[path = "skills/project.rs"]
+mod local;

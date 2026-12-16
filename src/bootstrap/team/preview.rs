@@ -236,7 +236,12 @@ impl<'a> Options<'a> {
         }
     }
 
-    fn assignments(&mut self, stage: &str, job: &mut Job<'_>) -> io::Result<Vec<Assignment>> {
+    fn assignments(
+        &mut self,
+        root: &Path,
+        stage: &str,
+        job: &mut Job<'_>,
+    ) -> io::Result<Vec<Assignment>> {
         let rows: Vec<_> = job
             .members()
             .iter()
@@ -244,7 +249,7 @@ impl<'a> Options<'a> {
             .collect();
         require(self.models.is_empty(), "inactive_role")?;
         let assignments = rows.into_iter().collect::<io::Result<_>>()?;
-        self.attach_skills(job)?;
+        self.attach_skills(root, job)?;
         Ok(assignments)
     }
 
@@ -404,7 +409,7 @@ pub(super) fn prepare(args: &[OsString]) -> io::Result<Selection<'_>> {
     let (root, mut job) = Job::read(stage, command, opt.issue, opt.protected)?;
     opt.align(root, &mut job)?;
     opt.describe(stage, &job)?;
-    let workers = opt.assignments(stage, &mut job)?;
+    let workers = opt.assignments(root, stage, &mut job)?;
     let guidance = opt
         .guidance
         .map(|request| replay::guidance::select(root, &mut job, &workers, request))
