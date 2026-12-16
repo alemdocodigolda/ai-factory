@@ -10,6 +10,10 @@ use std::{
 const INVALID: &str = "Histórico inválido";
 const LAST_UTC_MS: u64 = 253_402_300_799_999; // 9999-12-31T23:59:59.999Z
 
+pub(in super::super) fn timestamp(value: &str) -> Option<u64> {
+    number(value).filter(|&ms| ms <= LAST_UTC_MS)
+}
+
 pub(super) struct Events {
     pub(super) stamps: Vec<(u64, u64)>,
     pub(super) task: String,
@@ -49,12 +53,9 @@ impl Events {
             return Err(Error::other(INVALID));
         };
         let seq = number(seq).ok_or(Error::other(INVALID))?;
-        let utc = number(utc).ok_or(Error::other(INVALID))?;
+        let utc = timestamp(utc).ok_or(Error::other(INVALID))?;
         let previous = self.stamps.last().map_or(0, |stamp| stamp.0);
-        require(
-            seq > previous && utc <= LAST_UTC_MS && *kind == expected,
-            INVALID,
-        )?;
+        require(seq > previous && *kind == expected, INVALID)?;
         self.stamps.push((seq, utc));
         Ok(label)
     }

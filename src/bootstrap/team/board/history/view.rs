@@ -3,7 +3,11 @@ use super::{Entry, Timeline};
 use crate::bootstrap::team::stages::reader::Stage;
 
 pub(in super::super) fn date((seq, ms): (u64, u64)) -> String {
-    format!(r#"<time data-utc="{ms}">{ms} ms UTC</time> · {seq}"#)
+    format!("{} · {seq}", utc(ms))
+}
+
+pub(in super::super) fn utc(ms: u64) -> String {
+    format!(r#"<time data-utc="{ms}">{ms} ms UTC</time>"#)
 }
 
 fn stage(row: &Stage, t: Label) -> String {

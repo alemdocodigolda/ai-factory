@@ -83,6 +83,9 @@ fn follows_single_agent_reports_without_assuming_a_team_review() {
     fs::write(p.report(), &review).unwrap();
     let html = p.render(&["--lang", "en"], 0);
     assert!(html.contains("Human review") && html.contains("Done <span>0</span>"));
+    assert!(html.contains("Check evidence <b>1</b>"));
+    assert!(html.contains("Manual review only"));
+    assert!(!html.contains("before deciding in the CLI") && !html.contains("factory decide"));
     for bad in [
         review.replace("candidate_passed=13", "candidate_passed=12"),
         review.replace("attempt=1\n", ""),
@@ -273,6 +276,7 @@ fn displays_review_only_with_evidence_and_recovers_on_refresh() {
     let html = p.render(&[], 0);
     assert!(html.contains("data-state=\"review\"") && html.contains("1m 40s"));
     assert!(html.contains("Revisão humana") && html.contains("Por avaliar"));
+    assert!(html.contains("Apenas revisão manual") && html.contains("Decisões pendentes <b>0</b>"));
     assert!(html.contains("Revisão · claude"));
     assert!(html.contains("Mutator") && html.contains("Dryer") && html.contains("Crapper"));
     assert!(html.contains("default-src 'none'") && !html.contains("https://"));

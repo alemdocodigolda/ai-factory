@@ -572,6 +572,11 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
                 .ends_with(&format!("\trun\t{}\t-", id.to_str().unwrap()))
         );
         assert_eq!(dated.matches("\tstart\t-\n").count(), 1);
+        assert_eq!(
+            evidence::field(&report, "proposal_ready_utc_ms")
+                .is_ok_and(|value| value.parse::<u64>().unwrap() > 0),
+            report.contains("state=review_required")
+        );
         assert!(!dated.contains("PRIVATE") && !dated.contains("free goal"));
         let usage = dir
             .path()
