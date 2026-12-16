@@ -30,6 +30,8 @@
 
 - Added `factory compare --project` for two explicitly selected local attempts. It reconciles dispatches, timings and evidenced costs, flags regressions and keeps human acceptance separate.
 
+- Added `factory plan --local-task <id>` and supervised `preview plan` and `select` for private Rust and Node tasks. The plan binds the criterion and existing paths to the reviewed checkout and task version. No GitHub origin is required.
+
 - Added `factory task check` for private, numbered tasks in local Git projects. The offline review links a stable task ID to its contents, checkout, profile and HEAD without invoking workers or a remote.
 
 - Added `factory preview` to check a stage, data destinations, model choices and call limits offline. The review digest grants no permission to run.

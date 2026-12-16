@@ -176,6 +176,8 @@ Use the path to your built binary in place of `factory` if it is outside PATH. T
 
 [Check a private local task](docs/teams.md#check-a-private-local-task) with `factory task check --project . --profile node --local-task 81`. This offline check binds the task to your checkout and HEAD. It needs no GitHub origin and starts no workers.
 
+[Plan a local task](docs/teams.md#plan-a-local-task) with Product and Architecture. Review the [offline preview](docs/preview.md#preview-a-local-plan) before approving any provider calls. The local workflow stops at a private plan.
+
 To start with an issue and no file selection, [prepare a plan](docs/teams.md#plan-an-issue) with Product and Architecture. This step shares eligible paths with Architecture and keeps source contents local.
 
 After you inspect the plan, [ask QA for an independent test](docs/teams.md#review-a-plan-and-test). `factory qa` needs the plan digest before it shares the proposed sources. Inspect the generated test, then use `factory run --plan` with the separate review digest to test the base and request a change. The manual `--accept` workflow remains available.

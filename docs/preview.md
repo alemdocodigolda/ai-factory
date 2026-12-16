@@ -70,9 +70,24 @@ factory preview run --lang pt --baseline full --max-calls 2 \
 - To use [matched evidence](reference-cases.md#recommend-a-model-for-one-workload), add `--recommend reviewer agents-count --left a.tsv --right b.tsv --prefer duration` for a corresponding Rust workload. The operator specifies which workload matches the task. Use `--prefer cost` only with comparable reported prices. Historical measurements are descriptive. A simulation, incomplete evidence or an unresolved choice never falls back to a default for that role.
 - A call ceiling is a count of allowed client invocations. It implies no actual savings, provider request count or price. A required financial cap such as `--max-cost 1` always blocks this workflow because the clients cannot enforce it.
 
+## Preview a local plan
+
+Use the [checked private task](teams.md#check-a-private-local-task) for the selected project. Omit `--issue-file`. This preview works without a GitHub origin and starts no workers.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+factory preview plan --lang en --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --profile node --preset full --local-task 81
+```
+
+Review the task, eligible paths, worker identities and destinations. To authorise the two provider calls, replace `factory preview` with `factory select --approve REVIEWED_SELECTION_SHA256`, using the full digest and the exact same arguments. A change to the client, task bytes, project snapshot or HEAD requires a fresh preview. Read the [private plan](teams.md#plan-a-local-task) before making any further decision. This step never starts QA or contacts GitHub.
+
+Run `cargo test --frozen --test planning local::` for both profiles with simulated clients.
+
 ## Preview a GitHub task offline
 
-For planning or any issue-backed stage, supply `--issue-file <path>` containing a local copy of the exact open issue in the same order used by the GitHub reader. Use a private, regular file outside the source snapshot. Start with repository, default branch, its exact commit, issue number and title, each on one line. The rest is the issue body. Replace the illustrative fields with reviewed values.
+For any issue-backed stage, supply `--issue-file <path>` containing a local copy of the exact open issue in the same order used by the GitHub reader. Use a private, regular file outside the source snapshot. Start with repository, default branch, its exact commit, issue number and title, each on one line. The rest is the issue body. Replace the illustrative fields with reviewed values.
 
 ```text
 owner/project

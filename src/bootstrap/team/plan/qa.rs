@@ -93,7 +93,28 @@ impl Record {
     }
 
     pub(in crate::bootstrap::team) fn number(&self) -> io::Result<i32> {
-        github::number(field(&self.text, "issue")?).ok_or(Error::other("Issue inválida"))
+        // Only legacy GitHub plans can reach the remote issue reader.
+        const KEYS: &[&str] = &[
+            "profile",
+            "issue",
+            "repository",
+            "branch",
+            "revision",
+            "goal_sha256",
+            "base_sha256",
+            "criterion",
+            "file",
+        ];
+        if !self.text.lines().all(|line| {
+            line.split_once('=')
+                .is_some_and(|(key, _)| KEYS.contains(&key))
+        }) {
+            return Err(stops::INVALID.error());
+        }
+        field(&self.text, "issue")
+            .ok()
+            .and_then(github::number)
+            .ok_or_else(|| stops::INVALID.error())
     }
 
     pub(in crate::bootstrap::team) fn bind(&self, inputs: Inputs) -> io::Result<Plan> {
@@ -158,7 +179,7 @@ impl Plan {
             .ok_or(Error::other("Âmbito inválido"))?;
         require(!names.is_empty(), "Âmbito vazio")?;
         let selected = scope::select(&inputs.base, &names)?;
-        let goal = format!("{}\nAcceptance criterion: {criterion}", inputs.issue.goal);
+        let goal = format!("{}\nAcceptance criterion: {criterion}", inputs.goal());
         Ok(Self {
             inputs,
             goal,
@@ -188,7 +209,7 @@ impl Plan {
     ) -> io::Result<()> {
         Self::vacant(path)?;
         let mut trace =
-            super::super::Trace::qa(root, path, &self.inputs.issue)?.selected(selection)?;
+            super::super::Trace::qa(root, path, self.inputs.issue()?)?.selected(selection)?;
         let digest = trace.worker(qa, |call| {
             let answer = self.request_test(call)?;
             let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
@@ -238,7 +259,7 @@ impl Plan {
     ) -> io::Result<Run<'a>> {
         let evidence = format!(
             "{}plan_sha256={}\nreview_sha256={approval}\n",
-            self.inputs.issue.evidence()?,
+            self.inputs.issue()?.evidence()?,
             self.digest
         );
         Ok(Run {
@@ -331,7 +352,7 @@ mod tests {
         assert!(case(&format!("ACCEPTANCE\n{limit}!")).is_err());
     }
 
-    pub(super) fn inputs() -> Inputs {
+    pub(super) fn inputs(goal: &str) -> Inputs {
         Inputs {
             profile: Profile::Node,
             base: Files::from([
@@ -339,14 +360,29 @@ mod tests {
                 ("src/a.mjs".into(), "old\n".into()),
                 ("tests/private.mjs".into(), "PRIVATE".into()),
             ]),
-            issue: github::Issue {
+            task: super::super::Task::Issue(github::Issue {
                 number: 42,
                 repo: "team/tool".into(),
                 branch: "main".into(),
                 revision: "abc".into(),
-                goal: "Count names".into(),
-            },
+                goal: goal.into(),
+            }),
         }
+    }
+
+    #[test]
+    fn a_local_plan_cannot_supply_github_execution_evidence() {
+        let mut data = inputs("Count names");
+        data.task = super::super::Task::Local {
+            id: "42".into(),
+            goal: "Count names".into(),
+            proof: "local_task=local:42\n".into(),
+        };
+        let plan = Plan::parse(data, "criterion=Count\nfile=src/a.mjs\n", String::new()).unwrap();
+        assert!(
+            plan.execution(Path::new("."), vec![], String::new(), "")
+                .is_err()
+        );
     }
 
     #[test]
@@ -358,7 +394,7 @@ mod tests {
             "criterion=more\nfile=tests/private.mjs",
             "criterion=more\nfile=src/a.mjs\nfile=src/a.mjs",
         ] {
-            assert!(Plan::parse(inputs(), body, String::new()).is_err());
+            assert!(Plan::parse(inputs("Count names"), body, String::new()).is_err());
         }
     }
 
@@ -366,7 +402,7 @@ mod tests {
     fn reviewed_bytes_stay_local_while_the_proposal_retains_issue_evidence() {
         let tmp = Temp::new().unwrap();
         let root = tmp.path.join("project");
-        let inputs = inputs();
+        let inputs = inputs("Count names");
         project::save(&root, &inputs.base).unwrap();
         let body = "criterion=three names\nfile=src/a.mjs\n";
         let text = format!("{}{body}", inputs.header().unwrap());

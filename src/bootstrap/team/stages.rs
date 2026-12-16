@@ -28,10 +28,10 @@ fn id(dir: &Path) -> io::Result<&str> {
 }
 
 impl Trace {
-    pub(super) fn plan(root: &Path, dir: &Path, issue: &Issue) -> io::Result<Self> {
+    pub(super) fn plan(root: &Path, dir: &Path, evidence: &str) -> io::Result<Self> {
         let attempt = id(dir)?;
         let trace = Self::open(dir, "stages-v1.tsv", "plan", attempt, attempt)?;
-        Ok(trace.for_issue(root, issue))
+        Ok(trace.dated(root, evidence))
     }
 
     pub(super) fn qa(root: &Path, path: &Path, issue: &Issue) -> io::Result<Self> {

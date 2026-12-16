@@ -7,6 +7,24 @@ use std::{
 };
 
 #[test]
+fn a_mixed_or_unknown_plan_source_cannot_produce_a_task_history() {
+    let tmp = Temp::new().unwrap();
+    let dir = project::create_run(&tmp.path).unwrap();
+    let id = super::super::id(&dir).unwrap();
+    let plan = format!("v1\tplan\t{id}\t{id}");
+    assert!(Clock::new(&tmp.path, "v1\tplan", "local_task=local:81\n").is_err());
+    for evidence in [
+        "local_task=other:81\n",
+        "local_task=local:81\nissue=81\n",
+        "local_task=local:81\nrepository=Team/Tool\n",
+        "local_task=local:81\nrepository=Team/Tool\nissue=81\n",
+    ] {
+        assert!(Clock::new(&tmp.path, &plan, evidence).is_err());
+        assert!(!dir.join(format!("history-{id}.tsv")).exists());
+    }
+}
+
+#[test]
 fn tied_and_reversed_dates_keep_one_project_order() {
     let tmp = Temp::new().unwrap();
     let dir = project::create_run(&tmp.path).unwrap();

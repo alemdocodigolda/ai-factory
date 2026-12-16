@@ -30,8 +30,8 @@ pub fn check(args: &[OsString]) -> Option<ExitCode> {
         return None;
     }
     let profile = Profile::parse(profile.to_str()?)?;
-    Some(match review(Path::new(root), profile, id) {
-        Ok(report) => {
+    Some(match load(Path::new(root), profile, id) {
+        Ok((_, report)) => {
             print!("{report}");
             ExitCode::SUCCESS
         }
@@ -42,7 +42,7 @@ pub fn check(args: &[OsString]) -> Option<ExitCode> {
     })
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id.bytes().enumerate().all(|(i, b)| {
             b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && b"-_".contains(&b))
@@ -164,7 +164,8 @@ fn baseline(root: &Path, profile: Profile, task: &str) -> io::Result<(String, St
     Ok((revision, digest))
 }
 
-fn review(root: &Path, profile: Profile, id: &str) -> io::Result<String> {
+pub(super) fn load(root: &Path, profile: Profile, id: &str) -> io::Result<(String, String)> {
+    require(valid_id(id), "Identificador de tarefa local inválido.")?;
     let path = format!(".factory/tasks/{id}.txt");
     let text = read(root, &path)?;
     let (revision, base) = baseline(root, profile, &path)?;
@@ -174,5 +175,5 @@ fn review(root: &Path, profile: Profile, id: &str) -> io::Result<String> {
         project::sha256(text.as_bytes())?,
     );
     let digest = project::sha256(header.as_bytes())?;
-    Ok(format!("{header}review_sha256={digest}\n"))
+    Ok((text, format!("{header}review_sha256={digest}\n")))
 }
