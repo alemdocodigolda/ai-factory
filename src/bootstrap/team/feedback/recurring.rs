@@ -1,3 +1,8 @@
+mod automatic;
+mod improve;
+pub(in crate::bootstrap::team) use automatic::{Outcome, outcome};
+pub(in crate::bootstrap::team) use improve::{Suggestion, Suggestions};
+
 use super::super::{
     board,
     evidence::profile,
@@ -14,6 +19,7 @@ use std::{
     io::{self, Error, ErrorKind},
     path::Path,
     process::ExitCode,
+    time::SystemTime,
 };
 
 struct Note {
@@ -21,6 +27,7 @@ struct Note {
     labels: Observation,
     code: Option<&'static str>,
     behavior: String,
+    differs: bool,
 }
 
 fn note(id: &str, text: &str) -> io::Result<Note> {
@@ -33,6 +40,7 @@ fn note(id: &str, text: &str) -> io::Result<Note> {
         labels: labels(text)?,
         code,
         behavior,
+        differs: expected != observed,
     })
 }
 
@@ -61,43 +69,53 @@ fn current(log: &str, scope: &str) -> io::Result<Vec<Note>> {
     live.into_iter().map(|(id, text)| note(id, &text)).collect()
 }
 
-fn notes(dir: &Path, scope: &str) -> io::Result<Vec<Note>> {
+fn open_notes(dir: &Path) -> io::Result<Option<File>> {
     match open_regular(&dir.join("feedback.tsv"), File::options().read(true)) {
-        Ok(file) => current(&read_log(&file, scope)?, scope),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
 
+fn notes(dir: &Path, scope: &str) -> io::Result<Vec<Note>> {
+    match open_notes(dir)? {
+        Some(file) => current(&read_log(&file, scope)?, scope),
+        None => Ok(Vec::new()),
+    }
+}
+
 struct Trace {
-    record: Record,
+    roles: Vec<&'static str>,
     stop: Option<Stop>,
     satisfied: bool,
 }
 
-fn failure(text: &str, record: &Record) -> Option<Stop> {
-    let last = record.rows.last()?;
-    let stage = if last.name == "worker" {
-        last.role
+fn stage(row: &reader::Stage) -> &'static str {
+    if row.name == "worker" {
+        row.role
     } else {
-        last.name
-    };
+        row.name
+    }
+}
+
+fn failure(text: &str, record: &Record) -> Option<Stop> {
+    let stage = stage(record.rows.last()?);
     let stop = stops::recorded(text)?;
     (stop.stage == stage && stop.reason.code() == record.stop?.code()).then_some(stop)
 }
 
-fn trace(text: &str, record: Record) -> Option<Trace> {
+fn trace(text: &str, record: &Record) -> Option<Trace> {
     let state = field(text, "state").ok()?;
     if record.rows.is_empty() || record.rows.iter().any(|r| r.outcome == "incomplete") {
         return None;
     }
     let stop = match state {
-        "failed" => Some(failure(text, &record)?),
+        "failed" => Some(failure(text, record)?),
         _ if record.rows.iter().any(|r| r.outcome == "failed") => return None,
         _ => None,
     };
     Some(Trace {
-        record,
+        roles: record.rows.iter().map(|r| r.role).collect(),
         stop,
         satisfied: state == "already_satisfied",
     })
@@ -105,8 +123,8 @@ fn trace(text: &str, record: Record) -> Option<Trace> {
 
 fn control(stop: Stop) -> bool {
     matches!(
-        stop.reason.code(),
-        "scope_refused" | "approval_refused" | "review_refused"
+        stops::signal(stop.reason.code()),
+        "refused" | "changes_requested"
     )
 }
 
@@ -122,11 +140,7 @@ impl Trace {
             return Some("base");
         }
         let role = note.labels.role.as_deref()?;
-        self.record
-            .rows
-            .iter()
-            .find(|r| r.role == role)
-            .map(|r| r.role)
+        self.roles.iter().copied().find(|r| *r == role)
     }
 
     fn kind(&self, note: &Note, stage: &str, joined: bool) -> &'static str {
@@ -163,7 +177,7 @@ struct Attempt {
     run: String,
     profile: String,
     task: String,
-    hash: String,
+    hash: Option<String>,
 }
 
 #[derive(Default)]
@@ -175,16 +189,46 @@ struct Evidence {
 
 type Groups = BTreeMap<Group, Evidence>;
 
+fn task_key(text: &str, run: &str) -> io::Result<String> {
+    let (key, issue) = board::task_key(text, run);
+    if text
+        .lines()
+        .any(|s| s.starts_with("issue=") || s.starts_with("repository="))
+    {
+        require(
+            issue.is_some() && !text.starts_with("task="),
+            "Tarefa ambígua",
+        )?;
+    }
+    Ok(key)
+}
+
 impl Attempt {
+    fn new(run: &str, text: &str, profile: String, hash: Option<String>) -> io::Result<Self> {
+        let key = task_key(text, run)?;
+        Ok(Self {
+            run: run.into(),
+            profile,
+            task: if hash.is_some() {
+                sha256(key.as_bytes())?
+            } else {
+                key
+            },
+            hash,
+        })
+    }
+
     fn add(&self, groups: &mut Groups, key: Group, id: &str) {
-        let reference = format!(
-            "run={} task={} report_sha256={} feedback_id={id} stop={}",
-            self.run, self.task, self.hash, key.reason
-        );
+        let reason = key.reason;
         let evidence = groups.entry(key).or_default();
         evidence.attempts.insert(self.run.clone());
         evidence.tasks.insert(self.task.clone());
-        evidence.references.insert(reference);
+        if let Some(hash) = &self.hash {
+            evidence.references.insert(format!(
+                "run={} task={} report_sha256={hash} feedback_id={id} stop={reason}",
+                self.run, self.task
+            ));
+        }
     }
 
     fn collect(&self, groups: &mut Groups, trace: Option<Trace>, notes: Vec<Note>) {
@@ -209,20 +253,24 @@ impl Attempt {
             self.add(groups, key, &note.id);
         }
         if let Some(stop) = stop.filter(|s| !control(*s) && joined.is_none()) {
-            self.add(
-                groups,
-                Group {
-                    profile: self.profile.clone(),
-                    kind: "problem",
-                    stage: stop.stage,
-                    category: "stop".into(),
-                    criterion: "-".into(),
-                    reason: stop.reason.code(),
-                    distinction: String::new(),
-                },
-                "-",
-            );
+            self.add_stop(groups, stop);
         }
+    }
+
+    fn add_stop(&self, groups: &mut Groups, stop: Stop) {
+        self.add(
+            groups,
+            Group {
+                profile: self.profile.clone(),
+                kind: "problem",
+                stage: stop.stage,
+                category: "stop".into(),
+                criterion: "-".into(),
+                reason: stop.reason.code(),
+                distinction: String::new(),
+            },
+            "-",
+        );
     }
 }
 
@@ -235,68 +283,139 @@ fn status(trace: Option<&Trace>, note: &Note, joined: bool) -> (&'static str, &'
     ("-", "unresolved")
 }
 
-fn inspect(root: &Path, run: &str, groups: &mut Groups) -> io::Result<()> {
-    let (text, _) = read_report(root, run)?;
-    let hash = sha256(text.as_bytes())?;
-    let (dir, scope, text) = select(root, run, &hash)?;
-    let profile = format!("{:?}", profile(&text)?);
-    let (task_id, _) = board::task_key(&text, run);
-    let task = sha256(task_id.as_bytes())?;
-    let trace = reader::read(root, run).ok().and_then(|r| trace(&text, r));
-    let notes = notes(&dir, &scope)?;
-    let attempt = Attempt {
-        run: run.into(),
-        profile,
-        task,
-        hash,
+fn evidence(
+    root: &Path,
+    run: &str,
+    text: &str,
+    modified: SystemTime,
+) -> io::Result<(String, Option<Trace>)> {
+    if automatic::captured(text) {
+        let (profile, trace, _) = automatic::verified(root, run, text, modified)?;
+        return Ok((profile.into(), Some(trace)));
+    }
+    let trace = reader::read(root, run).ok().and_then(|r| trace(text, &r));
+    Ok((format!("{:?}", profile(text)?), trace))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Recurring,
+    Improve,
+    Board,
+}
+
+fn board_notes(root: &Path, run: &str, text: &str) -> io::Result<Vec<Note>> {
+    // A watch refresh needs no report or project hashes without a journal.
+    let Some(file) = open_notes(&super::run_dir(root, run)?)? else {
+        super::check_report(text)?;
+        return Ok(Vec::new());
     };
+    super::require_private(&file)?;
+    let (_, scope, _) = select(root, run, &sha256(text.as_bytes())?)?;
+    file.try_lock_shared()?;
+    let log = super::locked_log(&file, &scope)?;
+    drop(file); // Let writers proceed while we verify the copied observations.
+    current(&log, &scope)
+}
+
+fn observations(
+    root: &Path,
+    run: &str,
+    text: &str,
+    view: View,
+) -> io::Result<(Option<String>, Vec<Note>)> {
+    if view == View::Board {
+        return Ok((None, board_notes(root, run, text)?));
+    }
+    let hash = sha256(text.as_bytes())?;
+    let (dir, scope, _) = select(root, run, &hash)?;
+    Ok((Some(hash), notes(&dir, &scope)?))
+}
+
+fn inspect(
+    root: &Path,
+    run: &str,
+    text: &str,
+    modified: SystemTime,
+    groups: &mut Groups,
+    view: View,
+) -> io::Result<()> {
+    let (hash, mut notes) = observations(root, run, text, view)?;
+    let (profile, trace) = evidence(root, run, text, modified)?;
+    let attempt = Attempt::new(run, text, profile, hash)?;
+    if view != View::Recurring {
+        improve::screen(text, trace.as_ref(), &mut notes)?;
+    }
     attempt.collect(groups, trace, notes);
     Ok(())
 }
 
-fn render(groups: Groups, rows: &mut Vec<String>) {
-    for (group, evidence) in groups {
-        rows.push(format!(
-            "group={} profile={} stage={} category={} criterion={} reason={} attempts={} tasks={}",
-            group.kind,
-            group.profile,
-            group.stage,
-            group.category,
-            group.criterion,
-            group.reason,
-            evidence.attempts.len(),
-            evidence.tasks.len()
-        ));
-        rows.extend(evidence.references);
-    }
+fn header(group: &Group, evidence: &Evidence) -> String {
+    format!(
+        "group={} profile={} stage={} category={} criterion={} reason={} attempts={} tasks={}",
+        group.kind,
+        group.profile,
+        group.stage,
+        group.category,
+        group.criterion,
+        group.reason,
+        evidence.attempts.len(),
+        evidence.tasks.len()
+    )
 }
 
-fn summary(root: &Path) -> io::Result<String> {
+fn scan(
+    root: &Path,
+    mut visit: impl FnMut(&str, &str, SystemTime) -> io::Result<()>,
+) -> io::Result<Vec<String>> {
     require(root.symlink_metadata()?.is_dir(), "Projeto inválido")?;
-    let mut groups = Groups::new();
     let mut rows = Vec::new();
     let mut ids = board::ids(root)?;
     ids.sort_unstable();
     for run in ids {
-        if let Err(e) = inspect(root, &run, &mut groups)
-            && e.kind() != ErrorKind::NotFound
-        {
-            rows.push(format!("unresolved run={run}"));
+        match read_report(root, &run) {
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Ok((text, modified)) if visit(&run, &text, modified).is_ok() => continue,
+            _ => rows.push(format!("unresolved run={run}")),
         }
     }
-    render(groups, &mut rows);
-    Ok(rows.join("\n"))
+    Ok(rows)
+}
+
+fn summary(root: &Path, action: &str) -> io::Result<(String, ExitCode)> {
+    if action == "--automatic" {
+        return automatic::summary(root);
+    }
+    let view = if action == "--improve" {
+        View::Improve
+    } else {
+        View::Recurring
+    };
+    let mut groups = Groups::new();
+    let mut rows = scan(root, |run, text, modified| {
+        inspect(root, run, text, modified, &mut groups, view)
+    })?;
+    if view == View::Improve {
+        return improve::report(groups, rows);
+    }
+    for (group, evidence) in groups {
+        rows.push(header(&group, &evidence));
+        rows.extend(evidence.references);
+    }
+    Ok((rows.join("\n"), ExitCode::SUCCESS))
 }
 
 pub(super) fn start(project: &OsStr, root: &OsStr, action: &OsStr) -> ExitCode {
-    if project != "--project" || action != "--recurring" {
+    let (Some("--project"), Some(action @ ("--automatic" | "--improve" | "--recurring"))) =
+        (project.to_str(), action.to_str())
+    else {
         eprintln!("{}", super::USAGE);
         return ExitCode::from(2);
-    }
-    match summary(Path::new(root).components().as_path()) {
-        Ok(result) => {
+    };
+    match summary(Path::new(root).components().as_path(), action) {
+        Ok((result, code)) => {
             println!("{result}");
-            ExitCode::SUCCESS
+            code
         }
         Err(_) => {
             eprintln!("Histórico local indisponível.");
@@ -337,9 +456,9 @@ impl Problem {
                 && original.labels.category != "useful_result",
             "Observação de QA inválida",
         )?;
+        require(original.differs, "Falha sem diferença")?;
         let expected = field(text, "expected")?;
         let clean = sha256(format!("{expected}\0{expected}").as_bytes())?;
-        require(original.behavior != clean, "Falha sem diferença")?;
         Ok(Self { original, clean })
     }
 

@@ -50,6 +50,16 @@ These are published accounts of Uber's systems. No license to distribute their i
 | [OpenTelemetry](https://opentelemetry.io/) | Live, [spec 1.63.0](https://opentelemetry.io/docs/specs/otel/) | Traces, metrics, logs and filtering | [Apache-2.0 spec](https://github.com/open-telemetry/opentelemetry-specification), backend terms vary | Correlate local runs without storing prompts |
 | [Requested OpenAPI URL](https://openapi.org/) | Research tool could not retrieve it. [Initiative](https://www.openapis.org/) and [OAS 3.2.1](https://spec.openapis.org/oas/latest.html) dated Sep 10 accessible | Machine-readable HTTP contracts | [Apache-2.0 spec](https://github.com/OAI/OpenAPI-Specification), service terms separate | Check generator compatibility before choosing a version |
 
+## Evaluating changes to the Factory
+
+Reviewed on 2026-12-15. The following projects informed the [offline catalogue check](../reference-cases.md#check-a-change-to-the-factory). No external implementation or dependency was imported.
+
+| Project | Practice reviewed | Application here |
+|---|---|---|
+| [Thanh410/coding-factory](https://github.com/Thanh410/coding-factory/blob/main/evals/README.md) | Evaluate a stable set of tasks after a change. | Run the ten reviewed cases together. Keep the two coordinator controls separate from the eight worker outcomes. |
+| [watt-mind/factory](https://github.com/watt-mind/factory/blob/develop/README.md#L87-L89) | The coordinator independently repeats verification. | Reopen each new private attempt and check process and outcome separately before counting success. |
+| [hmzisb/software-factory](https://github.com/hmzisb/software-factory/blob/main/README.md#L68) | Compare repeated evaluations with a baseline to detect regressions. | Use the same deterministic inputs before and after each change. Keep repeated provider measurements in matched trials. |
+
 ## Adoption limits
 
 [MIT](https://opensource.org/license/mit) and [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) permit commercial use subject to their conditions. Preserve required notices, mark applicable changes and check attribution obligations. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) requires attribution. Recheck the exact revision, model weights, transitive components, service agreement and trademarks before distribution. No name clearance or AI Factory license approval is implied.

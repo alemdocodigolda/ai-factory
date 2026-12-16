@@ -1,4 +1,7 @@
-use super::report::{Attempt, Quality, State};
+use super::{
+    progress,
+    report::{Acceptance, Attempt, Quality, State},
+};
 
 pub(super) type Label = fn(&'static str, &'static str) -> &'static str;
 
@@ -99,7 +102,8 @@ fn history(runs: &[Attempt], t: Label) -> String {
         let steps = run.roles.iter().map(|r| role(r, t)).collect::<Vec<_>>().join(" → ");
         let duration = time(run);
         let id = &run.id;
-        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{steps}</span></li>"#)
+        let feedback = progress::history(run, t);
+        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{steps}</span>{feedback}</li>"#)
     }).collect()
 }
 
@@ -207,6 +211,31 @@ fn human_review(run: &Attempt, t: Label) -> String {
     )
 }
 
+fn acceptance(result: Option<Acceptance>, t: Label) -> (&'static str, String) {
+    let (label, passed) = match result {
+        Some(Acceptance::Base(passed)) => (
+            t("Teste de aceitação na base", "Baseline acceptance test"),
+            passed,
+        ),
+        Some(Acceptance::Proposal(passed)) => (
+            t("Teste de aceitação na proposta", "Proposal acceptance test"),
+            passed,
+        ),
+        None => {
+            return (
+                t("Teste de aceitação", "Acceptance test"),
+                t("Sem resultado", "No result").to_owned(),
+            );
+        }
+    };
+    let value = if passed {
+        t("Passou", "Passed")
+    } else {
+        t("Falhou", "Failed")
+    };
+    (label, value.to_owned())
+}
+
 fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
     let run = &runs[0];
     let next = match run.review.as_ref().map(|r| &r.response) {
@@ -217,12 +246,17 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
         Some(super::decision::Response::Invalid) => {
             t("Confirma o registo local.", "Check the local record.")
         }
+        _ if matches!(
+            (run.state, run.acceptance),
+            (State::Pending, Some(Acceptance::Base(false)))
+        ) =>
+        {
+            t(
+                "O teste falhou na base. Aguarda o início do trabalho.",
+                "The baseline failed the test. Wait for work to start.",
+            )
+        }
         _ => next,
-    };
-    let acceptance = match (run.state, run.acceptance) {
-        (State::Unknown, _) | (_, None) => t("Sem resultado", "No result"),
-        (_, Some(true)) => t("Passou", "Passed"),
-        (_, Some(false)) => t("Falhou", "Failed"),
     };
     let labels = [
         (t("Testes na base", "Base tests"), tests(run.base)),
@@ -230,10 +264,7 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
             t("Testes na proposta", "Proposal tests"),
             tests(run.candidate),
         ),
-        (
-            t("Teste de aceitação", "Acceptance test"),
-            acceptance.to_owned(),
-        ),
+        acceptance(run.acceptance, t),
         (t("Duração", "Duration"), time(run)),
     ];
     let stats: String = labels
@@ -340,17 +371,22 @@ pub(super) fn render(
             t("a pedir atenção", "need attention")
         )
     };
+    let insights = metrics.html(tasks.len(), t);
+    let progress = metrics
+        .progress
+        .map(|p| p.html(&tasks, t, watch))
+        .unwrap_or_default();
     format!(
         r##"<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>{title} · AI Factory</title><style>{STYLE}</style></head>
+<title>{title} · AI Factory</title><style>{STYLE}{}</style></head>
 <body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
 <main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p></div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
-{}<div class="lanes">{}</div><footer>{}</footer></main>
+{progress}{insights}<div class="lanes">{}</div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
+        progress::STYLE,
         t("Só o que precisa de mim", "Only what needs me"),
-        metrics.html(tasks.len(), t),
         lanes(&tasks, t),
         t(
             "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
@@ -374,7 +410,7 @@ window.onhashchange = applyFocus
 applyFocus()
 if (document.body.dataset.watch === 'true') {
   setInterval(() => {
-    if (!document.hidden && !document.querySelector('dialog[open]')) location.reload()
+    if (!document.hidden && !document.querySelector('dialog[open],.evolution[open]')) location.reload()
   }, 5000)
 }
 "#;

@@ -95,6 +95,11 @@ fn probe(source: &Path, build: &Path, task: Task) -> io::Result<bool> {
         Task::Version => version(exit.code(), &out),
         Task::RegisterClaude => registration(exit.code(), &out),
     }
+    .map_err(invalid_result)
+}
+
+fn invalid_result(error: Error) -> Error {
+    Error::new(io::ErrorKind::InvalidData, error)
 }
 
 fn registration(code: Option<i32>, out: &str) -> io::Result<bool> {
@@ -117,14 +122,17 @@ pub(super) fn suite(source: &Path, build: &Path) -> io::Result<usize> {
         Duration::from_secs(90),
     )?;
     if !built.success() {
-        return Err(Error::other("Compilação isolada falhou"));
+        return Err(Error::new(
+            io::ErrorKind::InvalidData,
+            "Compilação isolada falhou",
+        ));
     }
     let (status, stdout) = capture(
         cargo().args(["/opt/homebrew/bin/cargo", "test", "--frozen"]),
         b"",
         Duration::from_secs(90),
     )?;
-    tests(status.success(), &stdout)
+    tests(status.success(), &stdout).map_err(invalid_result)
 }
 
 fn version(code: Option<i32>, out: &str) -> io::Result<bool> {
@@ -169,10 +177,9 @@ mod probe_tests {
     #[test]
     fn invalid_checkout_never_passes() {
         let tmp = Temp::new().unwrap();
-        assert_eq!(
-            check(&tmp.path, Task::Version).unwrap_err().to_string(),
-            "Compilação isolada falhou"
-        );
+        let error = check(&tmp.path, Task::Version).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(error.to_string(), "Compilação isolada falhou");
         assert!(probe(&tmp.path, &tmp.path, Task::Version).is_err());
     }
 

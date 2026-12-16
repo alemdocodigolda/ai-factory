@@ -18,7 +18,7 @@ use std::{
     process::ExitCode,
 };
 
-pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --follow-up <plan> --pairs <path>\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>] | --qualify <case-or-draft> [--execute <approval-sha256> | --reuse <attempt-id>])";
+pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --follow-up <plan> --pairs <path>\nfactory feedback --project <dir> --automatic\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --improve\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>] | --qualify <case-or-draft> [--execute <approval-sha256> | --reuse <attempt-id>])";
 const MAX_LOG: u64 = 1_048_576;
 
 pub fn start(args: &[OsString]) -> ExitCode {
@@ -149,14 +149,9 @@ fn read_input(dir: &Path, path: &Path) -> io::Result<String> {
     bounded(&file, 4096)
 }
 
-fn check_report(root: &Path, run: &str, hash: &str) -> io::Result<String> {
-    let (report, _) = read_report(root, run)?;
-    require(sha256(report.as_bytes())? == hash, "O relatório mudou")?;
-    require(
-        valid_digest(field(&report, "base_sha256")?),
-        "Base em falta",
-    )?;
-    let state = field(&report, "state")?;
+fn check_report(report: &str) -> io::Result<()> {
+    require(valid_digest(field(report, "base_sha256")?), "Base em falta")?;
+    let state = field(report, "state")?;
     require(
         matches!(state, "failed" | "review_required" | "already_satisfied"),
         "Estado inválido",
@@ -164,8 +159,7 @@ fn check_report(root: &Path, run: &str, hash: &str) -> io::Result<String> {
     require(
         report.ends_with(&format!("state={state}\n")),
         "Relatório incompleto",
-    )?;
-    Ok(report)
+    )
 }
 
 pub(super) fn journal(path: &Path, create: bool) -> io::Result<File> {
@@ -183,9 +177,17 @@ pub(super) fn journal(path: &Path, create: bool) -> io::Result<File> {
     Ok(file)
 }
 
+fn require_private(file: &File) -> io::Result<()> {
+    require(file.metadata()?.mode() & 0o077 == 0, "Registo não privado")
+}
+
 fn read_log(file: &File, scope: &str) -> io::Result<String> {
-    require(file.metadata()?.mode() & 0o077 == 0, "Registo não privado")?;
+    require_private(file)?;
     file.lock()?;
+    locked_log(file, scope)
+}
+
+fn locked_log(file: &File, scope: &str) -> io::Result<String> {
     let log = bounded(file, MAX_LOG)?;
     let prefix = format!("{scope}\t");
     for line in log.split_inclusive('\n') {
@@ -271,13 +273,20 @@ fn save(dir: &Path, scope: &str, text: &str) -> io::Result<String> {
     Ok(id)
 }
 
+fn verified_report(root: &Path, run: &str, hash: &str) -> io::Result<String> {
+    let (report, _) = read_report(root, run)?;
+    require(sha256(report.as_bytes())? == hash, "O relatório mudou")?;
+    check_report(&report)?;
+    Ok(report)
+}
+
 pub(super) fn select(root: &Path, run: &str, hash: &str) -> io::Result<(PathBuf, String, String)> {
     require(root.symlink_metadata()?.is_dir(), "Projeto inválido")?;
     let dir = run_dir(root, run)?;
     let project = sha256(root.canonicalize()?.as_os_str().as_encoded_bytes())?;
     let scope =
         format!("project_sha256={project}\trun={run}\treport_sha256={hash}\tstatus=pending_review");
-    let report = check_report(root, run, hash)?;
+    let report = verified_report(root, run, hash)?;
     Ok((dir, scope, report))
 }
 

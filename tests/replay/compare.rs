@@ -9,6 +9,26 @@ const ARGS: [&str; 7] = [
 ];
 
 #[test]
+fn tracking_only_accepts_a_guidance_comparison_and_never_creates_a_missing_project() {
+    let w = fixture();
+    let mut args = ARGS.to_vec();
+    args.push("--track");
+    w.invoke(&args, 2);
+    args[1] = "--guidance";
+    args[2] = ".factory/missing.tsv";
+    let out = w.invoke(&args, 1);
+    assert_eq!(
+        out,
+        "guidance=inconclusive\nreason=invalid_revision\ntracking=inconclusive\nactivated=false\n"
+    );
+    args.push("--track");
+    w.invoke(&args, 2);
+    args.pop();
+    args[7] = "--activate";
+    w.invoke(&args, 2);
+}
+
+#[test]
 fn guidance_requires_a_private_plan_and_two_explicit_sides() {
     let w = fixture();
     let mut args = ARGS;

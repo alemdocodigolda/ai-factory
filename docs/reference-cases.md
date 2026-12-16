@@ -32,6 +32,29 @@ rustc --edition 2024 --test -D warnings checks/catalogue_examples.rs -o target/c
 
 The [host check](../checks/catalogue_examples.rs) compiles and executes the fixed examples in temporary directories, using the existing [Rust](examples/count.rs) and [Node](examples/count.test.mjs) acceptance tests. It expects two passes and two specific rejections. An extra argument must fail with exit 2. Trimming `a` and `A` must leave two distinct names. Host checks also include the shared process timeout test. The isolated Rust copy omits the examples and cannot run this host check.
 
+## Check a change to the Factory
+
+Run the following from the root of a trusted Factory checkout on macOS with Homebrew Cargo and a trusted Node runtime on PATH. The checks use the same isolation and reviewed inputs as [one offline replay](#replay-one-case-offline).
+
+```sh
+cargo build --frozen --release
+./target/release/factory replay --all
+```
+
+The command runs each compiled case once in catalogue order. It prints the path of each new attempt under `target/replays/`, followed by the case, role, outcome, reason, process and combined status. It reads only evidence from this invocation. An error in one case leaves the others scheduled. No provider, GitHub access or agent credentials are needed.
+
+| Summary | Interpretation |
+|---|---|
+| `workers=8/8 controls=2/2 status=pass` | All eight worker outcomes passed. Both controls stopped as expected. All ten processes followed the required order. Exit 0. |
+| `workers=6/8 controls=1/2 status=incomplete first_issue=count-names` | Example with Node missing. The two Node reviewer cases still run. The three cases requiring Node cannot count towards success. Exit 1. |
+| `status=incomplete reason=inconsistent_totals` | No individual failure was reported but a group is empty or the totals disagree. Inspect the counters before relying on this run. Exit 1. |
+
+A correctly handled stop can produce `process=pass` with an inconclusive outcome. A worker needs both the expected outcome and a fully ordered process. A control needs the expected stop and remains outside worker scores. A wrong answer or a process violation gives that case `status=fail`. Missing or invalid evidence cannot pass. Any unsuccessful case makes the full command exit 1. Combining `--all` with other options exits 2.
+
+Record a baseline, make one change, rebuild and repeat the command. If the summary changes, compare the affected rows and inspect the new attempt with [the outcome evaluator](#evaluate-a-recorded-outcome) and [the process evaluator](#check-the-process-of-one-attempt). Fix the cause and repeat the full check before accepting the change. These simulations test the coordinator. A claim about a real model still requires [matched trials](#compare-matched-trials).
+
+The [research notes](research/references.md#evaluating-changes-to-the-factory) explain the choice of a fixed catalogue and independent verification.
+
 ## Replay one case offline
 
 Review the [simulators and tests](../src/bootstrap/team/replay/fixtures.rs), [inputs](../tests/catalogue/inputs.rs) and [proposals](../tests/catalogue/variants.rs) before running them. Build in a trusted Factory checkout on macOS. Engineering and QA use the existing sandbox, Homebrew Cargo for Rust and the first Node executable on a trusted PATH for Node. Review cases and the missing Security control need neither project runtime. No client credentials are needed.
@@ -429,6 +452,30 @@ Assign repetition numbers before testing. Collect at least two complete pairs pe
 - Exit 0 means the comparison ran. Missing, stale, unpaired, conflicting or insufficient evidence yields an inconclusive verdict and exit 1. Invalid arguments exit 2. A verdict never grants approval. The command leaves the prior instructions in place and prints `activated=false`.
 
 To reproduce the simulation only, run `./target/qualify-host guidance::` after the host build above. The test uses temporary projects and a fake client. It demonstrates a gain, a tied total with a new failure, a process violation and a test missing its final LF.
+
+## Track a QA improvement
+
+Start with [a recurring QA problem](teams.md#prioritise-recurring-problems) or a separately reviewed draft. Prepare the private plan, approved attempts and paired manifests [as above](#compare-a-change-to-qa-guidance). Run this command from the Factory checkout that holds the attempts.
+
+```sh
+./target/release/factory compare --guidance "$plan" --left current.tsv --right proposed.tsv --track
+```
+
+The command rechecks both versions, the verified model, matching environment, at least two pairs per case and the reserved case. It prints `proposed_sha256` for the exact proposed text. The ordinary comparison stays read-only. Adding `--track` allows one local write per revision. Neither command starts a trial, contacts a provider or activates an instruction.
+
+| Tracking result | Meaning | Exit |
+|---|---|---|
+| `recorded` | First verified gain for this revision, with declared live origin. | 0 |
+| `unchanged` | The exact same manifests still verify. This is a repeat check. | 0 |
+| `retained` | A fresh proposed batch still improves on the current instructions and preserves each previously verified success. | 0 |
+| `regression` | The comparison is blocked or a previously successful proposal now fails a matched repetition. | 1 |
+| `inconclusive` | Missing, incompatible or stale evidence, simulated origin, no proven gain or a storage error. | 1 |
+
+Keep the owner-only file `.factory/improvement-<revision_sha256>.tsv` and the referenced attempts private. The file holds a checksum and the two original manifests. Each check validates the checksum and re-evaluates the underlying evidence. A copied, damaged or stale reference cannot confer approval. A checksum detects accidental changes. The operator remains responsible for the truth of the declared origin and environment.
+
+To recheck, repeat the command with the same plan, worker, verified model, environment, case versions and repetition numbers. Keep the current side fixed if desired. Every proposed attempt must be new and start after the last original proposed attempt, using the recorded Unix seconds. A missing date, a tie with that last second or partial reuse cannot prove retention. A detected loss takes precedence. For example, a proposal dropping from two successes to one still beats a current instruction with zero successes. The command reports `guidance=improved` for that pair of manifests and `tracking=regression` against the saved reference. Use the tracking result and exit code for this check.
+
+The first reference stays in place. Once it exists, the approval command below also checks it and refuses a regressing or unverifiable batch. This check neither withdraws a past approval nor changes ongoing work. For later project outcomes use [the local follow-up](teams.md#follow-up-after-a-reviewed-qa-change). To exercise the full loop without a provider, run `./target/qualify-host guidance::tracking_preserves_the_first_gain_and_blocks_a_later_loss` after the host build above. That test uses temporary data and a client double, including when it exercises the declared-live branch.
 
 ## Approve optional QA guidance
 

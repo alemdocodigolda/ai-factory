@@ -12,6 +12,132 @@ fn write(p: &Project, id: &str, name: &str, text: &str) -> PathBuf {
     path
 }
 
+#[test]
+fn progress_distinguishes_empty_partial_and_verified_evidence() {
+    let p = Project::new();
+    write(
+        &p,
+        PLAN,
+        "stages-v1.tsv",
+        &format!("v1\tplan\t{PLAN}\t{PLAN}\n"),
+    );
+    assert!(!p.render(&[], 0).contains("class=\"evolution\""));
+    fs::write(p.report(), "profile=Node\nstate=failed\n").unwrap();
+    let partial = p.render(&[], 0);
+    for label in [
+        "Evolução da Factory",
+        "data-unresolved=\"1\"",
+        "data-verified=\"0\"",
+        "data-pending=\"1\"",
+        "Sem tentativas verificadas",
+    ] {
+        assert!(partial.contains(label), "{label}");
+    }
+    let header = format!(
+        "task=factory version\nagent=codex\nprovider=OpenAI\nbase_sha256={}\n",
+        "a".repeat(64)
+    );
+    let bad = format!(
+        "{header}stop_stage=base\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n"
+    );
+    write(&p, ID, "report.txt", &bad);
+    let second = write(&p, SECOND, "report.txt", &bad);
+    let page = p.render(&["--lang", "en"], 0);
+    for label in [
+        "Factory progress",
+        "data-verified=\"2\"",
+        "data-tasks=\"2\"",
+        "data-extra=\"0\"",
+        "data-checks=\"2\"",
+        "data-unresolved=\"0\"",
+        "data-pending=\"0\"",
+        "data-proposals=\"1\"",
+        "Reproduce the first failing check",
+        "data-action=\"manual_review\"",
+    ] {
+        assert!(page.contains(label), "{label}");
+    }
+    assert!(!page.contains("Atualização em pausa"));
+    let selected = p.render(&["--run", ID], 0);
+    assert!(selected.contains("data-signal=\"checks_failed\""));
+    assert!(!selected.contains("class=\"evolution\"") && !selected.contains(SECOND));
+    fs::write(&second, format!("{header}base_passed=3\nbase_satisfied=true\nautomatic_feedback=already_satisfied\nstate=already_satisfied\n")).unwrap();
+    let page = p.render(&[], 0);
+    assert!(page.contains("data-proposals=\"0\""));
+    assert!(page.contains("data-checks=\"1\""));
+    let history = page
+        .split_once("class=\"recent\"")
+        .unwrap()
+        .1
+        .split_once("</ol>")
+        .unwrap()
+        .0;
+    assert!(history.find(SECOND).unwrap() < history.find(ID).unwrap());
+    assert!(history.contains("Objetivo já cumprido") && history.contains("Falha na verificação"));
+    assert_eq!(page, p.render(&[], 0));
+}
+
+#[test]
+fn progress_limits_the_recent_list_without_dropping_older_failures() {
+    let p = Project::new();
+    let report = format!(
+        "task=factory version\nagent=codex\nbase_sha256={}\nautomatic_feedback=failed\nstate=failed\n",
+        "a".repeat(64)
+    );
+    for i in 123..132 {
+        let run = format!("factory.Example{i}");
+        let path = write(&p, &run, "report.txt", &report);
+        fs::File::open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(i))
+            .unwrap();
+    }
+    let html = p.render(&["--lang", "en"], 0);
+    assert!(html.contains("data-verified=\"9\""));
+    assert!(html.contains("data-checks=\"0\""));
+    let recent = html
+        .split_once("class=\"recent\"")
+        .unwrap()
+        .1
+        .split_once("</ol>")
+        .unwrap()
+        .0;
+    assert_eq!(recent.matches("Other failure").count(), 8);
+    assert!(!recent.contains(ID));
+    assert!(recent.contains("factory.Example131"));
+    assert_eq!(html.matches("data-signal=\"failed\"").count(), 9);
+}
+
+#[test]
+fn progress_ignores_unsafe_notes_without_losing_verified_outcomes() {
+    let p = Project::new();
+    let path = write(
+        &p,
+        ID,
+        "report.txt",
+        &format!(
+            "task=factory version\nagent=codex\nbase_sha256={}\nbase_passed=3\nbase_satisfied=true\nautomatic_feedback=already_satisfied\nstate=already_satisfied\n",
+            "a".repeat(64)
+        ),
+    );
+    let outside = p.0.join("private.txt");
+    fs::write(&outside, "PRIVATE_MARKER").unwrap();
+    symlink(&outside, path.with_file_name("feedback.tsv")).unwrap();
+    let page = p.render(&["--lang", "en"], 0);
+    for label in [
+        "data-verified=\"1\"",
+        "data-unresolved=\"0\"",
+        "data-pending=\"1\"",
+        "data-proposals=\"0\"",
+        "Incomplete proposal history",
+        "Proposals · partial data",
+    ] {
+        assert!(page.contains(label), "{label}");
+    }
+    assert!(!page.contains("No recurring problems"));
+    assert_eq!(fs::read_to_string(outside).unwrap(), "PRIVATE_MARKER");
+}
+
 fn failed(p: &Project, id: &str, time: u64, usage: &str) {
     write(
         p,

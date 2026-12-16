@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fixed the Kanban card so it identifies whether the baseline or the proposal passed or failed the acceptance test. A pending task with a failed baseline now explains that work has yet to start.
+
+- Added Factory progress to the local project board in Portuguese and English. It shows verified outcomes, extra attempts, requests for changes, refusals and ranked improvement proposals. Single-run views keep project totals private.
+
+- Team and single-agent runs now record one automatic outcome in the local report. Use `factory feedback --project <dir> --automatic` to review check failures, requests for changes, refusals, human decisions and extra attempts. Verified pilot check failures also appear in recurring feedback.
+
+- Added `factory feedback --project <dir> --improve` to rank recurring problems and suggest changes. Optional `factory compare --guidance … --track` records the first verified QA gain privately and checks new comparisons against it. A regression or unverifiable reference blocks a new approval for that comparison.
+
+- Added `factory replay --all` to check the full offline catalogue, report worker and control results separately and identify the first case to investigate when a change fails verification.
+
 - Added `factory align` to review and save project decisions locally. Supervised previews and selections can opt in with `--alignment` to constrain destinations and security review and include approved guidance.
 
 - Added `factory discover --project <dir>` for a read-only inventory of existing projects. It points to instructions, observed project conventions, possible execution profiles and decisions that need human review.

@@ -1,6 +1,7 @@
 use super::super::{
     delivery,
     evidence::{field, profile, read_report, valid_digest, validate_id},
+    feedback::recurring::{self, Outcome},
     github, quality, roles,
 };
 use crate::bootstrap::{Task, agent_ids, pilot_test_count};
@@ -32,7 +33,14 @@ fn checks(text: &str, profile: &str) -> Quality {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Acceptance {
+    Base(bool),
+    Proposal(bool),
+}
+
 pub(super) struct Attempt {
+    pub outcome: Option<Outcome>,
     pub quality: Quality,
     pub review: Option<super::decision::Review>,
     pub id: String,
@@ -43,9 +51,9 @@ pub(super) struct Attempt {
     pub adapter: Option<&'static str>,
     pub base: Option<usize>,
     pub candidate: Option<usize>,
-    pub acceptance: Option<bool>,
+    pub acceptance: Option<Acceptance>,
     pub elapsed: Option<u64>,
-    modified: SystemTime,
+    pub modified: SystemTime,
 }
 
 fn has(text: &str, prefix: &str) -> bool {
@@ -195,6 +203,38 @@ fn final_state(text: &str, started: bool) -> State {
     }
 }
 
+pub(in super::super) fn completed_profile(
+    text: &str,
+    modified: SystemTime,
+) -> io::Result<&'static str> {
+    let profile = known_profile(text);
+    let state = status(text, modified, profile, history(text).as_deref());
+    if matches!(state, State::Failed | State::Review | State::Done) && digest(text, "base_sha256") {
+        return Ok(profile);
+    }
+    Err(io::Error::other("Execução incompleta"))
+}
+
+pub(in super::super) fn pilot_check_failed(text: &str, stage: &str) -> bool {
+    match stage {
+        "base" => awaiting_base(text) && !has(text, "attempt=") && !proposal(text),
+        "candidate" => {
+            has(text, "attempt=") && base_result(text) == Some(false) && failed_candidate(text)
+        }
+        _ => false,
+    }
+}
+
+fn failed_candidate(text: &str) -> bool {
+    if !proposal(text) {
+        return true;
+    }
+    let counts = count(text, "base_passed").zip(count(text, "candidate_passed"));
+    valid_candidate(text)
+        && (matches!(field(text, "candidate_satisfied"), Ok("false"))
+            || counts.is_some_and(|(base, candidate)| !pilot_test_count(base, candidate)))
+}
+
 fn count(text: &str, key: &str) -> Option<usize> {
     field(text, key).ok()?.parse().ok().filter(|n| *n > 0)
 }
@@ -214,8 +254,12 @@ pub(super) fn pending(root: &Path, id: &str) -> io::Result<String> {
 }
 
 fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (String, Attempt) {
-    let (text, modified) =
-        read_report(root, id).unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
+    let report = read_report(root, id);
+    let missing = matches!(&report, Err(e) if e.kind() == io::ErrorKind::NotFound);
+    let (text, modified) = report.unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
+    if !missing && let Some(progress) = &mut metrics.progress {
+        progress.observe(root, id, &text, modified);
+    }
     let (key, issue) = task_key(&text, id);
     let roles = history(&text);
     let profile = known_profile(&text);
@@ -223,16 +267,20 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
     metrics.run(root, id, state, &text);
     let roles = roles.unwrap_or_default();
     let candidate = count(&text, "candidate_passed");
-    let check = if candidate.is_some() {
-        "candidate_satisfied"
-    } else {
-        "base_satisfied"
+    let acceptance = match (state, candidate) {
+        (State::Unknown, _) => None,
+        (_, Some(_)) => field(&text, "candidate_satisfied")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .map(Acceptance::Proposal),
+        (_, None) => base_result(&text).map(Acceptance::Base),
     };
     let review = match state {
         State::Review => super::decision::review(root, id, &text),
         _ => None,
     };
     let item = Attempt {
+        outcome: recurring::outcome(root, id, &text, modified).ok(),
         quality: checks(&text, profile),
         review,
         id: id.into(),
@@ -244,7 +292,7 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
         roles,
         base: count(&text, "base_passed"),
         candidate,
-        acceptance: field(&text, check).ok().and_then(|v| v.parse().ok()),
+        acceptance,
         elapsed: field(&text, "elapsed_ms").ok().and_then(|v| v.parse().ok()),
     };
     (key, item)
@@ -276,7 +324,10 @@ pub(super) fn tasks(
     }
     let ids = match filter {
         Some(id) => vec![id.to_owned()],
-        None => ids(root).unwrap_or_default(),
+        None => {
+            metrics.progress = Some(Default::default());
+            ids(root).unwrap_or_default()
+        }
     };
     let mut groups = BTreeMap::<String, Vec<Attempt>>::new();
     for id in ids {

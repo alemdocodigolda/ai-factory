@@ -279,6 +279,67 @@ fn displays_review_only_with_evidence_and_recovers_on_refresh() {
 }
 
 #[test]
+fn acceptance_identifies_the_checked_version_and_the_pending_step() {
+    let p = Project::new();
+    let start = format!("profile=Node\nbase_sha256={}\n", "a".repeat(64));
+    fs::write(p.report(), &start).unwrap();
+    let waiting = p.render(&[], 0);
+    assert!(waiting.contains("Aguarda a primeira verificação."));
+    assert!(waiting.contains("<dt>Teste de aceitação</dt><dd>Sem resultado</dd>"));
+
+    fs::write(
+        p.report(),
+        format!("{start}base_passed=18\nbase_satisfied=false\n"),
+    )
+    .unwrap();
+    let pending = p.render(&[], 0);
+    assert!(pending.contains("<dt>Teste de aceitação na base</dt><dd>Falhou</dd>"));
+    assert!(pending.contains("O teste falhou na base. Aguarda o início do trabalho."));
+    assert!(!pending.contains("Aguarda a primeira verificação."));
+    let english = p.render(&["--run", ID, "--lang", "en"], 0);
+    assert!(english.contains("<dt>Baseline acceptance test</dt><dd>Failed</dd>"));
+    assert!(english.contains("The baseline failed the test. Wait for work to start."));
+    assert!(!english.contains("Wait for the first check."));
+
+    fs::write(
+        p.report(),
+        format!("{BASE}candidate_passed=84\ncandidate_satisfied=true\n"),
+    )
+    .unwrap();
+    assert!(
+        p.render(&[], 0)
+            .contains("<dt>Teste de aceitação na proposta</dt><dd>Passou</dd>")
+    );
+    assert!(
+        p.render(&["--lang", "en"], 0)
+            .contains("<dt>Proposal acceptance test</dt><dd>Passed</dd>")
+    );
+    fs::write(
+        p.report(),
+        format!("{BASE}candidate_passed=83\ncandidate_satisfied=false\nstate=failed\n"),
+    )
+    .unwrap();
+    let failed = p.render(&[], 0);
+    assert!(failed.contains("<dt>Teste de aceitação na proposta</dt><dd>Falhou</dd>"));
+    assert!(failed.contains("Confirma o último passo antes de repetir a tarefa."));
+}
+
+#[test]
+fn acceptance_does_not_attribute_missing_or_untrusted_results() {
+    let p = Project::new();
+    for report in [
+        "profile=Node\nbase_satisfied=false\nstate=failed\n".to_owned(),
+        format!("{BASE}candidate_passed=83\nstate=failed\n"),
+        format!("{BASE}candidate_passed=83\ncandidate_satisfied=true\nstate=unrecognized\n"),
+    ] {
+        fs::write(p.report(), report).unwrap();
+        let html = p.render(&[], 0);
+        assert!(html.contains("<dt>Teste de aceitação</dt><dd>Sem resultado</dd>"));
+        assert!(!html.contains("<dd>Falhou</dd>") && !html.contains("<dd>Passou</dd>"));
+    }
+}
+
+#[test]
 fn respects_the_selected_language_and_four_columns() {
     let p = Project::new();
     let pending = "profile=Rust\nbase_passed=1\nbase_satisfied=false\n";
@@ -456,6 +517,15 @@ fn watch_publishes_changes_privately_and_stops_on_enter() {
     )
     .unwrap();
     wait_for("data-state=\"failed\"");
+    fs::write(
+        project.join(".factory").join(ID).join("report.txt"),
+        format!("task=factory version\nagent=codex\nprovider=OpenAI\nbase_sha256={}\nbase_passed=5\nbase_satisfied=true\nautomatic_feedback=already_satisfied\nstate=already_satisfied\n", "a".repeat(64)),
+    )
+    .unwrap();
+    wait_for("data-verified=\"1\"");
+    let updated = fs::read_to_string(&page).unwrap();
+    assert!(updated.contains("data-signal=\"already_satisfied\""));
+    assert!(updated.contains("Atualização em pausa"));
     fs::rename(&project, workspace.0.join("old")).unwrap();
     symlink(workspace.0.join("old"), &project).unwrap();
     wait_for("Sem registos disponíveis");

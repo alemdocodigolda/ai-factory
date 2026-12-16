@@ -1,5 +1,7 @@
 use super::*;
 
+mod tracking;
+
 // Only a test already qualified for this exact catalogue case can earn credit.
 // Unknown tests remain private and are never executed here.
 pub(super) fn grade(a: &Attempt) -> io::Result<&'static str> {
@@ -91,13 +93,12 @@ pub(super) fn matched<'a>(a: &'a Rows, b: &'a Rows) -> Result<Vec<Pair<'a>>> {
 
 fn read(
     plan: &guidance::Revision,
-    path: &Path,
+    text: &str,
     side: Option<&str>,
     name: &str,
     ids: &mut BTreeSet<String>,
 ) -> Result<(Rows, Worker, String)> {
     let version = plan.version(name).map_err(|_| "invalid_version")?;
-    let text = super::super::attempt::private(path).map_err(|_| "manifest")?;
     let digest = project::sha256(text.as_bytes()).map_err(|_| "manifest")?;
     if let Some(side) = side {
         println!(
@@ -105,7 +106,7 @@ fn read(
             version.header.trim_end()
         );
     }
-    let (rows, worker, origin) = input::table(&text, side, "qa", ids, Some(&version))?;
+    let (rows, worker, origin) = input::table(text, side, "qa", ids, Some(&version))?;
     if origin != plan.origin {
         return Err("mixed_origin");
     }
@@ -118,6 +119,8 @@ pub(in super::super) struct Assessment {
     pub model: &'static str,
     pub left: String,
     pub right: String,
+    proposed: Rows,
+    manifests: String,
 }
 
 fn verdict(
@@ -151,6 +154,12 @@ pub(in super::super) fn assess(
     right: &Path,
     show: bool,
 ) -> Result<Assessment> {
+    let load = |path| super::super::attempt::private(path).map_err(|_| "manifest");
+    evaluate(plan, &load(left)?, &load(right)?, show)
+}
+
+fn evaluate(plan: &guidance::Revision, left: &str, right: &str, show: bool) -> Result<Assessment> {
+    let manifests = format!("{left}\n{right}");
     let mut ids = BTreeSet::new();
     let (a, wa, left) = read(plan, left, show.then_some("left"), "current", &mut ids)?;
     let (b, wb, right) = read(plan, right, show.then_some("right"), "proposed", &mut ids)?;
@@ -166,19 +175,38 @@ pub(in super::super) fn assess(
         model,
         left,
         right,
+        proposed: b,
+        manifests,
     })
 }
 
-fn compare(path: &Path, left: &Path, right: &Path) -> Result<()> {
+fn compare(path: &Path, left: &Path, right: &Path, track: bool) -> Result<bool> {
     let plan = guidance::Revision::read(path).map_err(|_| "invalid_revision")?;
-    assess(&plan, left, right, true).map(|_| ())
+    let result = assess(&plan, left, right, true)?;
+    if !track {
+        return Ok(true);
+    }
+    let proposed = field(&plan.text, "proposed").map_err(|_| "revision")?;
+    let digest = project::sha256(proposed.as_bytes()).map_err(|_| "revision")?;
+    println!("proposed_sha256={digest}");
+    let status = result.track(path, &plan, true);
+    match status {
+        Ok(label) => println!("tracking={label}"),
+        Err("regression") => println!("tracking=regression"),
+        Err(reason) => println!("tracking=inconclusive\ntracking_reason={reason}"),
+    }
+    Ok(status.is_ok())
 }
 
-pub(super) fn start(path: &Path, left: &Path, right: &Path) -> ExitCode {
-    let status = match compare(path, left, right) {
-        Ok(()) => ExitCode::SUCCESS,
+pub(super) fn start(path: &Path, left: &Path, right: &Path, track: bool) -> ExitCode {
+    let status = match compare(path, left, right, track) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
         Err(reason) => {
             println!("guidance=inconclusive\nreason={reason}");
+            if track {
+                println!("tracking=inconclusive");
+            }
             ExitCode::FAILURE
         }
     };
@@ -218,6 +246,62 @@ mod tests {
             repetition,
             environment: "fixed".into(),
         }
+    }
+
+    fn batch(id: &str, started: Option<u64>) -> Assessment {
+        let mut sample = trial("pass", "pass");
+        sample.started = started;
+        sample.id = id.into();
+        Assessment {
+            decision: "improved",
+            worker: "worker".into(),
+            model: "model",
+            left: "current".into(),
+            right: id.into(),
+            proposed: Rows::from([(key("target", 1), sample)]),
+            manifests: format!("current\n\n{id}\n"),
+        }
+    }
+
+    #[test]
+    fn retained_requires_newer_independent_trials_of_the_same_worker() {
+        // Unix second zero is a timestamp, distinct from a missing timestamp.
+        assert_eq!(
+            batch("next", Some(1)).against(&batch("first", Some(0))),
+            Ok("retained")
+        );
+        let saved = batch("prior", Some(10));
+        assert_eq!(saved.against(&saved), Ok("unchanged"));
+        let mut next = batch("new", Some(11));
+        assert_eq!(next.against(&saved), Ok("retained"));
+        for date in [None, Some(9), Some(10)] {
+            let other = batch("other", date);
+            assert_eq!(other.against(&saved), Err("invalid_date"));
+        }
+        assert_eq!(next.against(&batch("prior", None)), Err("invalid_date"));
+        let mut reused = batch("prior", Some(11));
+        reused.manifests.push('\n');
+        assert_eq!(reused.against(&saved), Err("reused_attempt"));
+        next.worker = "changed".into();
+        assert_eq!(next.against(&saved), Err("incompatible_baseline"));
+        next.worker = saved.worker.clone();
+        next.model = "other";
+        assert_eq!(next.against(&saved), Err("incompatible_baseline"));
+    }
+
+    #[test]
+    fn a_new_gain_cannot_hide_a_lost_success_and_incomplete_batches_never_pass() {
+        let mut saved = batch("prior", Some(10));
+        let mut next = batch("new", Some(11));
+        next.proposed.values_mut().next().unwrap().outcome = "fail";
+        assert_eq!(next.against(&saved), Err("regression"));
+        next.proposed.values_mut().next().unwrap().outcome = "pass";
+        next.decision = "blocked";
+        assert_eq!(next.against(&saved), Err("regression"));
+        next.decision = "inconclusive";
+        assert_eq!(next.against(&saved), Err("unproven_gain"));
+        saved.decision = "inconclusive";
+        assert_eq!(next.against(&saved), Err("incompatible_baseline"));
     }
 
     #[test]

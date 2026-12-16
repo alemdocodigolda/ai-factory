@@ -450,6 +450,30 @@ The command prints a read-only summary. A different project, changed report, sup
 
 `missing` indicates absent or unavailable evidence. `stale` marks an optional link that failed validation, including a copied decision, mismatched plan or unsafe file. Untrusted free text, note contents, credentials, raw paths and confirmation tokens stay out of the summary. The reader accepts only bounded local files, up to 64 KiB each or 1 MiB for the feedback journal. It does not write evidence, contact GitHub or call a provider.
 
+## Inspect automatic feedback
+
+Each completed team or single-agent run writes one `automatic_feedback` line just before the final `state` in its private `report.txt`. This includes runs from approved plans. Preparing a plan, generating a QA test or running a reference case creates no task outcome here.
+
+```sh
+./target/release/factory feedback --project . --automatic
+```
+
+The command reads local evidence without calling a provider, changing reports or adding manual notes. It lists each verified attempt once, ordered by run ID. It omits goals, replies, notes, repository names and file paths.
+
+| Field | How to read it |
+|---|---|
+| `signal=already_satisfied` or `review_required` | The base already met the request or the candidate awaits human review. |
+| `signal=checks_failed` | The base or candidate failed verification. Inspect the stage and reproduce the check. A passing base suite with an unmet acceptance criterion normally starts work. |
+| `signal=changes_requested` or `refused` | The reviewer requested changes or a scope or approval check stopped the run. These controls alone never open an improvement proposal. |
+| `signal=failed` | Another failure. Inspect `stage` and `reason` if known. A dash means no typed stop is available. |
+| `human` | The latest verified local decision for this exact report and run directory, one of `approve`, `changes` or `decline`. A missing decision stays `missing`, even when a worker approved. |
+
+Two attempts on the same repository and issue yield `attempts=2 tasks=1 extra_attempts=1`. The two rows share an opaque task key. An extra attempt can indicate rework. It says nothing about the cause. The same issue number in another repository is a separate task. Runs without an issue each count as one task.
+
+The command can reconstruct outcomes from older reports with sufficient evidence. For teams it checks the recorded sequence of stages against the report. An incomplete run, a contradictory label, missing team stages or a stale decision leaves the run out of the totals and prints `unresolved run=…`. A complete summary exits 0. An incomplete summary or an unreadable project history exits 1. Invalid arguments exit 2.
+
+Use [recurring feedback](#compare-recurring-observations) for manual notes and repeated technical stops. A new pilot report can establish a failed check without a team trace. Notes without a verifiable worker stay unresolved. Reading the summary never triggers a retry, an approval or a change to instructions.
+
 ## Compare recurring observations
 
 Use the real project directory to compare its local attempts. A single observation is enough to appear. The summary is read-only and needs no signed-in client.
@@ -472,6 +496,22 @@ For feedback, set `role` to the worker you saw in the trace and `criterion` to t
 To identify a worker stop, write the exact saved code, for example `observed=timeout`, and its matching `role` in the private note. The failed report must agree with the final failed stage and the terminal `stop` row. Exactly one matching objection combines both references into one event. Ambiguous objections stay unresolved and the confirmed stop still counts once. No part of a free-text description is interpreted as a stop.
 
 The lines under a group identify each run, opaque task key, report digest, feedback ID and stop code where known. Use [the history command](#trace-one-observation) for a feedback ID or `factory explain` for a stop. The summary omits raw notes, private comparison digests, repository names, paths, prompts, code and replies. It creates no evidence files and grants no approval or publication permission.
+
+## Prioritise recurring problems
+
+Run this read-only check after collecting feedback or correcting an observation.
+
+```sh
+./target/release/factory feedback --project . --improve
+```
+
+The Factory uses the [same task identity and grouping rules](#compare-recurring-observations). It lists problems affecting at least two distinct tasks, ordered by task count, then by attempt count, both descending. Equal counts keep the stable group order. A retry alone cannot open a proposal. A note with identical expected and observed behaviour cannot establish a defect. A separately confirmed stop still counts. Positive observations and objections to expected refusals do not become proposals.
+
+- `improve=ready` lists candidates. `improve=none` means no group met the threshold. Both exit 0.
+- `improve=incomplete` exits 1. Check the listed unresolved runs, including failed attempts with missing or inconsistent stage records. Known candidates remain visible. Missing or unreadable project history also exits 1.
+- Each entry includes a priority, counts, evidence references, one proposed instruction and its SHA-256. The text comes from fixed templates using the category, stage, stop code and validated criterion. It never includes the original note. Different problems can suggest the same instruction. Keep the report and feedback references to distinguish them.
+
+For `action=manual_review`, investigate the stop or role before changing the workflow. For `action=qa_guidance`, review the linked feedback and [qualify a target and an independent reserve](reference-cases.md#compare-a-change-to-qa-guidance). Copy the approved draft into the plan's `proposed=` line. The [tracked comparison](reference-cases.md#track-a-qa-improvement) prints the same `proposed_sha256` for unchanged text. Editing the instruction requires new trials. The suggestion creates no plan, trial, approval or scheduled job.
 
 ## Inspect stage timings
 

@@ -85,13 +85,8 @@ fn paths(text: &str) -> Vec<&str> {
     files
 }
 
-fn decisions(root: &Path, run: &str, text: &str, rows: &mut Vec<String>) {
-    let worker = match field(text, "review") {
-        Ok("approved") => "approved",
-        Ok("not_approved") => "not_approved",
-        _ => MISSING,
-    };
-    let human = match board::recorded(root, run, text) {
+pub(super) fn human(root: &Path, run: &str, text: &str) -> &'static str {
+    match board::recorded(root, run, text) {
         Ok(Some(choice))
             if delivery::gates(text).is_ok() && board::reviewed_revision(text).is_some() =>
         {
@@ -99,7 +94,16 @@ fn decisions(root: &Path, run: &str, text: &str, rows: &mut Vec<String>) {
         }
         Ok(None) => MISSING,
         _ => "stale",
+    }
+}
+
+fn decisions(root: &Path, run: &str, text: &str, rows: &mut Vec<String>) {
+    let worker = match field(text, "review") {
+        Ok("approved") => "approved",
+        Ok("not_approved") => "not_approved",
+        _ => MISSING,
     };
+    let human = human(root, run, text);
     rows.push(format!("worker_review={worker}"));
     rows.push(format!("human_decision={human}"));
 }

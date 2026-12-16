@@ -180,7 +180,24 @@ fn exercise_team(
         .unwrap()
         .path();
     let report = fs::read_to_string(dir.join("report.txt")).unwrap();
-    assert!(report.contains(&format!("state={expected}")));
+    assert_eq!(report.matches("automatic_feedback=").count(), 1);
+    assert!(!dir.join("feedback.tsv").exists());
+    let signal = match evidence::field(&report, "stop_reason").ok() {
+        Some("review_refused") => "changes_requested",
+        Some("scope_refused" | "approval_refused") => "refused",
+        Some("checks_failed") => "checks_failed",
+        _ => expected,
+    };
+    assert!(report.ends_with(&format!("automatic_feedback={signal}\nstate={expected}\n")));
+    let status = if report.contains("stop_reason=unknown") {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    };
+    assert_eq!(
+        feedback::start(&["--project".into(), root.into(), "--automatic".into()]),
+        status
+    );
     assert!(!report.contains("free goal"));
     assert!(!report.contains("PRIVATE"));
     assert!(!report.contains("PROJECT_HINT"));

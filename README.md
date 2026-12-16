@@ -67,7 +67,7 @@ Run the board from a terminal after the debug build above. Open the printed HTML
 ./target/debug/factory board --project . --watch
 ```
 
-The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command checks for changes every two seconds. The page refreshes every five seconds while visible and pauses when a card is open.
+The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card or the progress panel is open.
 
 Without `--watch`, the command prints a self-contained HTML snapshot. To select a single run, pass its directory name from the CLI output. Replace the illustrative ID below. Keep saved pages private.
 
@@ -84,9 +84,21 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 
 The newest report by modification time represents each repository and issue pair. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
 
+Open a card to see which version the acceptance test checked. A failed baseline test means the original code still needs work. The task can stay in **To do** until an agent starts. Once the proposal has test results, the card shows its acceptance result. Missing or unverified results appear as **No result**.
+
 The board reads regular reports, optional decisions, stage traces and usage records up to 64 KiB each in local run and plan directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
 
 For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
+
+### Follow Factory progress
+
+Expand **Evolução da Factory** or **Factory progress** above the project metrics. The panel appears when the project has run reports. It shows the last eight verified attempts, newest report first by modification time. Open a card for its full history. A single-run view shows only that attempt's verified outcome and omits the project panel.
+
+- Verified attempts and tasks use the same evidence as [automatic feedback](docs/teams.md#inspect-automatic-feedback). Extra attempts are the difference between these counts. They can indicate rework. A second attempt on the same issue in the same repository adds one extra attempt. A run without an issue is its own task.
+- Failed checks exclude generic failures. Change requests include reviewer requests and human requests. Refusals include scope and approval controls and human declines. A verified human decision takes precedence in the recent list. Missing or contradictory evidence remains unresolved and does not change the card's original state.
+- Improvement proposals follow [the CLI ranking](docs/teams.md#prioritise-recurring-problems). Each row shows the action, stage, scope and a suggested instruction. Use `factory feedback --project . --improve` to inspect the references. The board cannot approve or activate a change.
+
+The project view reads private feedback journals up to 1 MiB to compute proposals. It excludes free text from the page. A busy or invalid journal leaves that run pending for proposals. This count can differ from unresolved automatic outcomes. A refresh checks the evidence again. Large journals can take longer to verify.
 
 ### Read the metrics
 
@@ -119,9 +131,15 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 
 Run the final host check on macOS against a trusted build. It verifies wrapper cleanup and the startup deadline on the release binary. The Factory test sandbox only permits signals to direct children, so its isolated checks alone cannot verify cleanup of a wrapper's helper.
 
-Use the [offline reference catalogue](docs/reference-cases.md) to inspect ten fixed engineering, QA, review and control cases and verify the Rust and Node examples locally. Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for a private attempt with fixed responses and no provider calls. Inspect the result with [`factory evaluate outcome --attempt <id>`](docs/reference-cases.md#evaluate-a-recorded-outcome). To review one proposed external invocation without sending it, [preview a supervised trial](docs/reference-cases.md#preview-a-supervised-trial). For an explicit model, [request a supported ID](docs/providers.md#model-specific-trials) in the preview and review the reported identity after the trial.
+Before and after changing the Factory, run [`./target/release/factory replay --all`](docs/reference-cases.md#check-a-change-to-the-factory) on macOS with Rust and Node. It checks the outcome and process of all ten offline cases without starting a provider. If the check fails, start with the case named by `first_issue`.
+
+Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for one private attempt with fixed responses. Inspect the result with [`factory evaluate outcome --attempt <id>`](docs/reference-cases.md#evaluate-a-recorded-outcome). To review one proposed external invocation without sending it, [preview a supervised trial](docs/reference-cases.md#preview-a-supervised-trial). For an explicit model, [request a supported ID](docs/providers.md#model-specific-trials) in the preview and review the reported identity after the trial.
 
 Use [`factory compare`](docs/reference-cases.md#compare-matched-trials) to inspect gains, regressions, timings and cost coverage across two sets of recorded trials for the same role.
+
+Run [`factory feedback --project . --automatic`](docs/teams.md#inspect-automatic-feedback) to see check failures, requests for changes, refusals, human decisions and repeated attempts. Each completed run records its outcome locally, even without a manual note.
+
+Run [`factory feedback --project . --improve`](docs/teams.md#prioritise-recurring-problems) to rank problems across distinct tasks and draft instructions locally. For a reviewed QA proposal, [track the first verified gain](docs/reference-cases.md#track-a-qa-improvement) to catch a later loss even when the new batch still beats the current instructions. Approval remains a separate decision.
 
 [Preview a stage](docs/preview.md) with `factory preview` before deciding which roles, models and call limits to approve.
 

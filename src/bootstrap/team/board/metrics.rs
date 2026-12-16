@@ -39,6 +39,7 @@ impl Sample {
 
 #[derive(Default)]
 pub(super) struct Summary {
+    pub(super) progress: Option<super::progress::Progress>,
     states: Vec<State>,
     traces: usize,
     stops: Vec<Reason>,
