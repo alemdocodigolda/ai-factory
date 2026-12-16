@@ -205,11 +205,22 @@ fn human_review(run: &Attempt, t: Label) -> String {
         review.revision,
         review.candidate,
         review.patch,
+        effect(run, t)
+    )
+}
+
+fn effect(run: &Attempt, t: Label) -> &'static str {
+    if run.local.is_some() {
+        t(
+            "A decisão fica neste projeto. Aprovar não cria uma branch nem um commit. Recusar ou pedir alterações bloqueia esta proposta. Para rever outra, inicia uma nova execução.",
+            "The decision stays in this project. Approval does not create a branch or commit. Declining or requesting changes blocks this proposal. Start a new run for another review.",
+        )
+    } else {
         t(
             "A decisão fica local, sem custos ou envio. Aprovar permite pedir a entrega em separado, que envia código e metadados para o GitHub. Recusar ou pedir alterações bloqueia esta proposta. Para rever outra, inicia uma nova execução.",
-            "The decision stays local with no cost or data sharing. Approval allows a separate delivery request that sends code and metadata to GitHub. Declining or requesting changes blocks this proposal. Start a new run for another review."
+            "The decision stays local with no cost or data sharing. Approval allows a separate delivery request that sends code and metadata to GitHub. Declining or requesting changes blocks this proposal. Start a new run for another review.",
         )
-    )
+    }
 }
 
 fn acceptance(result: Option<Acceptance>, t: Label) -> (&'static str, String) {
@@ -297,7 +308,7 @@ fn card(runs: &[Attempt], t: Label) -> String {
     let (state, label, next) = description(run.state, t);
     let title = match run.issue {
         Some(number) => format!("{} #{number}", t("Tarefa", "Task")),
-        None => run.id.clone(),
+        None => run.local.clone().unwrap_or_else(|| run.id.clone()),
     };
     let passed = tests(run.candidate.or(run.base));
     let attempt = runs.len();
