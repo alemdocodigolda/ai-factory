@@ -275,3 +275,6 @@ fn approvals_scale_both_charts_together_and_ignore_another_project() {
     assert!(period(&other_page, 7).contains(r#"data-count="0""#));
     assert!(!other_page.contains("View decisions"));
 }
+
+#[path = "approvals/active.rs"]
+mod active;

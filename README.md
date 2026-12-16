@@ -88,6 +88,8 @@ Select **Visão geral** or **Overview** to [review pending decisions](docs/teams
 
 In **Overview**, select 7 or 30 complete UTC days to [compare human-approved tasks](docs/teams.md#compare-human-approved-tasks). Each task counts once on its first recorded approval. Expand **View decisions** to inspect the contributing attempts. The inbox always shows current requests.
 
+Optionally [record active review minutes](docs/teams.md#record-active-review-time) for the approved tasks. Overview separates hands-on work from waiting and displays coverage.
+
 The three counters above the board add up to **Only what needs me**. A stale decision or a proposal that only supports manual review goes under **Check evidence**. Refresh after answering. A later proposal on the same issue needs its own decision. Open the card to check earlier choices and their UTC dates. Execution metrics keep the original run result.
 
 The latest dated attempt represents each repository and issue pair. Undated attempts follow in file modification order for compatibility. Their event date stays unknown. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.

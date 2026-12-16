@@ -40,6 +40,7 @@ pub(super) enum Acceptance {
 }
 
 pub(super) struct Attempt {
+    pub active: Vec<(u64, u64)>,
     pub title: Option<String>,
     pub missing_security: bool,
     pub key: String,
@@ -306,6 +307,7 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> Atte
         _ => None,
     };
     Attempt {
+        active: Vec::new(),
         key,
         title: None,
         missing_security: missing_security(&text, state, &roles),
@@ -379,6 +381,7 @@ pub(super) fn tasks(
     metrics.history.add_plans(&mut queue);
     let mut board = assemble(groups, &starts, queue, filter.is_none());
     metrics.history.pending(root, &mut board);
+    super::active::attach(root, &mut board);
     board
 }
 
