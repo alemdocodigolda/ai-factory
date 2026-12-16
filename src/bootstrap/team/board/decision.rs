@@ -82,6 +82,23 @@ fn decision_time(root: &Path, id: &str, choice: &str, text: &str) -> Option<u64>
     (line == date_line(root, id, choice, text, ms).ok()?).then_some(ms)
 }
 
+// A surviving receipt without its proposal or decision leaves the date uncertain.
+pub(super) fn orphaned(root: &Path, id: &str, review: Option<&Review>) -> bool {
+    if matches!(
+        review.map(|r| &r.response),
+        Some(Response::Recorded(..) | Response::Invalid)
+    ) {
+        return false;
+    }
+    run_dir(root, id).is_ok_and(|dir| {
+        [DATE, FILE].iter().any(|name| {
+            !dir.join(name)
+                .symlink_metadata()
+                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        })
+    })
+}
+
 fn response(
     root: &Path,
     id: &str,
