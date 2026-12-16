@@ -251,10 +251,11 @@ fn human_approval_is_local_and_delivery_still_requires_its_own_permissions() {
         assert!(!repo.0.join(action).exists());
     }
     assert!(repo.deliver("FAIL_PR", "no").status.success());
-    let page = repo.panel("en");
+    let page = repo.delivered("en");
     assert!(page.contains("Human decision") && page.contains("Approved"));
     assert!(page.contains("data-state=\"review\""));
-    assert!(page.contains("Delivery and merge remain unconfirmed."));
+    assert!(page.contains("Merge unconfirmed"));
+    assert!(!page.contains("Delivery and merge remain unconfirmed."));
     assert!(!page.contains("factory decide") && !page.contains("data-state=\"done\""));
 }
 
@@ -405,4 +406,187 @@ fn copying_the_same_report_and_id_to_a_new_run_directory_cannot_replay_consent()
     let fresh = request(&repo.panel("en"), "approve");
     assert_ne!(command, fresh);
     assert!(repo.offline(&fresh).status.success());
+}
+
+const LINK: &str = "https://github.com/team/tool/pull/11";
+
+impl Fixture {
+    fn delivered(&self, lang: &str) -> String {
+        let out = self
+            .command(env!("CARGO_BIN_EXE_factory"))
+            .env("PATH", self.0.join("sentinels"))
+            .args(["board", "--project", ".", "--lang", lang])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(!self.0.join("unexpected").exists());
+        let html = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(html.matches(&format!("href=\"{LINK}\"")).count(), 1);
+        assert!(html.contains("rel=\"noopener noreferrer\""));
+        assert!(html.contains("PR #11</a>"));
+        let rest = html.replace(LINK, "");
+        for marker in [
+            "team/tool",
+            "PRIVATE_MARKER",
+            "export const",
+            "factory decide",
+        ] {
+            assert!(!rest.contains(marker), "{marker}");
+        }
+        html
+    }
+
+    fn approve(&self) {
+        let command = request(&self.panel("en"), "approve");
+        assert!(self.offline(&command).status.success());
+    }
+}
+
+#[test]
+fn one_dated_link_survives_refresh_in_both_languages_without_replaying_delivery() {
+    let repo = Fixture::new();
+    repo.approve();
+    let dir = repo.0.join(".factory").join(RUN);
+    let unconfirmed = repo.panel("en");
+    assert!(unconfirmed.contains("Delivery and merge remain unconfirmed."));
+    assert!(!unconfirmed.contains("href=\"https://github.com/"));
+    assert!(repo.deliver("FAIL_PR", "no").status.success());
+    let file = dir.join("delivery.tsv");
+    let bytes = fs::read(&file).unwrap();
+    assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    let log = fs::read(repo.0.join("pr")).unwrap();
+    for (lang, label) in [("pt", "criado em"), ("en", "created on")] {
+        let page = repo.delivered(lang);
+        assert!(page.contains(&format!("PR #11</a> {label} <time data-utc=")));
+        assert_eq!(page, repo.delivered(lang));
+    }
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    assert_eq!(fs::read(repo.0.join("pr")).unwrap(), log);
+    let other = Fixture::new();
+    other.approve();
+    fs::copy(
+        &file,
+        other.0.join(".factory").join(RUN).join("delivery.tsv"),
+    )
+    .unwrap();
+    assert!(!other.panel("en").contains("PR #11"));
+    let valid = String::from_utf8(bytes).unwrap();
+    let report = dir.join("report.txt");
+    let original = fs::read_to_string(&report).unwrap();
+    for field in [
+        "patch_sha256=",
+        "revision=",
+        "issue=8",
+        "repository=team/tool",
+    ] {
+        let changed = if field.ends_with('=') {
+            format!(
+                "{field}{}",
+                "1".repeat(if field.starts_with("revision") {
+                    40
+                } else {
+                    64
+                })
+            )
+        } else {
+            format!("{field}9")
+        };
+        let row = original
+            .lines()
+            .find(|line| line.starts_with(field))
+            .unwrap();
+        fs::write(&report, original.replace(row, &changed)).unwrap();
+        assert!(!repo.panel("en").contains("PR #11"));
+    }
+    fs::write(&report, original).unwrap();
+    for damage in [
+        valid.replace("draft\t11", "draft\t12"),
+        valid.trim_end().to_owned(),
+        format!("{valid}extra\n"),
+    ] {
+        fs::write(&file, damage).unwrap();
+        let page = repo.panel("en");
+        assert!(page.contains("Push confirmed") && !page.contains("PR #"));
+    }
+    fs::write(&file, b"invalid\n").unwrap();
+    assert!(!repo.panel("pt").contains("PR #11"));
+    fs::remove_file(&file).unwrap();
+    assert_eq!(unconfirmed, repo.panel("en"));
+}
+
+#[test]
+fn unconfirmed_draft_keeps_only_the_push_and_a_manual_reconciliation_step() {
+    for (key, value) in [
+        ("FAIL_PR", "yes"),
+        ("FAIL_PR", "timeout"),
+        ("DRAFT_URL", "https://github.com/team/other/pull/11"),
+        (
+            "DRAFT_URL",
+            "https://github.com/team/tool/pull/11?PRIVATE_MARKER",
+        ),
+        ("DRAFT_URL", "https://github.com.fake/team/tool/pull/11"),
+        ("DRAFT_URL", "https://github.com/team/tool/pull/11\nother"),
+    ] {
+        let repo = Fixture::new();
+        repo.approve();
+        let out = repo.deliver(key, value);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains("PRIVATE_MARKER"));
+        let page = repo.panel("pt");
+        assert!(page.contains("Envio confirmado") && page.contains("Confirma o PR no GitHub"));
+        assert!(repo.panel("en").contains("Push confirmed"));
+        assert!(!page.contains("href=\"https://github.com/"));
+        assert_eq!(
+            fs::read_to_string(repo.0.join("push"))
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+    }
+}
+
+#[test]
+fn receipt_write_failure_never_repeats_a_push_or_claims_a_draft() {
+    let repo = Fixture::new();
+    repo.approve();
+    fs::create_dir(repo.0.join(".factory").join(RUN).join("delivery.tsv")).unwrap();
+    let out = repo.deliver("FAIL_PR", "no");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("GitHub"));
+    assert!(!repo.0.join("pr").exists());
+    assert!(!repo.panel("en").contains("PR #11"));
+    assert_eq!(
+        fs::read_to_string(repo.0.join("push"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_new_attempt_keeps_the_older_draft_in_its_own_history() {
+    let repo = Fixture::new();
+    repo.approve();
+    assert!(repo.deliver("FAIL_PR", "no").status.success());
+    let latest = repo.0.join(".factory/factory.NewAttempt");
+    fs::create_dir(&latest).unwrap();
+    fs::write(
+        latest.join("report.txt"),
+        "profile=Node\nissue=8\nrepository=team/tool\nstate=failed\n",
+    )
+    .unwrap();
+    let page = repo.delivered("en");
+    let (card, history) = page.split_once("Attempt history</h3>").unwrap();
+    assert!(!card.contains(LINK));
+    let (_, old) = history.split_once(&format!("<code>{RUN}</code>")).unwrap();
+    assert!(old.contains(LINK));
+    let current = repo.offline("board --project . --run factory.NewAttempt");
+    assert!(
+        !String::from_utf8(current.stdout)
+            .unwrap()
+            .contains("PR #11")
+    );
 }

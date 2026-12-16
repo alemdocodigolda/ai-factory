@@ -78,8 +78,9 @@ case "$*" in
         /usr/bin/git --git-dir="$HOME/remote" update-ref "$ref" "$BASE" "";;
     "pr create --repo github.com/team/tool --base main --head feat/"*" --draft --title "*" --body "*)
         echo "$*" >> "$HOME/pr"
+        if test "$FAIL_PR" = timeout; then exit 124; fi
         test "$FAIL_PR" = no
-        echo https://github.com/team/tool/pull/11;;
+        printf '%s\n' "$DRAFT_URL";;
     *) echo "$*" >> "$HOME/unexpected"; exit 91;;
 esac"#);
         let run = fixture.0.join(".factory").join(RUN);
@@ -165,6 +166,7 @@ state=review_required
             .env("GOAL", "Goal")
             .env("PUSH_URL", "https://github.com/team/tool.git")
             .env("FAIL_PR", "no")
+            .env("DRAFT_URL", "https://github.com/team/tool/pull/11")
             .env(key, value)
             .output()
             .unwrap();
