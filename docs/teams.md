@@ -634,7 +634,7 @@ A failed acceptance assertion on an otherwise healthy base leads to implementati
 Use the original [revision plan](reference-cases.md) and a private file of matched selections. Keep the approval journal and the linked QA and execution directories. The report is local and read-only.
 
 ```sh
-factory feedback --project . --follow-up .factory/revision.tsv --pairs pairs.tsv
+factory feedback --project . --follow-up .factory/revision.tsv --pairs .factory/pairs.tsv
 ```
 
 Each line contains four selection SHA-256 values separated by one tab, in this order.
@@ -649,6 +649,14 @@ Use private regular files, for example mode 0600. Pair only the same work, code,
 A repeat requires active QA feedback with the original criterion, category, expected and observed behavior. To record a clean check after actually inspecting it, use the normal feedback command with `category=useful_result`, `role=qa`, the same criterion and the original expected behavior in both `expected` and `observed`. The execution checks must support that observation. Unsupported Node quality remains labelled separately. Missing or conflicting findings never mean a clean result.
 
 Read `eligible`, `affected`, `missing`, and `observed` for each instruction digest. The denominator counts checked attempts only. Data gaps and empty or incompatible comparisons leave the report inconclusive with exit 1. Complete observations return 0. Review any `recurrence=human_review` against the original feedback ID, case version, approval, selections, later feedback and the per-pair quality, duration and known costs. A lower observed rate does not establish a cause or grant approval. No automatic rollback, retry or issue update occurs.
+
+### Inspect the same pairs in Learning
+
+Keep the reviewed plan at `.factory/revision.tsv` and the approved selection list at `.factory/pairs.tsv` under the project root. Protect both files and keep them out of source control. Run the command above and `factory board --project . --lang en` from the same directory containing the qualification records in `target/replays`. Open **Learning** and find **QA guidance follow-up**. The project board hides this panel if both files are absent or you select `--run`. Busy journals, an invalid revision or missing evidence can make a reading inconclusive. Retry after any active writer finishes.
+
+Match the first 12 characters of each instruction digest with the command output. The panel identifies the reviewed case and version, QA criterion and category. It hides the instruction text, feedback and approval details. Treat saved HTML as private because it still contains attempt references. The pairs define the comparison, independently of the 7 and 30 day filters. Only confirmed project use counts. Controlled trials never enter either total.
+
+Read affected over checked on each side. For complete pairs, 2/4 then 1/4 means one fewer observed recurrence and one remaining case to review. A missing clean check makes the revised figure 1/3 and hides the difference. An excluded pair also prevents a conclusion. Expand a pair to compare execution quality and combined QA and execution time. A cost total requires every call on that side in the same currency. The attempt button opens Production. A separate QA button requires a matching recorded stage. Escape returns to the pair.
 
 Run `cargo test --frozen --bin factory --test feedback follow_up` for the controlled examples. The test-only sample yields 2 of 4 and 1 of 4 on repeated reads. The operator command rejects simulation plans.
 

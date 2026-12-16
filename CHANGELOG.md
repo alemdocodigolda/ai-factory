@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Learning now compares recurrences for a reviewed QA instruction. Inspect paired attempts, quality, elapsed time and known costs. Gaps, duplicates and incompatible evidence keep the comparison inconclusive.
+
 - Added Learning to the project board. Review distinct tasks and attempts per observation, inspect missing evidence and open the matching attempt or recorded role.
 
 - Added Team to the project board. Expand a role to inspect recorded workers and open their exact stages in Production. Compare median durations and coverage over 7 or 30 complete UTC days.
