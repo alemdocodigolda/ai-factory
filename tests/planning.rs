@@ -2,6 +2,8 @@
 mod align;
 #[path = "planning/preview.rs"]
 mod preview;
+#[path = "planning/pstack.rs"]
+mod pstack;
 #[path = "planning/selection.rs"]
 mod selection;
 #[path = "planning/skills.rs"]

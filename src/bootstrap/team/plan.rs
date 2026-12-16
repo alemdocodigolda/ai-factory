@@ -142,11 +142,12 @@ fn architecture(
 }
 
 fn prepare(root: &Path, profile: Profile, team: Config<'_>, number: i32) -> io::Result<()> {
-    let members = team.members()?;
-    let product = member(&members, "product")?;
-    let architect = member(&members, "architect")?;
+    let mut members = team.members()?.into_iter();
+    let product = member(&mut members, "product")?;
+    let mut architect = member(members, "architect")?;
     let inputs = Inputs::read(root, profile, number)?;
-    execute(root, &inputs, product, architect, None)
+    architect.set_skills(&[], inputs.practice(false), None)?;
+    execute(root, &inputs, &product, &architect, None)
 }
 
 pub(super) fn execute(

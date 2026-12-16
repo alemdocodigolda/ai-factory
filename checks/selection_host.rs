@@ -328,19 +328,31 @@ fn comparing_two_selections_counts_a_refusal_and_never_asks_another_worker() {
 #[test]
 fn ponytail_full_reaches_only_engineering_and_review() {
     for profile in ["node", "rust"] {
-        for team in [
-            ["--preset", "default"],
-            ["--preset", "full"],
-            ["--team", "team"],
+        for (team, goal, practice) in [
+            (
+                ["--preset", "default"],
+                "Intermittent regression: add two to non-zero inputs",
+                "pstack/poteto-mode",
+            ),
+            (
+                ["--preset", "full"],
+                "Testable bug: add two to non-zero inputs",
+                "pstack/tdd",
+            ),
+            (
+                ["--team", "team"],
+                "Análise de impacto: somar dois a valores não nulos",
+                "pstack/blast-radius",
+            ),
         ] {
             for supervised in [false, true] {
-                ponytail_run(profile, team, supervised);
+                ponytail_run(profile, team, supervised, goal, practice);
             }
         }
     }
 }
 
-fn ponytail_run(profile: &str, team: [&str; 2], supervised: bool) {
+fn ponytail_run(profile: &str, team: [&str; 2], supervised: bool, goal: &str, practice: &str) {
     let p = Project::new();
     let (file, before, case, test) = if profile == "rust" {
         rust_project(&p);
@@ -394,7 +406,7 @@ esac"#,
         case,
         "--file",
         file,
-        "Add two to non-zero inputs",
+        goal,
     ];
     let mut run = if supervised {
         let mut options = stage("run", "7");
@@ -433,6 +445,7 @@ esac"#,
             Some("Software Engineer" | "Code Reviewer" | "QA Engineer")
         );
         assert_eq!(input.matches(&ub).count(), usize::from(assigned));
+        check_practice(input, practice, &list);
     }
     for role in ["Software Engineer", "Code Reviewer"] {
         let input = requests
@@ -507,5 +520,71 @@ fn ub_mode_cannot_turn_a_failed_case_into_a_pass_or_trigger_side_effects() {
         assert!(!text.contains("PRIVATE_HINT"));
         assert!(!text.contains("quality=passed"));
         assert!(!text.contains("Give each decision one owner"));
+    }
+}
+
+fn check_practice(input: &str, id: &str, list: &str) {
+    let applies = matches!(
+        (id, input.lines().next().unwrap()),
+        ("pstack/tdd", "Software Engineer" | "QA Engineer")
+            | ("pstack/poteto-mode", "Software Engineer")
+            | ("pstack/blast-radius", "Code Reviewer")
+    );
+    assert_eq!(input.matches("Skill pstack/").count(), usize::from(applies));
+    if !applies {
+        return;
+    }
+    assert_eq!(input.matches(&format!("Skill {id} (v1)")).count(), 1);
+    assert!(!input.contains("PRIVATE_CONTENT"));
+    if id == "pstack/tdd" {
+        for rule in [
+            "concrete input",
+            "adjacent cases",
+            "observable failing test",
+            "fix only its cause",
+        ] {
+            assert_eq!(input.matches(rule).count(), 1, "{rule}");
+        }
+        assert!(!input.contains("Change the minimum code"));
+    } else {
+        assert_eq!(input.matches(&skills::content(list, id)).count(), 1);
+    }
+}
+
+#[test]
+fn pstack_panels_are_advice_only_even_on_a_direct_run() {
+    for name in ["interrogate", "arena", "swarm", "reflect", "routine"] {
+        let p = Project::new();
+        node_project(&p);
+        fs::write(p.0.join("src/a.mjs"), BEFORE).unwrap();
+        fs::write(p.0.join("case.mjs"), TEST).unwrap();
+        let out = result(
+            p.cli()
+                .args([
+                    "run",
+                    "--project",
+                    ".",
+                    "--preset",
+                    "default",
+                    "--accept",
+                    "case.mjs",
+                    "--file",
+                    "src/a.mjs",
+                    &format!("{name}: count"),
+                ])
+                .env("CODEX", CHANGE)
+                .env("CLAUDE", "APPROVE"),
+            0,
+        );
+        assert_eq!(
+            out.contains("reason=revisão independente"),
+            name == "interrogate"
+        );
+        assert_eq!(out.contains("status=advice_only"), name != "routine");
+        assert_eq!(out.contains("extra_calls_started=0"), name != "routine");
+        assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
+        for worker in ["codex", "claude"] {
+            assert!(!read(p.0.join(worker)).contains("Skill pstack/"));
+        }
     }
 }

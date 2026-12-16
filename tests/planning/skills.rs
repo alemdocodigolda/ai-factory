@@ -168,18 +168,43 @@ fn skills_reach_only_the_approved_plan_and_qa_workers() {
         .unwrap();
     let proof = digest(&plan);
     let args = with(planned("qa", id, &proof), &["qa=pstack/tdd", "qa=ub-mode"]);
-    let hash = preview(&p, &args);
+    let out = result(p.cli().arg("preview").args(&args), 0);
+    let hash = value(&out, "selection_sha256=");
     result(
-        command(&p, &hash, &args).env(
+        command(&p, hash, &args).env(
             "CODEX",
             "ACCEPTANCE\nimport test from 'node:test'; test('check',()=>{});",
         ),
         0,
     );
     let qa = read(p.0.join("codex"));
-    for id in ["pstack/tdd", "ub-mode"] {
-        assert_eq!(qa.matches(&content(&list, id)).count(), 1);
-    }
+    let tdd = content(&list, "pstack/tdd");
+    let row = out
+        .lines()
+        .find(|line| line.starts_with("skill=pstack/tdd "))
+        .unwrap();
+    let source = list
+        .lines()
+        .find(|line| line.starts_with("pstack/tdd ["))
+        .unwrap();
+    assert!(row.contains(&format!(
+        "shared_with=ub-mode catalogue_{}",
+        source.split_whitespace().last().unwrap()
+    )));
+    let extra = qa
+        .split_once("Skill pstack/tdd (v1)\n")
+        .unwrap()
+        .1
+        .lines()
+        .next()
+        .unwrap();
+    assert_eq!(qa.matches("concrete input").count(), 1);
+    assert!(extra.contains("failure reason") && extra.contains("adjacent cases"));
+    let file = p.0.join("extra.txt");
+    fs::write(&file, extra).unwrap();
+    assert!(row.contains(&format!(" bytes={} sha256={} ", extra.len(), digest(&file))));
+    assert_eq!(qa.matches(&content(&list, "ub-mode")).count(), 1);
+    assert!(!qa.contains(&tdd));
     assert!(!qa.contains(&text));
     assert!(!qa.contains(&content(&list, "ponytail")));
     assert!(qa.contains("Return exactly ACCEPTANCE"));
