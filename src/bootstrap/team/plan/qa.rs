@@ -145,19 +145,27 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
     }
 }
 
+pub(in crate::bootstrap::team) fn scope<'a>(
+    body: &'a str,
+    base: &Files,
+) -> io::Result<(&'a str, Files)> {
+    let mut lines = body.lines();
+    let criterion = lines
+        .next()
+        .and_then(|s| s.strip_prefix("criterion="))
+        .ok_or(Error::other("Critério em falta"))?;
+    let names = lines
+        .map(|s| s.strip_prefix("file="))
+        .collect::<Option<Vec<_>>>()
+        .ok_or(Error::other("Âmbito inválido"))?;
+    require(!names.is_empty(), "Âmbito vazio")?;
+    let selected = scope::select(base, &names)?;
+    Ok((criterion, selected))
+}
+
 impl Plan {
     fn parse(inputs: Inputs, body: &str, digest: String) -> io::Result<Self> {
-        let mut lines = body.lines();
-        let criterion = lines
-            .next()
-            .and_then(|s| s.strip_prefix("criterion="))
-            .ok_or(Error::other("Critério em falta"))?;
-        let names = lines
-            .map(|s| s.strip_prefix("file="))
-            .collect::<Option<Vec<_>>>()
-            .ok_or(Error::other("Âmbito inválido"))?;
-        require(!names.is_empty(), "Âmbito vazio")?;
-        let selected = scope::select(&inputs.base, &names)?;
+        let (criterion, selected) = scope(body, &inputs.base)?;
         let goal = format!("{}\nAcceptance criterion: {criterion}", inputs.issue.goal);
         Ok(Self {
             inputs,

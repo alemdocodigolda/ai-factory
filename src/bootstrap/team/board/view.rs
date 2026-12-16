@@ -123,7 +123,7 @@ fn tests(n: Option<usize>) -> String {
     n.map_or_else(|| "—".into(), |v| v.to_string())
 }
 
-fn choice_labels(choice: &str, t: Label) -> (&'static str, &'static str) {
+pub(super) fn choice_labels(choice: &str, t: Label) -> (&'static str, &'static str) {
     match choice {
         "approve" => (t("Aprovar", "Approve"), t("Aprovada", "Approved")),
         "decline" => (t("Recusar", "Decline"), t("Recusada", "Declined")),
@@ -867,6 +867,7 @@ code,li span{display:block;margin-top:3px}
 .delivery a{font-weight:700;color:#075c47;text-underline-offset:3px}
 .delivery time{font-size:13px}
 .decision p{margin:10px 0;font-size:14px}
+.decision pre{background:#edf0ed;color:#152f2b;padding:12px;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:42vh;overflow:auto;tab-size:4}
 .decision code{overflow-wrap:anywhere;user-select:all}
 .decision details{padding:10px;border:1px solid #dfe5e1;border-radius:8px;margin:6px 0}
 .decision .choices{margin:18px 0;display:flex;flex-wrap:wrap;gap:8px}

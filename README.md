@@ -118,6 +118,8 @@ Expand **Histórico do projeto** or **Project history** to compare attempts acro
 
 The board reads regular reports, optional decisions, stage traces, dated history and usage records up to 64 KiB each in local run and plan directories. To verify a plan link it also checks the local plan, review and acceptance file under the same limit. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
 
+For [separate plan and test reviews](docs/teams.md#review-preparation-in-a-local-session), open the project board with `--interactive`. Review the criterion and permitted files, then inspect the generated test in its own request when available. The private page can display untrusted test code as text. A recorded choice leaves all execution approvals in the terminal.
+
 For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. For [two-step local confirmation](docs/teams.md#decide-in-a-local-board-session), run `factory board --project . --interactive` and keep the temporary URL private. Press Enter to stop. Viewing stays read-only and a decision cannot start delivery.
 
 ### Follow Factory progress
