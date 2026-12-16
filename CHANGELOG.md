@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added separate local decisions for a plan and its generated test in interactive board sessions. Confirmation rechecks local evidence and keeps dispatch and execution approvals in the terminal.
+
 - Added optional two-step local proposal decisions with `factory board --project . --interactive`. Snapshots and watch mode remain read-only.
 
 - Added a read-only Overview tab to the local board. Pending decisions link to the exact plan, generated test, approved question or proposal in Production. Stopped work and records needing inspection stay separate.

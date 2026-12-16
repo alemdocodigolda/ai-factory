@@ -321,6 +321,18 @@ fn bind(bytes: &mut Vec<u8>, field: &[u8]) {
     bytes.extend(field);
 }
 
+pub(super) fn context(
+    root: &Path,
+    revision: &str,
+    stage: &str,
+    profile: Profile,
+    fingerprint: &str,
+) -> io::Result<String> {
+    let mut data = root.as_os_str().as_encoded_bytes().to_vec();
+    data.extend(format!("\0{revision}\0{stage}\0{profile:?}\0{fingerprint}").as_bytes());
+    project::sha256(&data)
+}
+
 impl Selection<'_> {
     fn context(&self) -> io::Result<String> {
         let root = self.root.canonicalize()?;
@@ -329,17 +341,13 @@ impl Selection<'_> {
         } else {
             String::new()
         };
-        let mut data = root.as_os_str().as_encoded_bytes().to_vec();
-        data.extend(
-            format!(
-                "\0{revision}\0{}\0{:?}\0{}",
-                self.stage,
-                self.job.profile(),
-                self.job.fingerprint()?
-            )
-            .as_bytes(),
-        );
-        project::sha256(&data)
+        context(
+            &root,
+            &revision,
+            self.stage,
+            self.job.profile(),
+            &self.job.fingerprint()?,
+        )
     }
 
     fn seal(&self, args: &[OsString], evidence: &[String]) -> io::Result<String> {

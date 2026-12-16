@@ -265,3 +265,6 @@ fn interactive_rechecks_the_current_attempt_and_stops_with_the_session() {
     drop(live);
     assert!(TcpStream::connect(host).is_err());
 }
+
+#[path = "interactive/preparation.rs"]
+mod preparation;

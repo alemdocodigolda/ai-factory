@@ -291,7 +291,7 @@ Use a trusted local machine and start the full project view.
 factory board --project . --lang en --interactive
 ```
 
-Open the temporary URL printed by the command. Treat it as private. It grants access to the local session while the command runs. Avoid shared terminals, browser history sync and recording the address. Press Enter in the terminal to stop. A fresh session uses a different address. The listener binds only to 127.0.0.1. It serves one dashboard and accepts only local decisions for current proposals. It never serves project files.
+Open the temporary URL printed by the command. Treat it as private. It grants access to the local session while the command runs. Avoid shared terminals, browser history sync and recording the address. Press Enter in the terminal to stop. A fresh session uses a different address. The listener binds only to 127.0.0.1. It serves a single dashboard and accepts local decisions for current requests. The page can contain plan details and the generated test as text. The server provides no file browsing.
 
 1. Open **Overview** and follow **View in Production**. Inspect the task, run, reviewer recommendation, Git revision, candidate and patch digests. Check the files as described above.
 2. Select **Approve**, **Decline** or **Request changes**. The second step names the choice, task and run. Focus moves to **Cancel**. Cancel or close the card to leave the choice pending.
@@ -306,6 +306,21 @@ Run `cargo test --frozen --test delivery -- decision::interactive` for the local
 Refresh the same run in Portuguese and English. **Decisões pendentes** and **Pending decisions** should drop from one to zero. The card now shows the choice and disappears when you select **Only what needs me**. Attempt history shows when the proposal was ready and when the operator answered. A new report records `proposal_ready_utc_ms`. A separate private `decision-time.tsv` binds the optional date to the choice, report and run directory. Missing or invalid dates appear as unavailable. Neither date grants permission. Never edit a report to add a date as this would invalidate its decision.
 
 You can record a local decision on a verified proposal even if quality checks are unavailable. A human approval cannot replace the required Rust quality checks. Declining or requesting changes blocks delivery of this run. Start a new run for a revised proposal. The original report keeps `state=review_required`. Delivery still requires the separate reviewed report digest and explicit commit, push and draft PR flags below. That command checks the live issue and revision again and can send code and metadata to GitHub. An existing CLI-only workflow without a recorded decision keeps its original approvals. No local decision confirms publication or merge.
+
+### Review preparation in a local session
+
+Open the [interactive project board](#decide-in-a-local-board-session). In **Overview**, select **View in Production** for a pending plan or generated test. Find the review in the task path. Treat the temporary address and the page as private. Snapshots and watch mode omit the criterion, file list, generated test and preparation controls.
+
+1. For a **Plan**, compare its ID and SHA-256 with the plan you received. Check the criterion and every permitted file. Inspect the recorded worker destinations, selection ID and call limit. A manual stage can have no selection record. The board then marks the selection and limit unknown. These details describe the completed stage. Review the destination, scope and budget of each later stage separately.
+2. Select **Approve**, **Decline** or **Request changes** for that stage. Cancel or close the card to leave it pending. Confirming once records the choice locally and removes the current request. A later **QA** request is independent, even when the plan was approved.
+3. For **QA**, check the matching plan and read the complete test. Compare the digest of `review.txt`, which binds that plan to the test bytes. Treat the test as untrusted text. The board never executes it. Confirm the test decision separately.
+4. To continue, follow [Review a plan and test](#review-a-plan-and-test) in a trusted terminal. Recheck the live issue and the data you can share. A supervised stage still needs its own [preview and selection](preview.md). A board decision neither consumes a dispatch approval nor grants permission to share code, execute tests or deliver a change. After a refusal or a request for changes, revise the work before continuing.
+
+The board rechecks the local source snapshot, plan, test pair and available selection evidence on confirmation. The selection context includes the canonical project path, the recorded revision, the stage, profile and inputs. Changed or conflicting proof requires a fresh review. The board does not query GitHub or infer a new permission from a previous choice. Ending the session expires its address.
+
+One private `decision-plan.txt` and a separate `decision-qa-<attempt>.txt` for each reviewed QA attempt stay in `.factory/<plan>/` until you remove that attempt. These files contain identifiers, the choice and digests. They contain no test code. A second confirmation cannot replace a choice. If a record is damaged or stale, inspect a fresh attempt. Do not edit the evidence to bypass the check.
+
+Run `cargo test --frozen --test delivery -- decision::interactive::preparation` and `node --test checks/board-review.test.cjs` to verify the two review points, cancellation, stale evidence and the terminal boundary without provider calls.
 
 ## Deliver an approved issue run
 

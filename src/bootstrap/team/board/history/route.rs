@@ -24,13 +24,26 @@ pub(super) struct Preparation {
     vacant: bool,
 }
 
-fn review(root: &Path, id: &str, plan: &str, name: &str) -> Option<String> {
+fn acceptance(profile: Profile) -> &'static str {
+    match profile {
+        Profile::Rust => "acceptance.rs",
+        Profile::Node => "acceptance.test.mjs",
+    }
+}
+
+pub(super) fn review(
+    root: &Path,
+    id: &str,
+    plan: &str,
+    profile: Profile,
+) -> Option<(String, String)> {
+    let name = acceptance(profile);
     let (case, _) = read_local(root, id, name).ok()?;
     let (manifest, _) = read_local(root, id, "review.txt").ok()?;
     if qa::manifest(plan, &case).ok()? != manifest {
         return None;
     }
-    sha256(manifest.as_bytes()).ok()
+    Some((sha256(manifest.as_bytes()).ok()?, case))
 }
 
 impl Entry {
@@ -38,13 +51,10 @@ impl Entry {
         let digest = self.events.output.as_deref()?;
         let (text, _) = read_local(root, &self.id, "plan.txt").ok()?;
         let (key, issue) = self.plan_key(&text, digest)?;
-        let name = match profile(&text).ok()? {
-            Profile::Rust => "acceptance.rs",
-            Profile::Node => "acceptance.test.mjs",
-        };
+        let profile = profile(&text).ok()?;
         let dir = crate::bootstrap::team::evidence::run_dir(root, &self.id).ok()?;
-        let vacant = qa::Plan::vacant(&dir.join(name)).is_ok();
-        let review = review(root, &self.id, digest, name);
+        let vacant = qa::Plan::vacant(&dir.join(acceptance(profile))).is_ok();
+        let review = review(root, &self.id, digest, profile).map(|(hash, _)| hash);
         Some(Preparation {
             key,
             issue,
@@ -295,6 +305,11 @@ impl Timeline {
             if let Some((key, label, result)) = item {
                 let steps = entry.steps(t);
                 let id = &entry.id;
+                let result = self
+                    .reviews
+                    .get(id)
+                    .map(|r| r.html(entry, t))
+                    .unwrap_or(result);
                 let path = paths.entry(key.to_owned()).or_insert_with(|| {
                     format!("<h3>{}</h3>", t("Percurso da tarefa", "Task path"))
                 });

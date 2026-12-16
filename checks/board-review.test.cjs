@@ -2,12 +2,13 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 
 // Exercise the real decision handlers with a local stand-in for the proposal panel.
-function panel(lang, status) {
+function panel(lang, status, stage) {
   let toolbar, close, focus, refreshed = 0
   const calls = []
-  const hint = {before(node) { toolbar = node }}
+  const hint = {textContent: 'Review in terminal', before(node) { toolbar = node }}
   const commands = ['approve', 'decline', 'changes'].map(choice => ({
-    dataset: {review: 'factory.Example123 ' + choice + ' proof'},
+    hidden: Boolean(stage),
+    dataset: {review: 'factory.Example123 ' + (stage ? stage + ' ' : '') + choice + ' proof'},
     previousElementSibling: hint,
     querySelector: () => ({textContent: choice})
   }))
@@ -35,7 +36,7 @@ function panel(lang, status) {
   const script = require.resolve(require('node:path').resolve('src/bootstrap/team/board/board-review.js'))
   delete require.cache[script]
   require(script)
-  return {toolbar, calls, close, focus: () => focus, refreshed: () => refreshed}
+  return {toolbar, calls, close, hint, focus: () => focus, refreshed: () => refreshed}
 }
 
 test('cancel and closing the card cancel a pending choice without sending', () => {
@@ -80,4 +81,17 @@ test('an uncertain result offers refresh without replaying a choice', async () =
   ui.focus().onclick()
   assert.equal(ui.calls.length, 1)
   assert.equal(ui.refreshed(), 1)
+})
+
+test('plan and test keep the terminal handoff and cancel independently', async () => {
+  for (const stage of ['plan', 'qa']) {
+    const ui = panel('en', 204, stage)
+    assert.equal(ui.hint.textContent, 'Review in terminal')
+    ui.toolbar.children[1].onclick()
+    ui.focus().onclick()
+    assert.equal(ui.calls.length, 0)
+    ui.toolbar.children[0].onclick()
+    await ui.toolbar.children[2].onclick()
+    assert.equal(ui.calls[0].request.headers['X-Factory-Review'], 'factory.Example123 ' + stage + ' approve proof')
+  }
 })

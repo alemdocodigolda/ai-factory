@@ -112,7 +112,12 @@ pub fn board(args: &[OsString]) -> ExitCode {
     };
     let page = |host: Option<&str>| {
         let mut metrics = metrics::Summary::default();
-        let tasks = report::tasks(opts.root, opts.run, &mut metrics);
+        let mut tasks = report::tasks(opts.root, opts.run, &mut metrics);
+        if opts.run.is_none() {
+            metrics
+                .history
+                .reviews(opts.root, &mut tasks, host.is_some());
+        }
         view::render(tasks, opts.english, opts.watch, metrics, host)
     };
     let result = if opts.interactive {

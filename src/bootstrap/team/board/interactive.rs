@@ -54,11 +54,16 @@ fn request<'a>(head: &'a str, host: &str, path: &str) -> Option<Request<'a>> {
 
 fn confirm(root: &Path, payload: &str) -> bool {
     let parts: Vec<_> = payload.split(' ').collect();
+    // A newer attempt or plan may have replaced the card since this page was opened.
+    let mut metrics = super::metrics::Summary::default();
+    let mut board = report::tasks(root, None, &mut metrics);
+    if let [id, "plan" | "qa", _, _] = parts.as_slice() {
+        metrics.history.reviews(root, &mut board, true);
+        return metrics.history.confirm(root, id, payload).is_ok();
+    }
     let [id, choice, proof] = parts.as_slice() else {
         return false;
     };
-    // A newer attempt or plan may have replaced the card since this page was opened.
-    let board = report::tasks(root, None, &mut Default::default());
     let current = board
         .gates
         .values()

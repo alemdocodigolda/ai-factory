@@ -11,6 +11,71 @@ use super::super::{
 use selection::{Costs, Sample};
 use std::{ffi::OsString, io, path::Path, process::ExitCode};
 
+#[derive(Default)]
+pub(super) struct Selections {
+    keys: std::collections::BTreeMap<String, Vec<String>>,
+}
+
+pub(super) struct Receipt {
+    pub key: String,
+    pub limit: u64,
+    pub digest: String,
+}
+
+impl Selections {
+    pub(super) fn read(root: &Path) -> io::Result<Self> {
+        let mut traces = Self::default();
+        for file in std::fs::read_dir(root.join(".factory"))? {
+            let file = file?.file_name();
+            let Some(key) = file
+                .to_str()
+                .and_then(|f| f.strip_prefix("selection-")?.strip_suffix(".tsv"))
+            else {
+                continue;
+            };
+            let Ok(text) = selection::record(root, key) else {
+                continue;
+            };
+            if let Ok(trace) = field(&text, "trace") {
+                traces
+                    .keys
+                    .entry(trace.to_owned())
+                    .or_default()
+                    .push(key.to_owned());
+            }
+        }
+        Ok(traces)
+    }
+
+    pub(super) fn for_trace(
+        &self,
+        root: &Path,
+        trace: &str,
+        context: &str,
+        profile: super::super::Profile,
+    ) -> io::Result<Option<Receipt>> {
+        let Some(keys) = self.keys.get(trace) else {
+            return Ok(None);
+        };
+        let [key] = keys.as_slice() else {
+            return Err(io::Error::other("selection"));
+        };
+        let text = selection::record(root, key)?;
+        let sample = selection::read(root, key, &text)?;
+        require(
+            field(&text, "trace")? == trace
+                && sample.context[0] == context
+                && sample.profile == format!("{profile:?}"),
+            "selection",
+        )?;
+        Ok(Some(Receipt {
+            key: key.clone(),
+            limit: sample.limit,
+            digest: super::super::project::sha256(text.as_bytes())?,
+        }))
+    }
+}
+
 struct ResultCheck {
     state: &'static str,
     quality: &'static str,

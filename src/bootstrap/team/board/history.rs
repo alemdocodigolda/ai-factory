@@ -1,4 +1,5 @@
 mod events;
+mod preparation;
 mod route;
 pub(super) mod view;
 
@@ -22,6 +23,7 @@ pub(super) struct Timeline {
     project: OnceCell<String>,
     entries: Vec<Entry>,
     gaps: BTreeSet<String>,
+    reviews: BTreeMap<String, preparation::Review>,
 }
 
 struct Entry {
