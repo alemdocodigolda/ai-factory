@@ -1,7 +1,8 @@
 use super::{
     decision::Response,
     progress,
-    report::{Acceptance, Attempt, Quality, State},
+    queue::Entry,
+    report::{Acceptance, Attempt, Board, Quality, State},
 };
 
 pub(super) type Label = fn(&'static str, &'static str) -> &'static str;
@@ -350,11 +351,43 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
     )
 }
 
+fn issue_title(number: i32, title: Option<&str>, t: Label) -> String {
+    let task = format!("{} #{number}", t("Tarefa", "Task"));
+    let Some(title) = title else { return task };
+    let escaped = title
+        .replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;");
+    format!("{task} · {escaped}")
+}
+
+fn queued_card(entry: &Entry, t: Label) -> String {
+    let title = issue_title(entry.issue, entry.title.as_deref(), t);
+    let label = t("Na fila", "Queued");
+    let hint = t("Sem tentativa registada", "No attempt recorded");
+    format!(
+        r#"<article data-state="queued" data-attempts="0">
+    <button class="card" aria-haspopup="dialog">
+      <small>{label}</small><strong>{title}</strong><span class="stage">{hint}</span>
+      <span class="more">{} <span aria-hidden="true">↗</span></span>
+    </button>
+    <dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
+    <small>{label}</small><h2>{title}</h2><p class="next">{hint}</p><p class="stage">{}</p></dialog>
+    </article>"#,
+        t("Ver detalhes", "View details"),
+        t("Fechar", "Close"),
+        t(
+            "A fila é local. Inicia o trabalho na CLI quando estiver autorizado.",
+            "The queue is local. Start work in the CLI when authorised."
+        )
+    )
+}
+
 fn card(runs: &[Attempt], t: Label) -> String {
     let run = &runs[0];
     let (state, label, next) = presentation(run, t);
     let title = match run.issue {
-        Some(number) => format!("{} #{number}", t("Tarefa", "Task")),
+        Some(number) => issue_title(number, run.title.as_deref(), t),
         None => run.id.clone(),
     };
     let passed = tests(run.candidate.or(run.base));
@@ -382,7 +415,7 @@ fn card(runs: &[Attempt], t: Label) -> String {
     )
 }
 
-fn lanes(tasks: &[Vec<Attempt>], t: Label) -> String {
+fn lanes(tasks: &[Vec<Attempt>], queued: &[Entry], t: Label) -> String {
     let headings = [
         t("Por fazer", "To do"),
         t("Em execução", "In progress"),
@@ -398,14 +431,15 @@ fn lanes(tasks: &[Vec<Attempt>], t: Label) -> String {
     ];
     headings.iter().enumerate().map(|(i,name)| {
         let items: Vec<_> = tasks.iter().filter(|runs| column(position(&runs[0]))==i).collect();
-        let count = items.len();
-        let content: String = items.iter().map(|r| card(r,t)).collect();
+        let waiting = if i == 0 { queued } else { &[] };
+        let count = items.len() + waiting.len();
+        let content: String = items.iter().map(|r| card(r,t)).chain(waiting.iter().map(|e| queued_card(e,t))).collect();
         format!(r#"<section><h2><i></i>{name} <span>{count}</span></h2>{content}<p class="empty">{}</p></section>"#, t("Sem tarefas","No tasks"))
     }).collect()
 }
 
 pub(super) fn render(
-    tasks: Vec<Vec<Attempt>>,
+    Board { tasks, queued }: Board,
     english: bool,
     watch: bool,
     metrics: super::metrics::Summary,
@@ -428,7 +462,8 @@ pub(super) fn render(
     let stopped = count(Position::Stopped);
     let inspect = count(Position::Inspect);
     let attention = pending + stopped + inspect;
-    let summary = if tasks.is_empty() {
+    let total = tasks.len() + queued.len();
+    let summary = if total == 0 {
         t(
             "Sem registos disponíveis. Verifica o projeto ou inicia uma tarefa na CLI.",
             "No records available. Check the project or start a task in the CLI.",
@@ -437,7 +472,7 @@ pub(super) fn render(
     } else {
         format!(
             "{} {} · {} {}",
-            tasks.len(),
+            total,
             t("no quadro", "on the board"),
             attention,
             t(
@@ -469,14 +504,15 @@ pub(super) fn render(
 <main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p>
 <p class="counts"><span>{} <b>{pending}</b></span><span>{} <b>{stopped}</b></span><span>{} <b>{inspect}</b></span></p>
 </div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
-{progress}{insights}{history}<div class="lanes">{}</div><footer>{}</footer></main>
+{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         progress::STYLE,
         t("Decisões pendentes", "Pending decisions"),
         t("Interrompidas", "Stopped"),
         t("Verificar registos", "Check evidence"),
         t("Só o que precisa de mim", "Only what needs me"),
-        lanes(&tasks, t),
+        t("Produção", "Production"),
+        lanes(&tasks, &queued, t),
         t(
             "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
             "Read only · Last local state. Later decisions and GitHub merges may not appear here."
@@ -533,6 +569,7 @@ button:focus-visible{outline:3px solid #276ad3;outline-offset:3px}
 #focus b{background:#fff0d4;color:#8d4900;margin-left:6px}
 #focus[aria-pressed=true]{background:#173830;color:#fff}
 .lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.production{font-size:20px;letter-spacing:-.4px;margin:26px 0 12px}
 section{--c:#52665e;--bg:#e1e7e3;border-top:3px solid var(--c);padding:16px 12px 24px;background:#edf0ed;border-radius:10px;min-height:44vh}
 section:nth-child(2){--c:#2856ae;--bg:#e1ebfe}
 section:nth-child(3){--c:#925000;--bg:#ffedd2}

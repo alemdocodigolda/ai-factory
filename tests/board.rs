@@ -1,6 +1,8 @@
 use std::{fs, os::unix::fs::symlink, path::PathBuf, process::Command};
 
 const ID: &str = "factory.Example123";
+#[path = "board/queue.rs"]
+mod queue;
 const BASE: &str = "profile=Rust\nengineer=dev codex OpenAI\nreviewer=judge claude Anthropic\nbase_passed=83\nbase_satisfied=false\ndispatch=engineer\n";
 
 struct Project(PathBuf);
@@ -504,6 +506,7 @@ fn watch_publishes_changes_privately_and_stops_on_enter() {
     let project = workspace.0.join("selected");
     fs::create_dir(&project).unwrap();
     fs::rename(workspace.0.join(".factory"), project.join(".factory")).unwrap();
+    queue::write(&project, "team/tool\t42\tRever totais\n");
     let mut child = Command::new(env!("CARGO_BIN_EXE_factory"))
         .current_dir(&workspace.0)
         .args(["board", "--project", "selected", "--watch"])
@@ -523,6 +526,7 @@ fn watch_publishes_changes_privately_and_stops_on_enter() {
     let page = PathBuf::from(line.trim());
     let initial = fs::read_to_string(&page).unwrap();
     assert!(initial.contains("data-watch=\"true\"") && initial.contains("data-state=\"running\""));
+    assert!(initial.contains("data-state=\"queued\"") && initial.contains("Rever totais"));
     let wait_for = |expected: &str| {
         let deadline = Instant::now() + Duration::from_secs(8);
         while !fs::read_to_string(&page).unwrap().contains(expected) {
@@ -532,10 +536,14 @@ fn watch_publishes_changes_privately_and_stops_on_enter() {
     };
     fs::write(
         project.join(".factory").join(ID).join("report.txt"),
-        format!("{BASE}state=failed\n"),
+        format!("{BASE}repository=team/tool\nissue=42\nstate=failed\n"),
     )
     .unwrap();
     wait_for("data-state=\"failed\"");
+    let started = fs::read_to_string(&page).unwrap();
+    assert!(started.contains("Rever totais") && !started.contains("data-state=\"queued\""));
+    queue::write(&project, "team/tool\t42\tRever totais mensais\n");
+    wait_for("Rever totais mensais");
     fs::write(
         project.join(".factory").join(ID).join("report.txt"),
         format!("task=factory version\nagent=codex\nprovider=OpenAI\nbase_sha256={}\nbase_passed=5\nbase_satisfied=true\nautomatic_feedback=already_satisfied\nstate=already_satisfied\n", "a".repeat(64)),

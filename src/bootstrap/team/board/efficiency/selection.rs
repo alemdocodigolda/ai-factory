@@ -1,9 +1,6 @@
 use super::super::super::{
     super::AGENTS,
-    evidence::{
-        bounded, digest, field, open_regular, profile, read_local, require, valid_digest,
-        validate_id,
-    },
+    evidence::{digest, field, profile, read_local, require, valid_digest, validate_id},
     project::sha256,
     roles::ROLES,
     stages::{
@@ -13,10 +10,8 @@ use super::super::super::{
 };
 use std::{
     collections::BTreeMap,
-    fs::File,
     io::{self, Error},
     iter::Peekable,
-    os::unix::fs::MetadataExt,
     path::Path,
     str::Lines,
 };
@@ -32,18 +27,7 @@ fn take<'a>(rows: &mut Rows<'a>, name: &str) -> io::Result<&'a str> {
 
 pub(super) fn record(root: &Path, key: &str) -> io::Result<String> {
     require(valid_digest(key), INVALID)?;
-    let dir = root.join(".factory");
-    require(
-        super::super::project_dir(root) && super::super::project_dir(&dir),
-        INVALID,
-    )?;
-    let path = dir.join(format!("selection-{key}.tsv"));
-    let file = open_regular(&path, File::options().read(true))?;
-    require(file.metadata()?.mode() & 0o077 == 0, INVALID)?;
-    let text = bounded(&file, 65536)?;
-    text.ends_with('\n')
-        .then_some(text)
-        .ok_or(Error::other(INVALID))
+    super::super::private_record(root, &format!("selection-{key}.tsv"), INVALID)
 }
 
 #[derive(PartialEq)]
