@@ -1,12 +1,14 @@
 #[path = "local/qa.rs"]
 mod qa;
+#[path = "local/verify.rs"]
+pub(super) mod verify;
 
 use super::{
     selection::{command, preview, record, result, stage, value},
     *,
 };
 
-const TASK: &str = ".factory/tasks/81.txt";
+pub(super) const TASK: &str = ".factory/tasks/81.txt";
 const CONTENT: &str = "title=Private title\ngoal=Allow counting\nCA-01=Private condition\n";
 const PLAN: [&str; 8] = [
     "--project",
@@ -19,7 +21,7 @@ const PLAN: [&str; 8] = [
     "81",
 ];
 
-fn git(p: &Project, args: &[&str]) -> String {
+pub(super) fn git(p: &Project, args: &[&str]) -> String {
     result(
         Command::new("/usr/bin/git")
             .current_dir(&p.0)
@@ -32,7 +34,7 @@ fn git(p: &Project, args: &[&str]) -> String {
     )
 }
 
-fn repo() -> Project {
+pub(super) fn repo() -> Project {
     let p = Project::new();
     p.stub("git", r#"exec /usr/bin/git "$@""#);
     p.stub("gh", r#"echo called >> "$HOME/github"; exit 1"#);

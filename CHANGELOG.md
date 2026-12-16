@@ -30,6 +30,8 @@
 
 - Added `factory compare --project` for two explicitly selected local attempts. It reconciles dispatches, timings and evidenced costs, flags regressions and keeps human acceptance separate.
 
+- Extended `factory qa verify` to check a reviewed Rust or Node test against every numbered criterion in a private local task. It runs the approved reference and variants in disposable copies without contacting GitHub or AI providers.
+
 - Added QA generation for reviewed local plans. One QA worker can receive the selected sources and prepare a private test for separate review. Generation never runs the test or contacts GitHub for local tasks.
 
 - Added `factory plan --local-task <id>` and supervised `preview plan` and `select` for private Rust and Node tasks. The plan binds the criterion and existing paths to the reviewed checkout and task version. No GitHub origin is required.

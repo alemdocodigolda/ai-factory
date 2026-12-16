@@ -137,6 +137,16 @@ esac"#);
         (plan.parent().unwrap().to_owned(), digest(plan))
     }
 
+    fn verify(&self, dir: &Path, approval: &str, hash: &str) -> Command {
+        let mut cmd = self.cli();
+        cmd.args(["qa", "verify", "--project", ".", "--plan"])
+            .arg(dir.file_name().unwrap())
+            .args(["--approve", approval, "--case"])
+            .arg(dir.join("case.txt"))
+            .args(["--approve-case", hash]);
+        cmd
+    }
+
     fn stage(&self, step: &str, team: [&str; 2], dir: &Path) -> Command {
         let mut cmd = self.cli();
         cmd.args([step, "--project", "."])
@@ -561,13 +571,8 @@ fn verify_lists_every_criterion_and_rejects_stale_or_unapproved_inputs() {
     let header = format!("review_sha256={approval}\n");
     fs::write(&case, &header).unwrap();
     let verify = |hash: &str| {
-        let mut cmd = p.cli();
-        cmd.env("GOAL", goal)
-            .args(["qa", "verify", "--project", ".", "--plan"])
-            .arg(dir.file_name().unwrap())
-            .args(["--approve", &approval, "--case"])
-            .arg(&case)
-            .args(["--approve-case", hash]);
+        let mut cmd = p.verify(dir, &approval, hash);
+        cmd.env("GOAL", goal);
         cmd
     };
     let hash = digest(&case);

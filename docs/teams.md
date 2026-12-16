@@ -250,7 +250,7 @@ shasum -a 256 ".factory/$plan/plan.txt" ".factory/$plan/acceptance.rs"
 shasum -a 256 ".factory/$plan/review.txt"
 ```
 
-Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. For a local task, stop after this review. Execution, variant checks and delivery are unavailable for local plans.
+Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. For a local task, you can now [verify the criteria](#verify-the-acceptance-criteria) with a separately approved case sheet. This does not start implementation or delivery.
 
 For a GitHub issue, only after approving **both** the plan and the test, run
 
@@ -265,9 +265,12 @@ If anything changes, an artifact is incomplete or a test is unsuitable, stop and
 
 ## Verify the acceptance criteria
 
-After reviewing the plan and the independent test, use `factory qa verify` to check which known defects that test detects. This optional step reads the current GitHub issue with `gh` and verifies the reviewed digests. It makes no AI calls. It runs only the approved acceptance test in disposable copies. An existing suite failure cannot demonstrate that the independent test caught a defect.
+After reviewing the plan and the independent test, use `factory qa verify` to check which known defects that test detects. This optional step verifies the reviewed digests and runs only the approved acceptance test in disposable copies. It makes no AI calls and leaves your working files untouched. An existing suite failure cannot demonstrate that the independent test caught a defect.
 
-Use one line per criterion in the issue, for example `- CA-01 · Reject late startup` under `## Acceptance`. The two-digit identifiers come from the issue bound to the reviewed plan by its goal digest. The Product summary can cover several criteria. Older plans and the manual `run --accept` flow remain usable. A goal without numbered criteria cannot earn a verified result.
+- For a local plan, keep the original plan directory, task, HEAD and project files intact. Verification reads every numbered criterion from the [private task](#check-a-private-local-task) bound to that plan. It needs no remote or `gh`. A changed task requires a new plan and review.
+- For a GitHub plan, verification reloads the issue with `gh` and checks its goal digest. Use one line per criterion, for example `- CA-01 · Reject late startup` under `## Acceptance`. Use two-digit IDs. A goal without numbered criteria cannot earn a verified result.
+
+The Product summary, generated test and case sheet cannot choose which criteria count. Older plans and the manual `run --accept` flow remain usable.
 
 Prepare a private UTF-8 case sheet with LF line endings. On the first line put the SHA-256 of the approved `review.txt`. For each criterion, give the concrete input, the one-based line of the assertion in the reviewed test, the expected observable result and the faulty replacement. Use complete `FILE` blocks for paths already selected by the plan. Omit a case if the test lacks the required assertion. Keep all private values out of the issue.
 
@@ -304,11 +307,11 @@ Match the summary digests and criterion IDs to the private sheet. The command le
 
 Use standard Rust assertions and Node's strict assertions with a stack trace. A diagnostic location cannot prove that the declared input and expected outcome are meaningful. Check the assertion and both versions yourself. Each isolated probe has the existing 90-second limit.
 
-To reproduce the two-second boundary on macOS, build the release binary and put a working Node 24 on PATH. The host test uses simulated GitHub and AI clients with real Rust and Node checks. It models elapsed time as a fixed input to avoid scheduling noise.
+To reproduce the checks on macOS, build the release binary and put Node 24 on PATH. The host tests use real Rust and Node checks with simulated clients. The local example approves a 2,000 ms reference and two variants. A 3,000 ms limit wrongly accepts 2,500 ms (CA-01). A 1,000 ms limit wrongly rejects 2,000 ms (CA-02). Both criteria should be `verified`. Omitting the second variant leaves CA-02 `unverified` and returns 1.
 
 ```sh
 CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qa_host.rs -o target/qa-host
-./target/qa-host host_qa_deadline_in_rust_and_node
+./target/qa-host host_qa_deadline_in_rust_and_node host_qa_local_criteria_in_rust_and_node
 ```
 
 ## Record a proposal decision

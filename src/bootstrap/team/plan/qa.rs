@@ -114,7 +114,7 @@ impl Record {
         self.bind(Inputs::local(root, self.profile, task)?)
     }
 
-    fn generation(&self, root: &Path, id: &str) -> io::Result<Plan> {
+    fn for_qa(&self, root: &Path, id: &str) -> io::Result<Plan> {
         if self.is_local() {
             self.local(root, id).map_err(stops::invalid)
         } else {
@@ -185,7 +185,7 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
             record.approve(approval)?;
             let qa = member(&members, "qa")?;
             record
-                .generation(root, id)?
+                .for_qa(root, id)?
                 .generate(root, &record.path, qa, None)
         }
         Step::Run { protected } => {
@@ -407,6 +407,7 @@ mod tests {
         data.task = super::super::Task::Local {
             id: "42".into(),
             goal: "Count names".into(),
+            criteria: vec!["CA-01".into()],
             proof: "local_task=local:42\n".into(),
         };
         let plan = Plan::parse(data, "criterion=Count\nfile=src/a.mjs\n", String::new()).unwrap();
