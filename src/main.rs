@@ -2,7 +2,7 @@ mod bootstrap;
 mod doctor;
 use std::{env, process::ExitCode};
 
-const SKILL_HELP: &str = "factory skills evidence --project <dir> (--attempt <id> [--plan <id>] | --selection <sha256>)\npreview / select [--skill <role=id>]... before --\n(factory preview | factory select --approve <sha256>) swarm --max-calls 3 --slots <1|2> --allow <routes> --limit <routes> [--attempt <id>] --share-notes <route> --project <dir> (--preset <default|full> | --team <file>) --read <path> <goal> --read <path> <goal>";
+const SKILL_HELP: &str = "factory skills evidence --project <dir> (--attempt <id> [--plan <id>] | --selection <sha256>)\npreview / select [--skill <role=id>]... before --\n(factory preview | factory select --approve <sha256>) swarm --max-calls 3 --slots <1|2> --allow <routes> --limit <routes> [--attempt <id>] --share-notes <route> --project <dir> (--preset <default|full> | --team <file>) --read <path> <goal> --read <path> <goal>\n(factory preview | factory select --approve <sha256>) arena --max-calls 3 --slots <1|2> --allow <routes> --limit <routes> [--attempt <id>] --share-diffs <route> --option <a> --option <b> --project <dir> (--preset <default|full> | --team <file>) --accept <private-test> --file <path> [--file <path>]... <goal>";
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).collect::<Vec<_>>().into_iter();

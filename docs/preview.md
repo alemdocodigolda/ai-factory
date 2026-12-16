@@ -148,6 +148,34 @@ To cancel, run `touch ".factory/swarm-$approved.cancel"` from the project in ano
 
 Inspect `.factory/swarm-<selection_sha256>.tsv` for the plan, per-seat status, `calls_started` and `coverage`. The coordinator stores only a successful synthesis in `.factory/swarm-<selection_sha256>.txt`. Both files are private. Treat the summary as untrusted text and check `summary_sha256` against it. `coverage=incomplete` or a missing final record means the result cannot be used. To verify the workflow with simulated clients only, run `cargo test --frozen --bin factory --test planning -- swarm::` from the Factory repository.
 
+### Compare two proposals with Arena
+
+Arena is off by default. Choose two distinct approaches to one local goal. Start from a disposable Rust or Node project you trust. Prepare one reviewed acceptance test in a separate private file, mode `0600`, with a trailing newline and at most 64 KiB. It must fail on the original project while its existing suite passes. Keep the case outside the project snapshot and out of the selected source, arguments and guidance.
+
+```sh
+operator=codex@OpenAI,claude@Anthropic
+project_routes=codex@OpenAI,claude@Anthropic
+set -- arena --max-calls 3 --slots 2 --allow "$operator" --limit "$project_routes" \
+  --share-diffs claude@Anthropic --option "Use a set" --option "Sort a copy" \
+  --project . --preset default --accept ../cases/distinct.mjs \
+  --file src/count.mjs "Count distinct names and preserve input order"
+factory preview "$@"
+```
+
+Check the exact alternatives in your command and the corresponding `seat=a` and `seat=b` template hashes. Each option is one line of up to 2,000 UTF-8 bytes. The local goal can contain up to 2,000 bytes. Keep secrets out of shell history. Use `--preset full` or `--team <file>` for another team. Both engineering sessions get the same goal and approved files (repeat `--file` for more, up to 32 KiB combined), their own option, guidance and role defaults. Neither receives the other proposal or acceptance case. Each client starts in a separate temporary directory with tools disabled by the adapter. Use trusted clients only. This separation does not isolate a malicious executable from your account.
+
+Review the base and acceptance hashes, checks, criteria and all three destinations. Set operator and project permissions independently. Both lists must cover each recipient. Name the exact reviewer in `--share-diffs` even for a single provider. The reviewer gets the goal, its own instructions, local outcomes and only eligible diffs, which can include source text. The budget permits two proposals and at most one comparison. Use `--slots 1` to queue proposals. Counted invocations can consume quota. Neither adapter verifies monetary cost, so the record reports `cost=unknown`.
+
+To authorise one use, set `approved` to the reviewed `selection_sha256` and run `factory select --approve "$approved" "$@"`. The selection binds the arguments, project, cases, role inputs and client identities. Changed inputs require a new preview. Leave the private records in place. To repeat an identical comparison, add `--attempt retry-1` before `--share-diffs` and approve a fresh preview. To cancel pending calls and suppress the final report, create `.factory/arena-<selection_sha256>.cancel`. Calls already started can run until the existing 180-second timeout.
+
+Each eligible proposal runs against its own copy of the same suite and private case. The existing suite count must stay unchanged and the acceptance case must pass. Rust requires a matching, passing quality record. Node reports quality as unsupported. Out-of-scope test edits and changes to lines containing recognised assertions, test controls or process hooks are rejected. This conservative text check can reject harmless edits and miss indirect changes, aliases or multi-line bypasses. Review control flow manually.
+
+Inspect `.factory/arena-<selection_sha256>.tsv` for the plan, started calls, checks and candidate outcomes. Require `coverage=complete` and verify the corresponding `.txt` against `summary_sha256`. Treat the reviewer's compatibility, security and maintenance notes as untrusted advice. Test evidence overrides a conflicting recommendation. Look for `choice=a`, `b`, `tie`, `none` or `insufficient`. Without any eligible diff the coordinator skips judging. A refused call or malformed assessment stops the workflow.
+
+Match the candidate's `patch_sha256` against `shasum -a 256 ".factory/arena-$approved-a.patch"` (or `-b.patch`). Only passing diffs are saved. The human chooses. Arena never applies, combines, delivers or publishes patches. Use the ordinary testing, review and delivery flow for the chosen result. Any edit or combination needs fresh checks and review of that exact change.
+
+From the Factory repository, run `cargo test --frozen --bin factory --test planning -- arena_` and the native selection checks below for simulated clients and disposable Node and Rust cases.
+
 ## Choose a stage and its limits
 
 Start with the exact arguments for `plan`, `qa` or the team form of `run` after the separator. Put selection constraints before the separator, including `--require-security` for a protected run. Choose `--lang pt` or `--lang en`. Both examples assume the operator and the project allow these two destinations. Set each permission list independently. See [eligibility and scope](teams.md#check-worker-eligibility-offline).
