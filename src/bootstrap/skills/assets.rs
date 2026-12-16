@@ -55,7 +55,7 @@ pub(super) const SKILLS: &[Skill] = &[
     },
     Skill {
         id: "pstack/arena",
-        policy: "[coordinator-unavailable] default=no roles=architect,reviewer trigger=alternative-designs requires=coordinator,isolated-candidates",
+        policy: "[coordinator-opt-in] default=no roles=engineer,reviewer trigger=alternative-designs requires=coordinator,isolated-candidates",
         instructions: "Fix the constraints and evaluation criteria first. Compare independent candidates against identical cases. Explain the selection, account for trade-offs and verify the combined result.",
         reference: None,
     },

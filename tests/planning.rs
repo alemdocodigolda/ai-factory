@@ -1,5 +1,7 @@
 #[path = "planning/align.rs"]
 mod align;
+#[path = "planning/arena.rs"]
+mod arena;
 #[path = "planning/preview.rs"]
 mod preview;
 #[path = "planning/pstack.rs"]

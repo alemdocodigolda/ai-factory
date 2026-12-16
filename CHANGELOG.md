@@ -30,6 +30,8 @@
 
 - Added `factory preview swarm` and a separate single-use selection for two isolated read-only assignments and one synthesis. The operator chooses one or two concurrent slots and approves the destinations. A private record shows started calls and incomplete coverage.
 
+- Added `factory preview arena` and a separate approval to compare two proposals on the same isolated tests. Eligible diffs carry hashes for human review. Arena starts at most three clients and never applies a proposal.
+
 - Added `factory skills list` to inspect the built-in Ponytail full, UB Mode and pstack inventory offline. It verifies the catalogue before displaying instructions, availability and source notices.
 
 - Added `factory discover --project <dir>` for a read-only inventory of existing projects. It points to instructions, observed project conventions, possible execution profiles and decisions that need human review.

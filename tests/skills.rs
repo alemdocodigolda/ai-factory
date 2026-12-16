@@ -50,8 +50,8 @@ fn skills_are_independent_of_home_project_and_tools() {
     );
     for (status, count) in [
         ("[portable]", 6),
-        ("[coordinator-unavailable]", 3),
-        ("[coordinator-opt-in]", 1),
+        ("[coordinator-unavailable]", 2),
+        ("[coordinator-opt-in]", 2),
         ("[host-unavailable]", 4),
         ("[unsupported]", 42),
     ] {
@@ -95,7 +95,7 @@ fn skills_are_independent_of_home_project_and_tools() {
         "pstack/poteto-mode [portable] default=no",
         "pstack/blast-radius [portable] default=no",
         "pstack/interrogate [coordinator-unavailable]",
-        "pstack/arena [coordinator-unavailable]",
+        "pstack/arena [coordinator-opt-in] default=no roles=engineer,reviewer",
         "pstack/swarm [coordinator-opt-in] default=no roles=engineer,reviewer",
         "pstack/reflect [coordinator-unavailable]",
         "pstack/setup-pstack [host-unavailable]",

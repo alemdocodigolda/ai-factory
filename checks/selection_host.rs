@@ -1,3 +1,5 @@
+#[path = "arena_host.rs"]
+mod arena_host;
 use super::selection::{command, plan, planned, preview, project, record, result, stage, value};
 use super::*;
 
