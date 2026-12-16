@@ -53,6 +53,29 @@ Use the same arguments for [the separate selection approval](#approve-one-select
 
 Run `cargo test --frozen --test planning align::` with simulated clients. The native `selection_host::` tests below also verify that custom role instructions reach both workers and the proposal still requires human review.
 
+## Send reviewed skills to one worker
+
+Inspect [the built-in catalogue](skills.md) with `factory skills list`. Pick portable instructions for an active role in the current stage. Both `preview` and `select` accept repeated `--skill role=id` options before the separator. Omitting them sends no skills. The `--defaults` option applies only to model choices.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+factory preview run --lang en --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults \
+  --skill engineer=ponytail --skill engineer=ub-mode \
+  --skill reviewer=pstack/blast-radius -- \
+  --project . --preset default --accept case.mjs --file src/a.mjs "Count names"
+```
+
+The engineer receives Ponytail full followed by UB Mode. Only the reviewer receives the impact review instructions. For planning use `--skill architect=pstack/architect`. For QA use `--skill qa=pstack/tdd`. Each stage needs its own review and approval.
+
+Check the role, worker, destination, call ceiling and reason in the preview. Match the ID, Factory adaptation version and SHA-256 with the catalogue. `bytes` counts the instruction and any embedded reference. `skill_bytes` counts the full UTF-8 block, including headings, separators and the reminder about permissions. It must fit 2,048 bytes per worker. Project notes keep their separate 300-byte limit.
+
+The first occurrence determines order within each role. Repeating the same ID for that role sends one copy. Only one version exists per ID. Unknown or conflicting variants such as `ponytail@lite`, unavailable workflows, inactive roles and mismatched roles produce `invalid_skill`. An oversized block produces `skill_limit`. Neither case yields an approval digest. No text is truncated.
+
+[Approve the selection](#approve-one-selection) with the exact preview arguments, including any repeated flags. The digest covers the effective text, references, order and recipient. A change requires fresh review. Skills grant no tools, file access or publication rights. Reply formats and separate plan, test and delivery decisions still apply.
+
+Run `cargo test --frozen --bin factory --test planning skills` for the synthetic fixtures. Neither provider is contacted.
+
 ## Choose a stage and its limits
 
 Start with the exact arguments for `plan`, `qa` or the team form of `run` after the separator. Put selection constraints before the separator, including `--require-security` for a protected run. Choose `--lang pt` or `--lang en`. Both examples assume the operator and the project allow these two destinations. Set each permission list independently. See [eligibility and scope](teams.md#check-worker-eligibility-offline).

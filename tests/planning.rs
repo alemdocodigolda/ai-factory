@@ -4,6 +4,8 @@ mod align;
 mod preview;
 #[path = "planning/selection.rs"]
 mod selection;
+#[path = "planning/skills.rs"]
+mod skills;
 
 use std::{
     fs,
