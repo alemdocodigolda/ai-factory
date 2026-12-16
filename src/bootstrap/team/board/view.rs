@@ -1,11 +1,10 @@
 use super::{
     decision::Response,
+    inbox::Gate,
     progress,
-    queue::Entry,
     receipt::Delivery,
     report::{Acceptance, Attempt, Board, Quality, State},
 };
-use std::collections::BTreeMap;
 
 pub(super) type Label = fn(&'static str, &'static str) -> &'static str;
 
@@ -27,6 +26,7 @@ fn position(run: &Attempt) -> Position {
         (State::Failed, _) => Position::Stopped,
         (State::Done, _) => Position::Done,
         (State::Review, Some(Response::Recorded(choice, _))) => Position::Decided(choice),
+        (State::Review, Some(Response::Delivered)) => Position::Done,
         (State::Review, Some(Response::Pending(_))) => Position::Decision,
         (State::Review | State::Unknown, _) => Position::Inspect,
     }
@@ -239,6 +239,7 @@ fn human_review(run: &Attempt, t: Label) -> String {
     };
     let id = &run.id;
     let action = match &review.response {
+        Response::Delivered | Response::Superseded => return String::new(),
         Response::Pending(options) => {
             let commands:String = options.iter().map(|(choice, token)| {
                 let label = choice_labels(choice,t).0;
@@ -380,7 +381,14 @@ pub(super) fn presentation(run: &Attempt, t: Label) -> (&'static str, &'static s
     (state, title, hint)
 }
 
-fn details(runs: &[Attempt], t: Label, title: &str, next: &str, path: &str) -> String {
+fn details(
+    runs: &[Attempt],
+    t: Label,
+    title: &str,
+    next: &str,
+    path: &str,
+    gate: Option<&Gate>,
+) -> String {
     let run = &runs[0];
     let delivery = run
         .review
@@ -408,11 +416,12 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str, path: &str) -> S
         .collect();
     format!(
         r#"<dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
-    <small>{}</small><h2>{title}</h2><p class="next">{next}</p>{delivery}{}
+    <small>{}</small><h2>{title}</h2>{}<p class="next">{next}</p>{delivery}{}
     <h3>{}</h3><dl>{stats}</dl><h3>{}</h3><dl>{quality}</dl>
     <h3>{}</h3><ol>{}</ol>{path}</dialog>"#,
         t("Fechar", "Close"),
         t("Detalhes da tarefa", "Task details"),
+        gate.map(|g| g.detail(t)).unwrap_or_default(),
         human_review(run, t),
         t("Última execução", "Latest run"),
         t("Qualidade", "Quality"),
@@ -431,8 +440,7 @@ fn issue_title(number: i32, title: Option<&str>, t: Label) -> String {
     format!("{task} · {escaped}")
 }
 
-fn queued_card(entry: &Entry, path: Option<&String>, t: Label) -> String {
-    let title = issue_title(entry.issue, entry.title.as_deref(), t);
+fn queued_card(title: &str, path: Option<&String>, gate: Option<&Gate>, t: Label) -> String {
     let (label, hint, more) = match path {
         Some(steps) => (
             t("Preparação", "Preparation"),
@@ -451,6 +459,10 @@ fn queued_card(entry: &Entry, path: Option<&String>, t: Label) -> String {
             ),
         ),
     };
+    let hint = gate.map_or(hint, |g| g.action(t));
+    let detail = gate
+        .map(|g| g.detail(t))
+        .unwrap_or_else(|| format!(r#"<p class="next">{hint}</p>"#));
     format!(
         r#"<article data-state="queued" data-attempts="0">
     <button class="card" aria-haspopup="dialog">
@@ -458,20 +470,17 @@ fn queued_card(entry: &Entry, path: Option<&String>, t: Label) -> String {
       <span class="more">{} <span aria-hidden="true">↗</span></span>
     </button>
     <dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
-    <small>{label}</small><h2>{title}</h2><p class="next">{hint}</p>{more}</dialog>
+    <small>{label}</small><h2>{title}</h2>{detail}{more}</dialog>
     </article>"#,
         t("Ver detalhes", "View details"),
         t("Fechar", "Close"),
     )
 }
 
-fn card(runs: &[Attempt], path: &str, t: Label) -> String {
+fn card(runs: &[Attempt], title: &str, path: &str, gate: Option<&Gate>, t: Label) -> String {
     let run = &runs[0];
     let (state, label, next) = presentation(run, t);
-    let title = match run.issue {
-        Some(number) => issue_title(number, run.title.as_deref(), t),
-        None => run.id.clone(),
-    };
+    let label = gate.map_or(label, |g| g.action(t));
     let passed = tests(run.candidate.or(run.base));
     let attempt = runs.len();
     let profile = run.profile;
@@ -493,40 +502,86 @@ fn card(runs: &[Attempt], path: &str, t: Label) -> String {
         t("Testes", "Tests"),
         time(run),
         t("Ver detalhes", "View details"),
-        details(runs, t, &title, next, path)
+        details(runs, t, title, next, path, gate)
     )
 }
 
-fn lanes(
-    tasks: &[Vec<Attempt>],
-    queued: &BTreeMap<String, Entry>,
-    paths: &BTreeMap<String, String>,
-    t: Label,
-) -> String {
-    let headings = [
-        t("Por fazer", "To do"),
-        t("Em execução", "In progress"),
-        t("Precisa de ti", "Needs you"),
-        if tasks
-            .iter()
-            .any(|r| matches!(position(&r[0]), Position::Decided(_)))
-        {
-            t("Com decisão ou concluído", "Decided or done")
+#[derive(Default)]
+struct Layout {
+    cards: Vec<(Position, String)>,
+    inbox: String,
+}
+
+impl Layout {
+    fn add(&mut self, pos: Position, title: &str, card: String, gate: Option<&Gate>, t: Label) {
+        let pos = if let Some(gate) = gate {
+            self.inbox += &gate.item(title, t);
+            Position::Decision
         } else {
-            t("Concluído", "Done")
-        },
-    ];
-    headings.iter().enumerate().map(|(i,name)| {
-        let items: Vec<_> = tasks.iter().filter(|runs| column(position(&runs[0]))==i).collect();
-        let waiting = queued.iter().take(if i==0 {queued.len()}else{0});
-        let count = items.len() + waiting.len();
-        let content: String = items.iter().map(|r| card(r,paths.get(&r[0].key).map(String::as_str).unwrap_or(""),t)).chain(waiting.map(|(key,e)|queued_card(e,paths.get(key),t))).collect();
-        format!(r#"<section><h2><i></i>{name} <span>{count}</span></h2>{content}<p class="empty">{}</p></section>"#, t("Sem tarefas","No tasks"))
-    }).collect()
+            pos
+        };
+        self.cards.push((pos, card));
+    }
+
+    fn build(board: &Board, metrics: &super::metrics::Summary, t: Label) -> Self {
+        let paths = metrics.history.paths(&board.tasks, t);
+        let mut layout = Self::default();
+        for runs in &board.tasks {
+            let run = &runs[0];
+            let title = match run.issue {
+                Some(number) => issue_title(number, run.title.as_deref(), t),
+                None => run.id.clone(),
+            };
+            let gate = board.gates.get(&run.key);
+            let path = paths.get(&run.key).map(String::as_str).unwrap_or("");
+            layout.add(
+                position(run),
+                &title,
+                card(runs, &title, path, gate, t),
+                gate,
+                t,
+            );
+        }
+        for (key, entry) in &board.queued {
+            let title = issue_title(entry.issue, entry.title.as_deref(), t);
+            let gate = board.gates.get(key);
+            layout.add(
+                Position::Starting,
+                &title,
+                queued_card(&title, paths.get(key), gate, t),
+                gate,
+                t,
+            );
+        }
+        layout
+    }
+
+    fn lanes(&self, t: Label) -> String {
+        let headings = [
+            t("Por fazer", "To do"),
+            t("Em execução", "In progress"),
+            t("Precisa de ti", "Needs you"),
+            if self
+                .cards
+                .iter()
+                .any(|(pos, _)| matches!(pos, Position::Decided(_)))
+            {
+                t("Com decisão ou concluído", "Decided or done")
+            } else {
+                t("Concluído", "Done")
+            },
+        ];
+        headings.iter().enumerate().map(|(i,name)| {
+            let items = self.cards.iter().filter(|(pos,_)| column(*pos)==i);
+            let count = items.clone().count();
+            let content: String = items.map(|(_,html)| html.as_str()).collect();
+            format!(r#"<section><h2><i></i>{name} <span>{count}</span></h2>{content}<p class="empty">{}</p></section>"#, t("Sem tarefas","No tasks"))
+        }).collect()
+    }
 }
 
 pub(super) fn render(
-    Board { tasks, queued }: Board,
+    board: Board,
     english: bool,
     watch: bool,
     metrics: super::metrics::Summary,
@@ -539,17 +594,13 @@ pub(super) fn render(
         t("Instantâneo local", "Local snapshot")
     };
     let title = t("Quadro de tarefas", "Task board");
-    let count = |pos| {
-        tasks
-            .iter()
-            .filter(|items| position(&items[0]) == pos)
-            .count()
-    };
+    let layout = Layout::build(&board, &metrics, t);
+    let count = |pos| layout.cards.iter().filter(|(p, _)| *p == pos).count();
     let pending = count(Position::Decision);
     let stopped = count(Position::Stopped);
     let inspect = count(Position::Inspect);
     let attention = pending + stopped + inspect;
-    let total = tasks.len() + queued.len();
+    let total = layout.cards.len();
     let summary = if total == 0 {
         t(
             "Sem registos disponíveis. Verifica o projeto ou inicia uma tarefa na CLI.",
@@ -572,7 +623,7 @@ pub(super) fn render(
             )
         )
     };
-    let insights = metrics.html(tasks.len(), t);
+    let insights = metrics.html(board.tasks.len(), t);
     let history = if metrics.progress.is_some() {
         metrics.history.html(t)
     } else {
@@ -580,7 +631,7 @@ pub(super) fn render(
     };
     let progress = metrics
         .progress
-        .map(|p| p.html(&tasks, t, watch))
+        .map(|p| p.html(&board.tasks, t, watch))
         .unwrap_or_default();
     format!(
         r##"<!doctype html>
@@ -588,18 +639,30 @@ pub(super) fn render(
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <title>{title} · AI Factory</title><style>{STYLE}{}</style></head>
 <body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
-<main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p>
+<main class="wrap">
+<div role="tablist" aria-label="{}">
+<button role="tab" id="production-tab" aria-controls="production" aria-selected="true">{}</button>
+<button role="tab" id="overview-tab" aria-controls="overview" aria-selected="false" tabindex="-1">{} <b>{pending}</b></button>
+</div>
+<div class="top"><div><h1>{title}</h1><p>{summary}</p>
 <p class="counts"><span>{} <b>{pending}</b></span><span>{} <b>{stopped}</b></span><span>{} <b>{inspect}</b></span></p>
 </div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
-{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div><footer>{}</footer></main>
+<div id="overview" role="tabpanel" aria-labelledby="overview-tab" hidden><h2 class="production">{}</h2>{}<p class="empty">{}</p></div>
+<div id="production" role="tabpanel" aria-labelledby="production-tab">{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div></div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         progress::STYLE,
+        t("Vistas", "Views"),
+        t("Produção", "Production"),
+        t("Visão geral", "Overview"),
         t("Decisões pendentes", "Pending decisions"),
         t("Interrompidas", "Stopped"),
         t("Verificar registos", "Check evidence"),
         t("Só o que precisa de mim", "Only what needs me"),
+        t("Decisões pendentes", "Pending decisions"),
+        layout.inbox,
+        t("Sem decisões pendentes.", "No pending decisions."),
         t("Produção", "Production"),
-        lanes(&tasks, &queued, &metrics.history.paths(&tasks, t), t),
+        layout.lanes(t),
         t(
             "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
             "Read only · Last local state. Later decisions and GitHub merges may not appear here."
@@ -616,14 +679,57 @@ for (const item of document.querySelectorAll('article')) {
   item.querySelector('.card').onclick = () => item.querySelector('dialog').showModal()
 }
 const focusButton = document.querySelector('#focus')
-function applyFocus() {
-  const active = location.hash === '#focus-only'
+const tabs = document.querySelectorAll('[role=tab]')
+function applyView() {
+  const overview = location.hash.startsWith('#overview')
+  const active = location.hash.endsWith('focus-only')
   document.body.classList.toggle('focus',active)
+  focusButton.hidden = overview
   focusButton.setAttribute('aria-pressed',String(active))
+  for (const tab of tabs) {
+    const id = tab.getAttribute('aria-controls')
+    const selected = (id === 'overview') === overview
+    document.getElementById(id).hidden = !selected
+    tab.setAttribute('aria-selected',String(selected))
+    tab.tabIndex = selected ? 0 : -1
+  }
 }
-focusButton.onclick = () => { location.hash = location.hash ? '' : 'focus-only' }
-window.onhashchange = applyFocus
-applyFocus()
+function selectTab(overview) {
+  const focus = document.body.classList.contains('focus')
+  location.hash = overview ? (focus ? 'overview-focus-only' : 'overview-view') : (focus ? 'focus-only' : 'production-view')
+  applyView()
+}
+for (const tab of tabs) {
+  tab.onclick = () => selectTab(tab === tabs[1])
+  tab.onkeydown = event => {
+    if (!['ArrowRight','ArrowLeft','Home','End'].includes(event.key)) return
+    event.preventDefault()
+    const to = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Number(tab === tabs[0])
+    tabs[to].click()
+    tabs[to].focus()
+  }
+}
+for (const button of document.querySelectorAll('[data-gate] button')) {
+  button.onclick = () => {
+    const dialog = document.getElementById(button.getAttribute('aria-controls')).closest('dialog')
+    selectTab(false)
+    dialog.closest('article').querySelector('.card').focus()
+    dialog.showModal()
+  }
+}
+for (const time of document.querySelectorAll('[data-wait]')) {
+  const start = Number(time.dataset.wait)
+  const minutes = Math.floor((Date.now() - start) / 60000)
+  const en = document.documentElement.lang === 'en'
+  time.dateTime = new Date(start).toISOString()
+  time.title = time.dateTime
+  const days = Math.floor(minutes / 1440)
+  const elapsed = days ? days+' d' : minutes >= 60 ? Math.floor(minutes/60)+' h' : minutes ? minutes+' min' : '< 1 min'
+  time.textContent = minutes < 0 ? (en ? 'Wait unknown' : 'Espera desconhecida') : (en ? 'Wait · ' : 'Em espera há ')+elapsed
+}
+focusButton.onclick = () => { location.hash = document.body.classList.contains('focus') ? 'production-view' : 'focus-only' }
+window.onhashchange = applyView
+applyView()
 if (document.body.dataset.watch === 'true') {
   setInterval(() => {
     if (!document.hidden && !document.querySelector('dialog[open],.evolution[open],.timeline[open]')) location.reload()
@@ -670,7 +776,21 @@ h2 i{width:9px;height:9px;border-radius:50%;background:var(--c)}
 h2 span,small{background:var(--bg);color:var(--c)}
 h2 span{margin-left:auto}
 .empty{text-align:center;border:1px dashed #bdc9c4;border-radius:12px;padding:26px 8px}
-article~.empty{display:none}
+article~.empty,.request~.empty{display:none}
+[role=tablist]{display:flex;gap:22px;border-bottom:1px solid #dce3df}
+[role=tab]{padding:15px 4px 12px;border:0;border-bottom:3px solid transparent;color:#536660;background:none;border-radius:0;font-weight:600}
+[role=tab][aria-selected=true]{border-bottom-color:#087156;color:#075c47}
+[role=tab] b{padding:2px 7px;background:#ffedd2;color:#854605;font-size:12px;border-radius:6px;margin-left:4px}
+.request{--bg:#ffedd2;--c:#854605;background:white;border:1px solid #dce3df;border-radius:12px;padding:18px;margin:12px 0;overflow-wrap:anywhere;font-size:14px}
+[data-gate]{display:grid;grid-template-columns:1fr 1.65fr auto;gap:12px 28px;align-items:center}
+.request h3{margin:8px 0 2px;font-size:18px}
+.request h3+b,.request p,.request time{color:#455f58;font-weight:400}
+.request time{display:block;font-size:13px;margin-bottom:8px}
+.request code{font-size:12px;margin-top:8px}
+[data-gate] button{padding:8px 12px;background:#16342f;color:white;font-weight:600}
+[data-gate] button:hover{background:#08664c}
+[data-gate] button span{margin-left:6px}
+@media(max-width:820px){[data-gate]{grid-template-columns:1fr}}
 article{margin-bottom:12px}
 article[data-state=failed]{--c:#a13028;--bg:#ffebe8}
 .card{display:block;width:100%;padding:17px;text-align:left;box-shadow:0 2px 4px #162d2010}

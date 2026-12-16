@@ -79,10 +79,12 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 |---|---|
 | To do | A queued task has no run yet, or a run is starting before the first worker dispatch. |
 | In progress | A team member or a single agent has started work. The unfinished report is recent. |
-| Needs you | The latest attempt needs a decision, stopped, or needs inspection. Only an eligible issue proposal with no recorded answer offers decision commands. |
+| Needs you | A current plan, test, requirement question or proposal needs a decision, or the latest attempt stopped or needs inspection. Only an eligible issue proposal with no recorded answer offers decision commands. |
 | Done / Decided or done | The original code already passed, or the operator approved, declined or requested changes on this attempt. None of these choices confirms a merge. |
 
 A confirmed draft shows a dated [link to the PR](docs/teams.md#check-a-draft-on-the-board) in the task details. The link includes the repository name in saved HTML. A confirmed push alone leaves the PR unconfirmed. The board stays offline until you follow the link.
+
+Select **Visão geral** or **Overview** to [review pending decisions](docs/teams.md#review-pending-decisions). Each row shows the task, stage, version, wait when known and what continuing would do. **View in Production** opens the matching card. The tabs share one snapshot and the same counts. Use the arrow keys to switch tabs and Escape to close the details.
 
 The three counters above the board add up to **Only what needs me**. A stale decision or a proposal that only supports manual review goes under **Check evidence**. Refresh after answering. A later proposal on the same issue needs its own decision. Open the card to check earlier choices and their UTC dates. Execution metrics keep the original run result.
 
@@ -110,7 +112,7 @@ Expect two cards in **To do** on an empty project. Once a matching report appear
 
 Open a card to see which version the acceptance test checked. A failed baseline test means the original code still needs work. The task can stay in **To do** until an agent starts. Once the proposal has test results, the card shows its acceptance result. Missing or unverified results appear as **No result**.
 
-Open a card and find **Percurso da tarefa** or **Task path** to inspect the recorded plan, QA attempts and runs for that task. A verified plan can appear in **To do** before the first run, even without a queue entry. Expand a stage with Enter or Space to check its input reference, timing and next step. Press Escape to return to the card. The board keeps a skipped step separate from a completed one.
+Open a card and find **Percurso da tarefa** or **Task path** to inspect the recorded plan, QA attempts and runs for that task. A verified plan appears before the first run, even without a queue entry. A current decision places its card under **Needs you**. Expand a stage with Enter or Space to check its input reference, timing and next step. Press Escape to return to the card. The board keeps a skipped step separate from a completed one.
 
 Expand **Histórico do projeto** or **Project history** to compare attempts across tasks. Compare UTC times and sequence numbers, including after a file copy. **Selected test** identifies the QA attempt only when its output uniquely matches the reviewed evidence. An unknown link calls for inspection. See [dated history](docs/teams.md#inspect-dated-history) for a reproducible offline check.
 

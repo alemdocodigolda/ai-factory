@@ -636,3 +636,41 @@ A repeat requires active QA feedback with the original criterion, category, expe
 Read `eligible`, `affected`, `missing`, and `observed` for each instruction digest. The denominator counts checked attempts only. Data gaps and empty or incompatible comparisons leave the report inconclusive with exit 1. Complete observations return 0. Review any `recurrence=human_review` against the original feedback ID, case version, approval, selections, later feedback and the per-pair quality, duration and known costs. A lower observed rate does not establish a cause or grant approval. No automatic rollback, retry or issue update occurs.
 
 Run `cargo test --frozen --bin factory --test feedback follow_up` for the controlled examples. The test-only sample yields 2 of 4 and 1 of 4 on repeated reads. The operator command rejects simulation plans.
+
+## Review pending decisions
+
+Run `factory board --project . --lang en` and open **Overview**. In Portuguese, choose **Visão geral**. Use Left or Right to switch tabs and Home or End to jump to the first or last one. Tab to **View in Production** and press Enter to inspect that task. Escape closes the dialog and returns focus to its card. The attention filter survives tab changes. With `--run`, only the selected run is available.
+
+One task has at most one current request. The inbox and Production use the same local evidence. The board keeps stopped work and invalid records out of the pending count. A timestamp gives the time since the recorded output, question or proposal. An unknown or future date leaves the wait unknown. A local snapshot cannot verify the latest state of a GitHub issue.
+
+| Decision | Version to inspect | What continuing means |
+|---|---|---|
+| Review plan scope | Plan ID and SHA-256 of `plan.txt` | Check scope and selected paths. Starting QA in the CLI shares selected code with a worker to generate a test. |
+| Review generated test | QA attempt and SHA-256 of `review.txt` | Check the generated test as text. Starting a run executes checks and can share code with workers. |
+| Clarify requirement | Exact plan ID and digest, with approved question text | Resolve the question with the team before reviewing scope. The board cannot record an answer or start planning. |
+| Review proposal | Latest eligible run and SHA-256 of `change.patch` | Use the existing local `factory decide` flow after review. Sending code or opening a draft requires separate authorisation. |
+
+A verified later plan replaces earlier requests. Starting QA retires the scope request even if QA then fails. Only one matching test output can be pending. Later runs and recorded decisions retire older requests. A new eligible proposal needs its own decision. An invalid decision or inconsistent delivery receipt requires inspection. Reading a page, switching tabs and filtering do not contact providers, run project checks, grant approval or publish anything.
+
+### Record a question approved for display
+
+Use a private `.factory/questions.tsv` file for a current plan before QA. The text appears in saved HTML. Only include a question reviewed for that audience. Keep the file and snapshots out of version control. The board never turns an error message into a question.
+
+This macOS example creates a new file without replacing an existing one. Substitute the current repository, issue number and plan ID. Check the digest against the reviewed plan first.
+
+```sh
+(
+  set -eC
+  umask 077
+  plan=factory.PlanRun003
+  digest=$(shasum -a 256 ".factory/$plan/plan.txt" | cut -d ' ' -f 1)
+  {
+    printf 'v1\t%s\n' "$(stat -f '%d:%i' .)"
+    printf 'team/tool\t23\t%s\t%s\t-\tDoes the export include inactive customers?\n' "$plan" "$digest"
+  } > .factory/questions.tsv
+)
+```
+
+The header uses the same device and inode as the [local queue](../README.md#follow-local-tasks). Each UTF-8 row contains repository, issue number, plan ID, plan SHA-256, UTC milliseconds or `-`, and the approved question. Separate fields with tabs and end the file with a newline. The queue's 80-character title rules apply. Local files over 64 KiB, links, foreign headers and public files are ignored. Duplicate matching requests cannot select a question. Remove the row after clarification and review the plan separately. A question grants no permission to share code.
+
+Run `cargo test --frozen --test board --test delivery` to check both languages, current and superseded requests, decisions and damaged records with synthetic projects.

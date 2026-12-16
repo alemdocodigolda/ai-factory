@@ -14,7 +14,7 @@ use std::{
     path::Path,
 };
 
-const FILE: &str = "delivery.tsv";
+pub(super) const FILE: &str = "delivery.tsv";
 
 pub(super) enum Delivery {
     Pushed,

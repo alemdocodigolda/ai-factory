@@ -30,6 +30,8 @@ pub(super) struct Review {
 pub(super) enum Response {
     Pending(Vec<(&'static str, String)>),
     Recorded(&'static str, Option<u64>),
+    Delivered,
+    Superseded,
     Invalid,
 }
 
@@ -85,6 +87,7 @@ fn response(
     id: &str,
     text: &str,
     verified: Option<&'static str>,
+    delivered: bool,
 ) -> io::Result<Response> {
     // Reuse the decision already checked for progress in this snapshot.
     let choice = match verified {
@@ -99,6 +102,20 @@ fn response(
             decision_time(root, id, choice, text),
         ));
     }
+    if delivered {
+        return Ok(Response::Delivered);
+    }
+    pending(root, id, text)
+}
+
+fn pending(root: &Path, id: &str, text: &str) -> io::Result<Response> {
+    let receipt = run_dir(root, id)?.join(super::receipt::FILE);
+    require(
+        receipt
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound),
+        "Recibo de entrega inválido",
+    )?;
     let mut options = Vec::new();
     for choice in CHOICES {
         options.push((choice, proof(root, id, choice, text)?));
@@ -137,15 +154,18 @@ pub(super) fn review(
     text: &str,
     verified: Option<&'static str>,
 ) -> Option<Review> {
+    let revision = reviewed_revision(text)?.into();
+    let delivery = super::receipt::read(root, id, text);
     Some(Review {
-        revision: reviewed_revision(text)?.into(),
+        revision,
         ready: field(text, "proposal_ready_utc_ms")
             .ok()
             .and_then(timestamp),
         candidate: field(text, "candidate_sha256").ok()?.into(),
         patch: field(text, "patch_sha256").ok()?.into(),
-        delivery: super::receipt::read(root, id, text),
-        response: response(root, id, text, verified).unwrap_or(Response::Invalid),
+        response: response(root, id, text, verified, delivery.is_some())
+            .unwrap_or(Response::Invalid),
+        delivery,
     })
 }
 
