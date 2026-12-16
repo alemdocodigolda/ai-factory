@@ -2,6 +2,7 @@ mod decision;
 pub(in crate::bootstrap) mod efficiency;
 mod history;
 mod inbox;
+mod interactive;
 mod metrics;
 mod progress;
 mod queue;
@@ -28,6 +29,7 @@ struct Options<'a> {
     run: Option<&'a str>,
     english: bool,
     watch: bool,
+    interactive: bool,
 }
 
 fn selection(args: &[OsString]) -> Option<(Option<&str>, &[OsString])> {
@@ -86,9 +88,10 @@ fn options(args: &[OsString]) -> Option<Options<'_>> {
         return None;
     }
     let (run, tail) = selection(tail)?;
-    let (tail, watch) = match tail {
-        [rest @ .., flag] if flag == "--watch" => (rest, true),
-        _ => (tail, false),
+    let (tail, watch, interactive) = match tail {
+        [rest @ .., flag] if flag == "--watch" => (rest, true, false),
+        [rest @ .., flag] if flag == "--interactive" && run.is_none() => (rest, false, true),
+        _ => (tail, false, false),
     };
     let english = language(tail)?;
     Some(Options {
@@ -96,23 +99,28 @@ fn options(args: &[OsString]) -> Option<Options<'_>> {
         run,
         english,
         watch,
+        interactive,
     })
 }
 
 pub fn board(args: &[OsString]) -> ExitCode {
     let Some(opts) = options(args) else {
-        eprintln!("factory board --project <dir> [--run <id>] [--lang pt|en] [--watch]");
+        eprintln!(
+            "factory board --project <dir> [--run <id>] [--lang pt|en] [--watch | --interactive]"
+        );
         return ExitCode::from(2);
     };
-    let page = || {
+    let page = |host: Option<&str>| {
         let mut metrics = metrics::Summary::default();
         let tasks = report::tasks(opts.root, opts.run, &mut metrics);
-        view::render(tasks, opts.english, opts.watch, metrics)
+        view::render(tasks, opts.english, opts.watch, metrics, host)
     };
-    let result = if opts.watch {
-        watch(page)
+    let result = if opts.interactive {
+        interactive::serve(opts.root, |host| page(Some(host)))
+    } else if opts.watch {
+        watch(|| page(None))
     } else {
-        io::stdout().write_all(page().as_bytes())
+        io::stdout().write_all(page(None).as_bytes())
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -139,11 +147,7 @@ fn replace_page(path: &Path, contents: &str) -> io::Result<()> {
 fn watch(page: impl Fn() -> String) -> io::Result<()> {
     let dir = Temp::new()?;
     let path = dir.path.join("board.html");
-    let (stop, input) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = io::stdin().read_line(&mut String::new());
-        let _ = stop.send(());
-    });
+    let input = stop_on_enter();
     let mut previous = String::new();
     loop {
         let html = page();
@@ -159,4 +163,13 @@ fn watch(page: impl Fn() -> String) -> io::Result<()> {
             return Ok(());
         }
     }
+}
+
+fn stop_on_enter() -> mpsc::Receiver<()> {
+    let (stop, input) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = io::stdin().read_line(&mut String::new());
+        let _ = stop.send(());
+    });
+    input
 }

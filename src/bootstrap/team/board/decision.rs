@@ -170,6 +170,7 @@ pub(super) fn review(
 }
 
 fn confirm(root: &Path, id: &str, choice: &str, token: &str) -> io::Result<String> {
+    require(CHOICES.contains(&choice), "Decisão inválida")?;
     let text = report::pending(root, id)?;
     require(reviewed_revision(&text).is_some(), "Revisão incompleta")?;
     require(
@@ -188,7 +189,7 @@ fn write_once(path: &Path, line: &str) -> io::Result<()> {
         .write_all(line.as_bytes())
 }
 
-fn save(root: &Path, id: &str, choice: &str, token: &str) -> io::Result<()> {
+pub(super) fn save(root: &Path, id: &str, choice: &str, token: &str) -> io::Result<()> {
     require(project_dir(root), "Projeto inválido")?;
     let dir = run_dir(root, id)?;
     let text = confirm(root, id, choice, token)?;

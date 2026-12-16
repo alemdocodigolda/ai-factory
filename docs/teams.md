@@ -283,6 +283,26 @@ The confirmation binds the selected action, gate, run ID, local directory identi
 
 Viewing and confirming cost no provider calls, share no data and execute no project tests. The command relies on the operator's trusted local session. A digest alone cannot authenticate a person or protect against someone able to rewrite or remove local evidence. Protect `.factory/` and saved board pages.
 
+### Decide in a local board session
+
+Use a trusted local machine and start the full project view.
+
+```sh
+factory board --project . --lang en --interactive
+```
+
+Open the temporary URL printed by the command. Treat it as private. It grants access to the local session while the command runs. Avoid shared terminals, browser history sync and recording the address. Press Enter in the terminal to stop. A fresh session uses a different address. The listener binds only to 127.0.0.1. It serves one dashboard and accepts only local decisions for current proposals. It never serves project files.
+
+1. Open **Overview** and follow **View in Production**. Inspect the task, run, reviewer recommendation, Git revision, candidate and patch digests. Check the files as described above.
+2. Select **Approve**, **Decline** or **Request changes**. The second step names the choice, task and run. Focus moves to **Cancel**. Cancel or close the card to leave the choice pending.
+3. Choose **Confirm decision** to write the local decision once and reload both views. The terminal alternative remains available. A concurrent submission cannot replace the first choice. If confirmation is uncertain, refresh and check the recorded choice before doing anything else.
+
+The browser checks the session origin. The local service checks the host, origin, session address and current request, then uses the same evidence checks and exclusive writer as `factory decide`. Anyone with the address and local access can use the session. It cannot identify an individual. A copied HTML file, another origin and an expired session cannot submit a decision. A changed proposal, obsolete run or damaged receipt needs fresh inspection.
+
+The choice starts no agent, test, commit, push or PR. Approval leaves delivery as a separate action. A refusal or request for changes blocks that proposal. Viewing alone has no effect. Use the ordinary snapshot or `--watch` for read-only access. The interactive mode is separate from both `--watch` and the single-attempt filter.
+
+Run `cargo test --frozen --test delivery -- decision::interactive` for the local server and `node --test checks/board-review.test.cjs` for cancellation, confirmation and uncertain outcomes. For visual review use a disposable proposal, keyboard navigation and a narrow viewport.
+
 Refresh the same run in Portuguese and English. **Decisões pendentes** and **Pending decisions** should drop from one to zero. The card now shows the choice and disappears when you select **Only what needs me**. Attempt history shows when the proposal was ready and when the operator answered. A new report records `proposal_ready_utc_ms`. A separate private `decision-time.tsv` binds the optional date to the choice, report and run directory. Missing or invalid dates appear as unavailable. Neither date grants permission. Never edit a report to add a date as this would invalidate its decision.
 
 You can record a local decision on a verified proposal even if quality checks are unavailable. A human approval cannot replace the required Rust quality checks. Declining or requesting changes blocks delivery of this run. Start a new run for a revised proposal. The original report keeps `state=review_required`. Delivery still requires the separate reviewed report digest and explicit commit, push and draft PR flags below. That command checks the live issue and revision again and can send code and metadata to GitHub. An existing CLI-only workflow without a recorded decision keeps its original approvals. No local decision confirms publication or merge.
@@ -648,7 +668,7 @@ One task has at most one current request. The inbox and Production use the same 
 | Review plan scope | Plan ID and SHA-256 of `plan.txt` | Check scope and selected paths. Starting QA in the CLI shares selected code with a worker to generate a test. |
 | Review generated test | QA attempt and SHA-256 of `review.txt` | Check the generated test as text. Starting a run executes checks and can share code with workers. |
 | Clarify requirement | Exact plan ID and digest, with approved question text | Resolve the question with the team before reviewing scope. The board cannot record an answer or start planning. |
-| Review proposal | Latest eligible run and SHA-256 of `change.patch` | Use the existing local `factory decide` flow after review. Sending code or opening a draft requires separate authorisation. |
+| Review proposal | Latest eligible run and SHA-256 of `change.patch` | Use `factory decide` or confirm in an interactive session after review. Sending code or opening a draft requires separate authorisation. |
 
 A verified later plan replaces earlier requests. Starting QA retires the scope request even if QA then fails. Only one matching test output can be pending. Later runs and recorded decisions retire older requests. A new eligible proposal needs its own decision. An invalid decision or inconsistent delivery receipt requires inspection. Reading a page, switching tabs and filtering do not contact providers, run project checks, grant approval or publish anything.
 

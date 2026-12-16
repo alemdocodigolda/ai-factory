@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional two-step local proposal decisions with `factory board --project . --interactive`. Snapshots and watch mode remain read-only.
+
 - Added a read-only Overview tab to the local board. Pending decisions link to the exact plan, generated test, approved question or proposal in Production. Stopped work and records needing inspection stay separate.
 
 - Added an expandable task path to Kanban cards. A verified plan, QA retries, selected test and execution stages share one card. Skipped and interrupted stages stay distinct from successful work.
