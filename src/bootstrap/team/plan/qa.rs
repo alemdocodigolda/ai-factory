@@ -132,10 +132,11 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
     match step {
         Step::Generate => {
             record.approve(approval)?;
-            let qa = member(&members, "qa")?;
+            let mut qa = member(members, "qa")?;
+            qa.set_skills(&[], None)?;
             record
-                .validate(root)?
-                .generate(root, &record.path, qa, None)
+                .validate(root)
+                .and_then(|plan| plan.generate(root, &record.path, &qa, None))
         }
         Step::Run { protected } => {
             record

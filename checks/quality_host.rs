@@ -62,7 +62,7 @@ impl Fixture {
             let path = root.join("bin").join(name);
             fs::write(
                 &path,
-                format!("#!/bin/sh\n/bin/cat >/dev/null\nprintf '%s' '{answer}'\n"),
+                format!("#!/bin/sh\n[ \"$(/usr/bin/grep -Fc 'Skill ub-mode (v1)')\" = 1 ] || exit 1\nprintf '%s' '{answer}'\n"),
             )
             .unwrap();
             fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -111,6 +111,11 @@ impl Fixture {
             "pub fn starts(ms:u32)->bool { ms <= 2000 }\n"
         );
         assert!(!report.contains("PRIVATE") && !report.contains("pub fn"));
+        assert!(!report.contains("Give each decision one owner"));
+        assert!(report.contains("base_passed=1\nbase_satisfied=false"));
+        assert!(report.contains("candidate_passed=1\ncandidate_satisfied=true"));
+        assert_eq!(report.matches("dispatch=").count(), 2);
+        assert_eq!(report.matches("\nquality=").count(), 1);
         report
     }
 }

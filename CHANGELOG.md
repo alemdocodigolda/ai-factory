@@ -22,6 +22,8 @@
 
 - Team runs now include Ponytail full by default for engineering and review. Direct and supervised runs use the same instructions. Explicit choices count once within the same limit and keep the existing file and approval rules.
 
+- QA, engineering and review now receive UB Mode by default. The coordinator keeps control of testing and quality checks. Rust delivery still requires verified evidence and Node still reports unsupported quality.
+
 - Added `factory skills list` to inspect the built-in Ponytail full, UB Mode and pstack inventory offline. It verifies the catalogue before displaying instructions, availability and source notices.
 
 - Added `factory discover --project <dir>` for a read-only inventory of existing projects. It points to instructions, observed project conventions, possible execution profiles and decisions that need human review.

@@ -39,7 +39,8 @@ fn skills_preview_is_ordered_local_and_bilingual() {
             .lines()
             .filter(|l| l.starts_with("skill="))
             .collect::<Vec<_>>();
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.len(), 4);
+        assert!(rows[3].starts_with("skill=ub-mode version=v1 role=reviewer "));
         assert!(rows[2].starts_with("skill=ponytail version=v1 role=reviewer "));
         let default = if lang == "en" {
             "role default"
@@ -47,6 +48,7 @@ fn skills_preview_is_ordered_local_and_bilingual() {
             "por defeito da função"
         };
         assert!(rows[2].ends_with(default));
+        assert!(rows[3].ends_with(default));
         for (row, id) in rows.iter().zip(["ub-mode", "ponytail"]) {
             let item = list
                 .lines()
@@ -66,6 +68,13 @@ fn skills_preview_is_ordered_local_and_bilingual() {
         }
         assert!(output.contains("max_calls=2"));
         assert!(!output.contains("Give each decision one owner"));
+    }
+    // The longest optional engineering skill must still fit with both defaults.
+    let args = with(run(), &["engineer=pstack/poteto-mode"]);
+    let output = result(p.cli().arg("preview").args(args), 0);
+    assert!(output.contains("worker=engineer-01 skill_bytes=2048 skill_limit=2048"));
+    for id in ["pstack/poteto-mode", "ponytail", "ub-mode"] {
+        assert!(output.contains(&format!("skill={id} version=v1 role=engineer ")));
     }
     for file in ["calls", "github", ".factory"] {
         assert!(!p.0.join(file).exists());
@@ -172,6 +181,7 @@ fn skills_reach_only_the_approved_plan_and_qa_workers() {
         assert_eq!(qa.matches(&content(&list, id)).count(), 1);
     }
     assert!(!qa.contains(&text));
+    assert!(!qa.contains(&content(&list, "ponytail")));
     assert!(qa.contains("Return exactly ACCEPTANCE"));
     assert!(qa.contains("src/a.mjs") && !qa.contains("src/b.mjs"));
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
@@ -236,11 +246,15 @@ echo '# pass 1'; echo '# fail 0'"#,
         assert_eq!(dev.matches(text).count(), 1);
     }
     assert_eq!(rev.matches(&a).count(), 1);
-    assert!(!rev.contains(&b));
+    assert_eq!(rev.matches(&b).count(), 1);
     assert!(dev.find(&a).unwrap() < dev.find(&b).unwrap());
     assert_eq!(rev.matches(&c).count(), 1);
+    assert!(rev.find(&c).unwrap() < rev.find(&a).unwrap());
+    assert!(rev.find(&a).unwrap() < rev.find(&b).unwrap());
     assert!(!output.contains(&a));
     assert!(!record(&p, hash).contains(&a));
+    assert!(!record(&p, hash).contains(&b));
+    assert!(!output.contains(&b));
     assert!(!dev.contains(&c));
     assert!(dev.contains(&format!("Project guidance: {note}\n")));
     assert!(dev.contains("Make the failing case pass") && dev.contains("FILE path / END FILE"));
@@ -253,4 +267,36 @@ echo '# pass 1'; echo '# fail 0'"#,
     assert!(read(p.0.join("claude-args")).contains("--tools\n\n"));
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
     assert_eq!(read(p.0.join("src/a.mjs")), "export const count = 1;");
+}
+
+#[test]
+fn skills_include_ub_mode_in_direct_and_supervised_qa_without_a_request() {
+    for supervised in [false, true] {
+        let p = project();
+        let (dir, approval) = p.prepare("node", "src/a.mjs");
+        let id = dir.file_name().unwrap().to_str().unwrap();
+        let mut qa = if supervised {
+            let args = planned("qa", id, &approval);
+            let output = result(p.cli().arg("preview").args(&args), 0);
+            assert!(output.contains("skill=ub-mode version=v1 role=qa "));
+            command(&p, value(&output, "selection_sha256="), &args)
+        } else {
+            let mut cmd = p.stage("qa", super::FULL, &dir);
+            cmd.args(["--approve", &approval]);
+            cmd
+        };
+        let list = result(p.cli().args(["skills", "list"]), 0);
+        let ub = content(&list, "ub-mode");
+        assert!(!read(p.0.join("codex")).contains(&ub));
+        assert!(!read(p.0.join("claude")).contains(&ub));
+        let out = result(qa.env("CODEX", "REQUEST_CHANGES"), 1);
+        let input = read(p.0.join("codex"));
+        assert_eq!(input.matches(&ub).count(), 1);
+        assert!(input.contains("Return exactly ACCEPTANCE"));
+        assert!(input.contains("No tools."));
+        assert!(!out.contains(&ub));
+        assert!(!dir.join("review.txt").exists());
+        assert!(!dir.join("acceptance.test.mjs").exists());
+        assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
+    }
 }

@@ -62,14 +62,21 @@ fn catalogue(skills: &[Skill], references: &[(&str, &str)]) -> Result<String, &'
     Ok(output)
 }
 
+pub(super) fn defaults(role: &str) -> impl Iterator<Item = &str> {
+    SKILLS
+        .iter()
+        .filter(move |s| {
+            s.policy
+                .split_ascii_whitespace()
+                .any(|field| field == "default=yes")
+                && s.supports(role)
+        })
+        .map(|s| s.id)
+}
+
 pub(super) fn portable(role: &str, id: &str) -> Result<(String, String), &'static str> {
     let skill = SKILLS.iter().find(|s| s.id == id).ok_or("invalid_skill")?;
-    let allowed = skill
-        .policy
-        .split_ascii_whitespace()
-        .find_map(|field| field.strip_prefix("roles="))
-        .is_some_and(|roles| roles.split(',').any(|allowed| allowed == role));
-    if !allowed || !skill.policy.starts_with("[portable] ") {
+    if !skill.supports(role) {
         return Err("invalid_skill");
     }
     catalogue(SKILLS, REFERENCES)?;
@@ -79,6 +86,15 @@ pub(super) fn portable(role: &str, id: &str) -> Result<(String, String), &'stati
 }
 
 impl Skill {
+    fn supports(&self, role: &str) -> bool {
+        self.policy.starts_with("[portable] ")
+            && self
+                .policy
+                .split_ascii_whitespace()
+                .find_map(|field| field.strip_prefix("roles="))
+                .is_some_and(|roles| roles.split(',').any(|allowed| allowed == role))
+    }
+
     fn content(&self, references: &[(&str, &str)]) -> Result<String, &'static str> {
         if self.instructions.trim().is_empty() {
             return Err("Instruções de skill vazias");
