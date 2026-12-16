@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added optional active review minutes and coverage for tasks first approved in each UTC window. The board keeps attempts and corrections separate from waiting time.
+
 - Added 7-day and 30-day comparisons of distinct human-approved tasks to Overview. Daily counts link to their decisions. Gaps in the local record suppress the change.
 
 - Added a read-only Overview tab to the local board. Pending decisions link to the exact plan, generated test, approved question or proposal in Production. Stopped work and records needing inspection stay separate.

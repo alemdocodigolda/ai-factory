@@ -688,3 +688,19 @@ The board groups local runs by case-insensitive repository and issue number with
 Coverage counts usable local decision histories over all histories with a recorded decision or evidence to inspect. A missing date, a stale receipt, an incomplete proposal or dates in the wrong order can hide the first approval. The board excludes that history and withholds the change. Without usable decisions the figure is unavailable. A verified refusal alone yields zero. File modification times never supply dates. The board cannot detect a history removed in full or recover decisions from GitHub.
 
 Run `cargo test --frozen --bin factory --test board -- approvals periods` for offline examples of UTC boundaries, repeated approvals, incomplete evidence and refresh.
+
+### Record active review time
+
+Overview uses the same complete UTC days as the approval count. Only tasks first approved in the selected window contribute. For those tasks, include hands-on minutes during that window across all attempts, including failed attempts and corrections. Exclude waiting. For example, two hours waiting and six minutes reviewing count as six minutes. A declined task with no approval contributes nothing. Twenty-four approved tasks with 144 recorded minutes give 6 minutes per task.
+
+Recording is optional and manual. Keep `.factory/active.tsv` private, mode `0600`, UTF-8, up to 64 KiB. From the project root on macOS, use `stat -f '%d:%i' .` for the project key and `shasum -a 256 .factory/<run>/report.txt` for the exact report digest. Use tabs between fields and end each line with a newline.
+
+```text
+v1	<device:inode>
+active	<run>	<report SHA-256>	<UTC start in milliseconds>	<whole minutes>
+correct	<same run>	<same report SHA-256>	<same start>	<replacement minutes>
+```
+
+Use a unique start per intervention. For a correction, append a replacement with the same start, run and digest. Only the last value counts. Use zero for a confirmed zero. Split work at UTC midnight. An entry may end at midnight. Overlapping, negative, unfinished or future intervals, stale reports and invalid files make this evidence unavailable. Do not include names or notes.
+
+The task history lists recorded interventions. Overview shows coverage and withholds the average when approvals are uncertain, no tasks qualify, an approved task lacks a measurement in the window or an attempt starting in it (or with no known start) has no entry. A change requires complete, nonempty windows on both sides. A manual record cannot prove that every intervention was logged. Keep the HTML private. Run `cargo test --frozen --test board --bin factory -- active_time` to check the examples.

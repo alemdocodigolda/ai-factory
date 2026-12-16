@@ -72,6 +72,28 @@ impl<'a> Approvals<'a> {
         }
     }
 
+    pub fn active(&self, board: &Board, period: Period) -> super::active::Total {
+        let mut total = super::active::Total::default();
+        let approved: std::collections::BTreeSet<_> = self
+            .by_day
+            .range(period.range())
+            .flat_map(|(_, runs)| runs.iter().map(|run| &run.key))
+            .collect();
+        total.tasks = approved.len();
+        if self.gaps > 0 {
+            return total;
+        }
+        for runs in &board.tasks {
+            if approved.contains(&runs[0].key)
+                && let Some(minutes) = super::active::minutes(runs, period)
+            {
+                total.covered += 1;
+                total.minutes += minutes;
+            }
+        }
+        total
+    }
+
     fn series(&self, period: Period, peak: usize, t: Label) -> (usize, String) {
         let mut bars = String::new();
         let mut links = String::new();

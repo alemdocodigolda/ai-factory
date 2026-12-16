@@ -54,8 +54,13 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
             t("dias", "days")
         );
         let hidden = if days == LENGTHS[0] { "" } else { " hidden" };
+        let active = approvals.active(board, period).html(
+            &approvals.active(board, period.previous()),
+            period,
+            t,
+        );
         panels += &format!(
-            r#"<section data-period="{days}" style="--days:{days}"{hidden}>{}</section>"#,
+            r#"<section data-period="{days}" style="--days:{days}"{hidden}>{}{active}</section>"#,
             approvals.html(period, t)
         );
     }
@@ -69,8 +74,8 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
             "Each task counts on its first recorded human approval. Today and pending decisions are excluded."
         ),
         t(
-            "Ainda sem indicadores de aprovação à primeira proposta, tempo ativo, custo e regressões.",
-            "First-proposal approval, active time, cost and regression metrics are unavailable."
+            "Ainda sem indicadores de aprovação à primeira proposta, custo e regressões.",
+            "First-proposal approval, cost and regression metrics are unavailable."
         )
     )
 }
