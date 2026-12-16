@@ -2,7 +2,7 @@ mod bootstrap;
 mod doctor;
 use std::{env, process::ExitCode};
 
-const SKILL_HELP: &str = "preview / select [--skill <role=id>]... before --";
+const SKILL_HELP: &str = "factory skills inspect --project <dir> <name> [--approve <review-sha256>]\nfactory skills withdraw --project <dir> <approval-sha256>\npreview / select [--skill <role=id>]... before --";
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).collect::<Vec<_>>().into_iter();
@@ -39,6 +39,7 @@ fn main() -> ExitCode {
 
 fn info(command: &str, args: &[std::ffi::OsString], usage: &str) -> Option<ExitCode> {
     match (command, args) {
+        ("skills", [action, ..]) if action != "list" => return Some(bootstrap::skill::start(args)),
         ("recommend", _) => return Some(bootstrap::recommend(args)),
         ("explain", _) => return Some(bootstrap::explain(args)),
         ("eligible", _) => return Some(bootstrap::eligible(args)),

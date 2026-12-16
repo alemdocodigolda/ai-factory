@@ -70,7 +70,9 @@ The engineer receives Ponytail full followed by UB Mode. Only the reviewer recei
 
 Check the role, worker, destination, call ceiling and reason in the preview. Match the ID, Factory adaptation version and SHA-256 with the catalogue. `bytes` counts the instruction and any embedded reference. `skill_bytes` counts the full UTF-8 block, including headings, separators and the reminder about permissions. It must fit 2,048 bytes per worker. Project notes keep their separate 300-byte limit.
 
-The first occurrence determines order within each role. Repeating the same ID for that role sends one copy. Only one version exists per ID. Unknown or conflicting variants such as `ponytail@lite`, unavailable workflows, inactive roles and mismatched roles produce `invalid_skill`. An oversized block produces `skill_limit`. Neither case yields an approval digest. No text is truncated.
+For built-in skills, the first occurrence determines order within each role. Repeating a built-in ID for that role sends one copy. Only one built-in version exists per ID. Unknown or conflicting variants such as `ponytail@lite`, unavailable workflows, inactive roles and mismatched roles produce `invalid_skill`. An oversized block produces `skill_limit`. Neither case yields an approval digest. No text is truncated.
+
+For a [reviewed project skill](skills.md#review-a-project-skill), supply `--skill engineer=project/APPROVAL_SHA256` with the receipt from `skills inspect --approve`. Match its displayed name and text digest to the local inspection. Repeating a project name for one role is invalid, even with separate receipts.
 
 [Approve the selection](#approve-one-selection) with the exact preview arguments, including any repeated flags. The digest covers the effective text, references, order and recipient. A change requires fresh review. Skills grant no tools, file access or publication rights. Reply formats and separate plan, test and delivery decisions still apply.
 

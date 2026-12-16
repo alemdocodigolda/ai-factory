@@ -243,3 +243,6 @@ echo '# pass 1'; echo '# fail 0'"#,
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
     assert_eq!(read(p.0.join("src/a.mjs")), "export const count = 1;");
 }
+
+#[path = "skills/project.rs"]
+mod local;

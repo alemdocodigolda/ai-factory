@@ -42,3 +42,51 @@ For a bundled adaptation, `sha256` covers the UTF-8 instruction line and any fol
 | `pstack/<name>` | [pstack-codex 0.1.0](https://github.com/solimancifuentes/pstack-codex/tree/9d2841a9c318bf78ebc25b1eb1e78ac0b6c5c2bd/plugins/pstack-codex) provides 54 `skills/<name>/SKILL.md` entries. Check its `LICENSE`, `NOTICE` and `provenance.json` for the [original pstack 0.15.25](https://github.com/cursor/plugins/tree/850d7f2e9f5e55dff7eb00a0a479337fe79eb22f/pstack). |
 
 The catalogue digest covers the complete listing, including metadata, sources and notices. It detects unintended drift against the reviewed bytes. It cannot authenticate a replacement executable. Changes to the text and the expected digest need review together.
+
+## Review a project skill
+
+Choose one skill by name in a trusted working directory. Factory reads only `.agents/skills/<name>/SKILL.md` and its optional reference. It never searches a home directory or another checkout for a missing skill. The built-in catalogue, `discover` and manual stages do not import project skills.
+
+For example, the file `.agents/skills/dates/SKILL.md` might contain the following text.
+
+```md
+---
+name: dates
+description: Date conventions
+reference: references/calendar.md
+---
+Use ISO dates.
+```
+
+In this example, put `Keep leap days.` in `.agents/skills/dates/references/calendar.md`. Omit the `reference` field for a standalone skill.
+
+- Use UTF-8 with LF line endings and no other control characters. Both files together may contain up to 16 KiB. Use regular, non-executable files with one hard link and real directories throughout.
+- Each field occupies one line. Write `name` and `description` once each. The body and description must contain text. Factory treats values literally. Unknown fields, including tools and scripts, produce `unsupported_field`.
+- Use the exact folder name, up to 64 lowercase ASCII letters or digits with single hyphens between groups. Factory reserves `project`, `pstack` and all built-in names, including the last part of each pstack ID.
+- At most one reference is allowed. Use `references/<name>.md` with the same spelling rules. The reference is plain text. A missing, linked, oversized, nested or remote reference produces `unsupported_reference`. Body and reference text cannot contain the Markdown link marker `](`, `://`, `include:` or `reference:`. Factory never runs project scripts.
+
+Review in a private terminal. This step prints the description and full instructions, including any reference, with escaped line breaks. It sends nothing and creates no files.
+
+```sh
+factory skills inspect --project . dates
+```
+
+Check the source, dependencies, text-only capability and every instruction. Reject anything that asks for private data or broader permissions. The `sha256` value covers the text a worker would receive. The `review_sha256` value also binds the canonical project root and exact source, including metadata. After review, replace the placeholder with that second value.
+
+```sh
+factory skills inspect --project . dates --approve REVIEW_SHA256
+```
+
+Keep the resulting `approval_sha256` private. Factory creates one mode-600 receipt in `.factory/` containing the name, review digest and approval time. Keep that directory outside Git and under your control. This records a content decision only. It grants no calls or publication rights.
+
+For a separate [supervised preview](preview.md#send-reviewed-skills-to-one-worker), add `--skill engineer=project/APPROVAL_SHA256` before `--`, replacing the placeholder with the receipt ID. Compare `skill=project/dates`, the worker, destination and `sha256` with your review. Version `v1` identifies the instruction format. Only the selected worker gets the body and declared reference. The complete block, including built-in choices, headings and separators, must fit 2,048 bytes per worker. Select each project name at most once per worker. Approving the resulting selection can incur provider charges.
+
+To cancel a receipt, use the same project and approval ID.
+
+```sh
+factory skills withdraw --project . APPROVAL_SHA256
+```
+
+Withdrawal appends a marker to that receipt. The source may already have changed or disappeared. Factory checks the approval in preview, again at selection and just before sending the worker's request. A changed document, changed reference, copied receipt from another project or withdrawn approval stops use. Review again for a new receipt and selection. Withdrawing one receipt leaves other approvals intact and cannot recall data already sent.
+
+Run `cargo test --frozen --test planning skills::local::` for the disposable projects and simulated clients.

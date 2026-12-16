@@ -13,6 +13,7 @@ pub struct Member {
     pub adapter: &'static Adapter,
     pub guidance: String,
     pub(super) skills: String,
+    pub(super) project_skills: Vec<(std::path::PathBuf, String)>,
     pub(super) permit: Option<super::replay::trial::Permit>,
 }
 
@@ -60,6 +61,7 @@ fn member(row: &str, role: &'static Role) -> io::Result<Member> {
         adapter,
         guidance,
         skills: String::new(),
+        project_skills: Vec::new(),
         permit: None,
     })
 }
