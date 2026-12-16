@@ -2,7 +2,7 @@ use super::*;
 
 const PLAN: &str = ".factory/revision.tsv";
 const CURRENT: &str = "Inspect the visible contract.";
-const PROPOSED: &str = "Check an observable boundary.";
+const PROPOSED: &str = "For CA-01, write a test that fails when the required behavior is missing and passes when it is present.";
 const COMPARE: [&str; 7] = [
     "compare",
     "--guidance",
@@ -19,7 +19,7 @@ fn private(p: &Project, name: &str, text: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-fn prepare_revision(p: &Project, origin: &str) -> String {
+fn prepare_revision(p: &Project, origin: &str, proposed: &str) -> String {
     let id = prepare(p, "qa-deadline");
     node(p);
     let first = execute(p, &id, "qa-deadline");
@@ -41,7 +41,7 @@ fn prepare_revision(p: &Project, origin: &str) -> String {
     let second = execute(p, &other, "qa-order");
     let report = digest(&p.report());
     let plan = format!(
-        "origin={origin}\nwithheld_when_drafting=true\ncurrent={CURRENT}\nproposed={PROPOSED}\ntarget=qa-deadline\t{ID}\t{report}\t{id}\t{}\nreserved=qa-order\t{ID}\t{report}\t{other}\t{}\n",
+        "origin={origin}\nwithheld_when_drafting=true\ncurrent={CURRENT}\nproposed={proposed}\ntarget=qa-deadline\t{ID}\t{report}\t{id}\t{}\nreserved=qa-order\t{ID}\t{report}\t{other}\t{}\n",
         field(&first, "attempt="),
         field(&second, "attempt=")
     );
@@ -88,6 +88,25 @@ fn invoke(p: &Project, args: &[&str], code: i32) -> String {
         assert!(!data.contains(note));
     }
     data
+}
+
+fn improvement(p: &Project) -> PathBuf {
+    let revision = digest(&p.0.join(PLAN));
+    p.0.join(format!(".factory/improvement-{revision}.tsv"))
+}
+
+fn track(p: &Project, expected: &str, code: i32) -> String {
+    let mut args = COMPARE.to_vec();
+    args.push("--track");
+    let out = invoke(p, &args, code);
+    assert_eq!(
+        out.lines().filter(|s| s.starts_with("guidance=")).count(),
+        1
+    );
+    assert_eq!(field(&out, "tracking="), expected, "{out}");
+    assert_eq!(field(&out, "activated="), "false");
+    assert!(!p.0.join(".factory/guidance-qa-deadline.tsv").exists());
+    out
 }
 
 fn args<'a>(case: &'a str, side: &'a str) -> Vec<&'a str> {
@@ -173,7 +192,7 @@ fn trial(p: &Project, case: &str, side: &str, n: u8, answer: &str) -> String {
 #[test]
 fn revision_compares_independent_cases_and_never_activates_a_simulation() {
     let p = Project::new();
-    let plan = prepare_revision(&p, "simulated");
+    let plan = prepare_revision(&p, "simulated", PROPOSED);
     let follow = invoke(
         &p,
         &[
@@ -258,6 +277,8 @@ fn revision_compares_independent_cases_and_never_activates_a_simulation() {
     ] {
         assert!(out.contains(expected), "{out}");
     }
+    track(&p, "inconclusive", 1);
+    assert!(!improvement(&p).try_exists().unwrap());
     let mut review = COMPARE;
     review[..2].copy_from_slice(&["guidance", "--plan"]);
     assert_eq!(invoke(&p, &review, 1), "guidance=unavailable\n");
@@ -343,26 +364,113 @@ fn revision_compares_independent_cases_and_never_activates_a_simulation() {
     );
 }
 
-#[test]
-fn guidance_preview_never_creates_a_journal_before_an_explicit_decision() {
+fn winning_revision(p: &Project, proposed: &str) -> (String, String) {
     // Exercise the operator declaration with fresh synthetic records only.
     // The temporary PATH contains a counting client double, never a provider.
-    let p = Project::new();
-    prepare_revision(&p, "live");
+    prepare_revision(p, "live", proposed);
     let (mut before, mut after) = (String::new(), String::new());
     for i in 1..=2 {
-        before += &trial(&p, "qa-deadline", "current", i, "BAD");
-        before += &trial(&p, "qa-order", "current", i, &reply("ORDER"));
-        after += &trial(&p, "qa-deadline", "proposed", i, &reply("DEADLINE"));
-        after += &trial(&p, "qa-order", "proposed", i, &reply("ORDER"));
+        before += &trial(p, "qa-deadline", "current", i, "BAD");
+        before += &trial(p, "qa-order", "current", i, &reply("ORDER"));
+        after += &trial(p, "qa-deadline", "proposed", i, &reply("DEADLINE"));
+        after += &trial(p, "qa-order", "proposed", i, &reply("ORDER"));
     }
+    private(p, "before", &before);
+    private(p, "after", &after);
+    (before, after)
+}
+
+#[test]
+fn tracking_preserves_the_first_gain_and_blocks_a_later_loss() {
+    let history = Project::new();
+    for (run, issue) in [(ID, 17), ("factory.Example124", 22)] {
+        history.attempt(run, issue, None);
+        history.note(run, INPUT);
+    }
+    let suggestion = history.improve();
+    let p = Project::new();
+    let (before, after) = winning_revision(&p, field(&suggestion, "proposed="));
+    let path = improvement(&p);
+    assert_eq!(field(&invoke(&p, &COMPARE, 0), "guidance="), "improved");
+    assert!(!path.try_exists().unwrap());
+    let recorded = track(&p, "recorded", 0);
+    assert_eq!(
+        field(&recorded, "proposed_sha256="),
+        field(&suggestion, "proposed_sha256=")
+    );
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    let saved = fs::read(&path).unwrap();
+    track(&p, "unchanged", 0);
+    assert_eq!(fs::read(&path).unwrap(), saved);
+    let mut review = COMPARE;
+    review[..2].copy_from_slice(&["guidance", "--plan"]);
+    assert_eq!(field(&output(&p, &review, 0), "guidance="), "optional");
+
+    let mut later = String::new();
+    for i in 1..=2 {
+        later += &trial(&p, "qa-deadline", "proposed", i, &reply("DEADLINE"));
+        later += &trial(&p, "qa-order", "proposed", i, &reply("ORDER"));
+    }
+    private(&p, "after", &later);
+    track(&p, "retained", 0);
+    assert_eq!(field(&output(&p, &review, 0), "guidance="), "optional");
+    let mixed = format!(
+        "{}\n{}",
+        after.lines().next().unwrap(),
+        later.split_once('\n').unwrap().1
+    );
+    private(&p, "after", &mixed);
+    let reused = track(&p, "inconclusive", 1);
+    assert_eq!(field(&reused, "tracking_reason="), "reused_attempt");
+    assert_eq!(invoke(&p, &review, 1), "guidance=unavailable\n");
+
+    // One target pair still gains, but the other has lost a previous success.
+    let loss = trial(&p, "qa-deadline", "proposed", 1, "BAD");
+    private(
+        &p,
+        "after",
+        &format!("{loss}{}", after.split_once('\n').unwrap().1),
+    );
+    let regression = track(&p, "regression", 1);
+    assert_eq!(field(&regression, "guidance="), "improved");
+    assert_eq!(invoke(&p, &review, 1), "guidance=unavailable\n");
+    assert!(
+        !p.0.join(".factory/guidance-qa-deadline.tsv")
+            .try_exists()
+            .unwrap()
+    );
+    assert_eq!(fs::read(&path).unwrap(), saved);
+
+    for (name, data) in [("before", &before), ("after", &after)] {
+        private(&p, name, &data.replace(&"a".repeat(64), &"b".repeat(64)));
+    }
+    let changed = track(&p, "inconclusive", 1);
+    assert_eq!(field(&changed, "guidance="), "improved");
+    assert_eq!(fs::read(&path).unwrap(), saved);
+
     private(&p, "before", &before);
     private(&p, "after", &after);
+    let first = saved.iter().position(|b| *b == b'\n').unwrap();
+    let mut changed = saved.clone();
+    changed[first + 1] ^= 1;
+    fs::write(&path, &changed).unwrap();
+    let invalid = track(&p, "inconclusive", 1);
+    assert_eq!(field(&invalid, "tracking_reason="), "invalid_baseline");
+    fs::write(&path, "tampered\n").unwrap();
+    track(&p, "inconclusive", 1);
+    assert_eq!(fs::read(&path).unwrap(), b"tampered\n");
+}
+
+#[test]
+fn guidance_preview_never_creates_a_journal_before_an_explicit_decision() {
+    let p = Project::new();
+    winning_revision(&p, PROPOSED);
     let mut args = COMPARE.to_vec();
     args[..2].copy_from_slice(&["guidance", "--plan"]);
     let journal = p.0.join(".factory/guidance-qa-deadline.tsv");
     let preview = output(&p, &args, 0);
     assert_eq!(field(&preview, "guidance="), "optional");
+    assert!(!improvement(&p).try_exists().unwrap());
     assert_eq!(field(&preview, "origin="), "live_declared");
     assert_eq!(field(&preview, "reason="), "target_gain");
     assert_eq!(field(&preview, "current="), CURRENT);

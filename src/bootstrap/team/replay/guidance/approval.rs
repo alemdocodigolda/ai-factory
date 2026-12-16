@@ -19,6 +19,7 @@ impl Review {
         let plan = Revision::read(path)?;
         let result = compare::assess(&plan, left, right, false).map_err(Error::other)?;
         require(result.decision == "improved", UNAVAILABLE)?;
+        result.track(path, &plan, false).map_err(Error::other)?;
         Self::new(
             root,
             plan,

@@ -487,7 +487,7 @@ The Factory uses the [same task identity and grouping rules](#compare-recurring-
 - `improve=incomplete` exits 1. Check the listed unresolved runs, including failed attempts with missing or inconsistent stage records. Known candidates remain visible. Missing or unreadable project history also exits 1.
 - Each entry includes a priority, counts, evidence references, one proposed instruction and its SHA-256. The text comes from fixed templates using the category, stage, stop code and validated criterion. It never includes the original note. Different problems can suggest the same instruction. Keep the report and feedback references to distinguish them.
 
-For `action=manual_review`, investigate the stop or role before changing the workflow. For `action=qa_guidance`, review the linked feedback and [qualify a target and an independent reserve](reference-cases.md#compare-a-change-to-qa-guidance). Copy the approved draft into the plan's `proposed=` line. The suggestion creates no plan, trial, approval or scheduled job.
+For `action=manual_review`, investigate the stop or role before changing the workflow. For `action=qa_guidance`, review the linked feedback and [qualify a target and an independent reserve](reference-cases.md#compare-a-change-to-qa-guidance). Copy the approved draft into the plan's `proposed=` line. The [tracked comparison](reference-cases.md#track-a-qa-improvement) prints the same `proposed_sha256` for unchanged text. Editing the instruction requires new trials. The suggestion creates no plan, trial, approval or scheduled job.
 
 ## Inspect stage timings
 

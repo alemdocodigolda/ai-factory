@@ -119,19 +119,22 @@ fn unmatched(side: &str, key: &Key, trial: &Trial) {
 }
 
 pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
-    let [flag, role, l, left, r, right] = args else {
+    let [flag, role, l, left, r, right, tail @ ..] = args else {
         return ExitCode::from(2);
     };
-    if l != "--left" || r != "--right" {
+    if (l.to_str(), r.to_str()) != (Some("--left"), Some("--right")) {
         return ExitCode::from(2);
     }
     let (left, right) = (Path::new(left), Path::new(right));
-    if flag == "--guidance" {
-        return revisions::start(Path::new(role), left, right);
-    }
-    let Some(role @ ("reviewer" | "engineer" | "qa")) = role.to_str().filter(|_| flag == "--role")
-    else {
-        return ExitCode::from(2);
+    let role = match (flag.to_str(), role.to_str(), tail) {
+        (Some("--guidance"), _, []) => {
+            return revisions::start(Path::new(role), left, right, false);
+        }
+        (Some("--guidance"), _, [track]) if track == "--track" => {
+            return revisions::start(Path::new(role), left, right, true);
+        }
+        (Some("--role"), Some(name @ ("reviewer" | "engineer" | "qa")), []) => name,
+        _ => return ExitCode::from(2),
     };
     match compare(role, left, right) {
         Ok(true) => ExitCode::SUCCESS,

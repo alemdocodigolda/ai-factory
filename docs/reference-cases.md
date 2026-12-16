@@ -453,6 +453,30 @@ Assign repetition numbers before testing. Collect at least two complete pairs pe
 
 To reproduce the simulation only, run `./target/qualify-host guidance::` after the host build above. The test uses temporary projects and a fake client. It demonstrates a gain, a tied total with a new failure, a process violation and a test missing its final LF.
 
+## Track a QA improvement
+
+Start with [a recurring QA problem](teams.md#prioritise-recurring-problems) or a separately reviewed draft. Prepare the private plan, approved attempts and paired manifests [as above](#compare-a-change-to-qa-guidance). Run this command from the Factory checkout that holds the attempts.
+
+```sh
+./target/release/factory compare --guidance "$plan" --left current.tsv --right proposed.tsv --track
+```
+
+The command rechecks both versions, the verified model, matching environment, at least two pairs per case and the reserved case. It prints `proposed_sha256` for the exact proposed text. The ordinary comparison stays read-only. Adding `--track` allows one local write per revision. Neither command starts a trial, contacts a provider or activates an instruction.
+
+| Tracking result | Meaning | Exit |
+|---|---|---|
+| `recorded` | First verified gain for this revision, with declared live origin. | 0 |
+| `unchanged` | The exact same manifests still verify. This is a repeat check. | 0 |
+| `retained` | A fresh proposed batch still improves on the current instructions and preserves each previously verified success. | 0 |
+| `regression` | The comparison is blocked or a previously successful proposal now fails a matched repetition. | 1 |
+| `inconclusive` | Missing, incompatible or stale evidence, simulated origin, no proven gain or a storage error. | 1 |
+
+Keep the owner-only file `.factory/improvement-<revision_sha256>.tsv` and the referenced attempts private. The file holds a checksum and the two original manifests. Each check validates the checksum and re-evaluates the underlying evidence. A copied, damaged or stale reference cannot confer approval. A checksum detects accidental changes. The operator remains responsible for the truth of the declared origin and environment.
+
+To recheck, repeat the command with the same plan, worker, verified model, environment, case versions and repetition numbers. Keep the current side fixed if desired. Every proposed attempt must be new and start after the last original proposed attempt, using the recorded Unix seconds. A missing date, a tie with that last second or partial reuse cannot prove retention. A detected loss takes precedence. For example, a proposal dropping from two successes to one still beats a current instruction with zero successes. The command reports `guidance=improved` for that pair of manifests and `tracking=regression` against the saved reference. Use the tracking result and exit code for this check.
+
+The first reference stays in place. Once it exists, the approval command below also checks it and refuses a regressing or unverifiable batch. This check neither withdraws a past approval nor changes ongoing work. For later project outcomes use [the local follow-up](teams.md#follow-up-after-a-reviewed-qa-change). To exercise the full loop without a provider, run `./target/qualify-host guidance::tracking_preserves_the_first_gain_and_blocks_a_later_loss` after the host build above. That test uses temporary data and a client double, including when it exercises the declared-live branch.
+
 ## Approve optional QA guidance
 
 A comparison never switches the team. To make one reviewed revision available, run the following command at the Factory root, using the same project plan, paired manifests and saved trials as above.

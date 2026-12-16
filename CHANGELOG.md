@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added `factory feedback --project <dir> --improve` to rank recurring problems and suggest changes.
+- Added `factory feedback --project <dir> --improve` to rank recurring problems and suggest changes. Optional `factory compare --guidance … --track` records the first verified QA gain privately and checks new comparisons against it. A regression or unverifiable reference blocks a new approval for that comparison.
 
 - Added `factory replay --all` to check the full offline catalogue, report worker and control results separately and identify the first case to investigate when a change fails verification.
 
