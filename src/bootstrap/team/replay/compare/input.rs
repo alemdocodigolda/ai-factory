@@ -142,14 +142,35 @@ fn observe(
     })
 }
 
-fn attempt(e: &Entry<'_>, role: &str, reject_control: bool) -> Result<Option<Attempt<'static>>> {
+#[derive(Clone, Copy)]
+pub(super) enum Mode<'a> {
+    Cli(&'a str),
+    Panel,
+    Strict,
+}
+
+fn control(mode: Mode<'_>, guided: bool, id: &str) -> Result<Option<Attempt<'static>>> {
+    if guided || matches!(mode, Mode::Strict) {
+        return Err("wrong_role");
+    }
+    if matches!(mode, Mode::Cli(_)) {
+        println!("excluded_control={id}");
+    }
+    Ok(None)
+}
+
+fn attempt(
+    e: &Entry<'_>,
+    role: &str,
+    mode: Mode<'_>,
+    guided: bool,
+) -> Result<Option<Attempt<'static>>> {
     let a = Attempt::read(e.id).map_err(|_| "stale_evidence")?;
     if project::sha256(a.report.as_bytes()).map_err(|_| "stale_evidence")? != e.report {
         return Err("stale_evidence");
     }
-    if a.case.role == "control" && !reject_control {
-        println!("excluded_control={}", e.id);
-        return Ok(None);
+    if a.case.role == "control" {
+        return control(mode, guided, e.id);
     }
     if role != a.case.role {
         return Err("wrong_role");
@@ -157,7 +178,19 @@ fn attempt(e: &Entry<'_>, role: &str, reject_control: bool) -> Result<Option<Att
     if field(&a.report, "mode").ok() != Some("trial") {
         return Err("fixed_simulation");
     }
+    if matches!(mode, Mode::Panel) {
+        check_directory(e.id, &a.report)?;
+    }
     Ok(Some(a))
+}
+
+fn check_directory(id: &str, report: &str) -> Result<()> {
+    let dir = Path::new("target/replays").join(id);
+    let digest = super::super::trial::location(&dir).map_err(|_| "stale_evidence")?;
+    if field(report, "location_sha256").ok() != Some(&digest) {
+        return Err("stale_evidence");
+    }
+    Ok(())
 }
 
 pub(super) fn read(
@@ -177,23 +210,31 @@ pub(super) fn table(
     ids: &mut BTreeSet<String>,
     version: Option<&guidance::Version<'_>>,
 ) -> Result<(Rows, Worker, String)> {
+    decode(
+        text,
+        side.map_or(Mode::Strict, Mode::Cli),
+        role,
+        ids,
+        version,
+    )
+}
+
+pub(super) fn decode(
+    text: &str,
+    mode: Mode<'_>,
+    role: &str,
+    ids: &mut BTreeSet<String>,
+    version: Option<&guidance::Version<'_>>,
+) -> Result<(Rows, Worker, String)> {
     if !text.ends_with('\n') {
         return Err("manifest");
     }
     let mut rows = Rows::new();
     let mut config = None;
     for (index, line) in text.lines().enumerate() {
-        let v = insert(
-            &mut rows,
-            &mut config,
-            ids,
-            role,
-            line,
-            version,
-            side.is_none(),
-        );
+        let v = insert(&mut rows, &mut config, ids, role, line, version, mode);
         if v.is_err()
-            && let Some(side) = side
+            && let Mode::Cli(side) = mode
         {
             println!("manifest={side} line={}", index + 1);
         }
@@ -210,13 +251,13 @@ fn insert(
     role: &str,
     line: &str,
     version: Option<&guidance::Version<'_>>,
-    strict: bool,
+    mode: Mode<'_>,
 ) -> Result<()> {
     let e = entry(line).ok_or("manifest")?;
     if !ids.insert(e.id.into()) {
         return Err("duplicate_attempt");
     }
-    let Some(a) = attempt(&e, role, strict || version.is_some())? else {
+    let Some(a) = attempt(&e, role, mode, version.is_some())? else {
         return Ok(());
     };
     let w = worker(&a.report).map_err(|_| "stale_evidence")?;
@@ -227,7 +268,7 @@ fn insert(
         environment: e.environment.into(),
     };
     let mut trial = observe(&e, &a, &w, version)?;
-    if strict {
+    if matches!(mode, Mode::Strict) {
         models::check(&mut trial, &a);
     }
     if rows.insert(key, trial).is_some() {

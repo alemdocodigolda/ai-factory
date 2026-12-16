@@ -255,6 +255,43 @@ Append one row per additional attempt, including failures. Use a single worker d
 
 Run `cargo test --frozen --bin factory --test replay -- compare::` for local checks. In the four-review fixture both sides verify two cases. The report shows a regression on `review-b` and a gain on `review-c`. Synthetic charges of 0.03, 0, 0.07 and 0.10 USD total 0.20 USD, or 0.10 USD per verified success.
 
+## Compare trials in Team
+
+Use the **Team** tab to compare two reviewed sets of recorded trials. Choose one supported role, `engineer`, `qa` or `reviewer`. The project selects the pair to display. The trials remain in the Factory checkout that recorded them. Viewing a comparison never starts an agent, executes a test or changes a decision.
+
+1. Prepare two [private manifests](#compare-matched-trials) for the same role. Inspect the origin, environment, case inputs and repetition numbers. Include failures. Review `factory compare --role reviewer --left a.tsv --right b.tsv` with the appropriate role and filenames.
+2. In the Factory checkout, set `project` to the real project directory. Keep `.factory` private and outside version control. The following macOS example selects the two reviewed manifests for Review. It refuses to replace existing files.
+
+```sh
+project=/path/to/project
+(
+  set -eC
+  umask 077
+  test -d "$project" && test ! -L "$project" || exit 1
+  folder="$project/.factory"
+  test ! -L "$folder"
+  mkdir -p "$folder"
+  cat a.tsv > "$folder/trials-left.tsv"
+  cat b.tsv > "$folder/trials-right.tsv"
+  left=$(shasum -a 256 "$folder/trials-left.tsv")
+  right=$(shasum -a 256 "$folder/trials-right.tsv")
+  {
+    printf 'v1\t%s\n' "$(stat -f '%d:%i' "$project")"
+    printf 'reviewer\t%s\t%s\n' "${left%% *}" "${right%% *}"
+  } > "$folder/trials.tsv"
+  ./target/release/factory board --project "$project" --lang en
+)
+```
+
+3. Open **Team** and scroll below the project durations. The first worker is the left manifest. Changes describe the second worker relative to the first. The trial window spans matched starts in UTC. The project period filter has no effect on it. If any start is missing or invalid the panel marks dates incomplete.
+4. To change the pair, move the three selection files to separate private storage, review the new manifests and repeat. Keep the original trial directories in `target/replays`. The board checks the project directory identity, both manifest digests and the original directory identity of each supervised attempt. It also checks the same evidence as the CLI. The three selection files must be private, regular, unlinked, LF-terminated and at most 64 KiB each.
+
+Only matched attempts contribute to verified successes, the observed median and costs. The table counts unmatched attempts per side and excluded controls. Below ten matched pairs the sample is small. A generated QA test still needs independent verification. Missing charges give an unavailable total and a coverage count. Complete costs stay separate by currency. Model IDs require consistent confirmation across all trials on that side. The origin is an operator declaration. Simulations stay separate from live trials and project results.
+
+Saved HTML contains the summary, trial window, client and confirmed model when available, case ID, version, repetition and change. It omits manifest contents, attempt IDs from the trials, input and worker digests, prompts, source and replies. The panel gives no routing recommendation or permission to send work.
+
+Run `cargo test --frozen --test replay -- compare::board` to compare a four-review tie against the CLI, check missing evidence and verify that reloading starts no clients. The fixture has two verified successes on both sides, a regression on `review-b` and a gain on `review-c`.
+
 ## Recommend a model for one workload
 
 Use two private [trial manifests](#compare-matched-trials) from the current checkout. Include every attempt, including failures. This command checks local evidence, never starts a client and never changes the team.

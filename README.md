@@ -94,6 +94,8 @@ The three counters above the board add up to **Only what needs me**. A stale dec
 
 The latest dated attempt represents each repository and issue pair. Undated attempts follow in file modification order for compatibility. Their event date stays unknown. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
 
+Use [matched trials in Team](docs/reference-cases.md#compare-trials-in-team) to compare two saved sets for Engineering, QA or Review. The trial window and scores stay separate from the project period. Saved HTML can include confirmed model IDs, case versions, repetitions and measured costs.
+
 To show planned work under **Production** before the first attempt, add a private queue in the project root. Only include titles approved for display. They appear in the HTML, including saved snapshots. Keep the queue out of version control. This macOS example creates a new file and refuses to replace an existing one.
 
 ```sh

@@ -349,6 +349,7 @@ pub(super) struct Board {
     pub tasks: Vec<Vec<Attempt>>,
     pub gates: BTreeMap<String, super::inbox::Gate>,
     pub queued: BTreeMap<String, super::queue::Entry>,
+    pub trials: Option<super::trials::Selection>,
 }
 
 pub(super) fn tasks(
@@ -382,6 +383,9 @@ pub(super) fn tasks(
     metrics.history.add_plans(&mut queue);
     let mut board = assemble(groups, &starts, queue, filter.is_none());
     metrics.history.pending(root, &mut board);
+    if filter.is_none() {
+        board.trials = super::trials::read(root);
+    }
     board
 }
 

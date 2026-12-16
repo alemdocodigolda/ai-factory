@@ -118,7 +118,7 @@ impl Observation<'_> {
     }
 }
 
-fn median(ms: Vec<u64>) -> String {
+pub(in super::super) fn median(ms: Vec<u64>) -> String {
     match middle(ms) {
         None => "—".into(),
         Some(0) => "0 ms".into(),
@@ -269,8 +269,9 @@ impl Timeline {
             ),
             None => t("Período indisponível", "Period unavailable").into(),
         };
+        let trials = super::super::trials::html(board.trials.as_ref(), t);
         format!(
-            r#"<div id="team" role="tabpanel" aria-labelledby="team-tab" hidden><h2 class="production">{}</h2><p>{}</p>{warning}<div class="roster">{cards}</div>{stats}</div>"#,
+            r#"<div id="team" role="tabpanel" aria-labelledby="team-tab" hidden><h2 class="production">{}</h2><p>{}</p>{warning}<div class="roster">{cards}</div>{stats}{trials}</div>"#,
             t("Última atividade registada", "Last recorded activity"),
             t(
                 "Abre um papel para ver as etapas por ordem de início. O registo local não confirma atividade em tempo real.",

@@ -9,6 +9,7 @@ mod progress;
 mod queue;
 pub(super) mod receipt;
 mod report;
+mod trials;
 mod view;
 
 use super::{super::process::Temp, evidence::validate_id};

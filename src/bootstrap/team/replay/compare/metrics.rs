@@ -149,11 +149,15 @@ pub(super) fn change(a: &Trial, b: &Trial) -> &'static str {
     }
 }
 
+pub(super) fn small(n: usize) -> bool {
+    n < 10
+}
+
 pub(super) fn summary(left: &Worker, right: &Worker, pairs: &[(&Key, &Trial, &Trial)]) {
     let n = pairs.len();
     println!(
         "pairs={n}\nsample={}",
-        if n < 10 { "small" } else { "descriptive" }
+        if small(n) { "small" } else { "descriptive" }
     );
     let mut changes = BTreeMap::new();
     for (k, a, b) in pairs {
@@ -203,6 +207,12 @@ pub(super) mod tests {
             elapsed: None,
             usage: Usage::default(),
         }
+    }
+
+    #[test]
+    fn small_samples_have_fewer_than_ten_pairs() {
+        assert!(small(9));
+        assert!(!small(10));
     }
 
     #[test]

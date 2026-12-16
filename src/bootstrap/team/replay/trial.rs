@@ -276,6 +276,11 @@ pub(super) fn now() -> io::Result<u64> {
         .as_secs())
 }
 
+pub(super) fn location(dir: &Path) -> io::Result<String> {
+    let stat = dir.metadata()?;
+    project::sha256(&[stat.dev().to_le_bytes(), stat.ino().to_le_bytes()].concat())
+}
+
 fn confirm(dir: &Path, data: &[u8], hash: &str, approval: &str) -> io::Result<File> {
     require(hash == approval, "Aprovação inválida")?;
     let preview = project::regular(&dir.join("preview.txt"))?;
@@ -331,9 +336,7 @@ impl Trial<'_> {
         digest: &str,
     ) -> io::Result<Vec<u8>> {
         let id = dir.file_name().unwrap().to_str().unwrap();
-        let stat = dir.metadata()?;
-        let location =
-            project::sha256(&[stat.dev().to_le_bytes(), stat.ino().to_le_bytes()].concat())?;
+        let location = location(dir)?;
         let permit = run.members.iter().find_map(|m| m.permit.as_ref()).unwrap();
         let mut data = format!(
             "format=1\nmode=trial\norigin=adapter\nattempt={id}\ncase={}\nversion={}\nrole={}\ncase_sha256={digest}\nconfiguration_sha256={config}\n\
