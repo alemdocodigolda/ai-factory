@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Team to the project board. Expand a role to inspect recorded workers and open their exact stages in Production. Compare median durations and coverage over 7 or 30 complete UTC days.
+
 - Added 7-day and 30-day comparisons of distinct human-approved tasks to Overview. Daily counts link to their decisions. Gaps in the local record suppress the change.
 
 - Added a read-only Overview tab to the local board. Pending decisions link to the exact plan, generated test, approved question or proposal in Production. Stopped work and records needing inspection stay separate.

@@ -783,3 +783,6 @@ fn task_path_rejects_a_signed_but_empty_criterion() {
     assert!(!card_route(&page).contains("Critério cumprido"));
     assert_eq!(page.matches("data-selected-qa=\"unknown\"").count(), 2);
 }
+
+#[path = "history/team.rs"]
+mod team;

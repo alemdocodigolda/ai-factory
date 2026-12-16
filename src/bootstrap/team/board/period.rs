@@ -40,11 +40,41 @@ pub(super) fn date(day: u64) -> String {
     format!(r#"<time data-day="{}"></time>"#, day * DAY)
 }
 
+pub(super) fn clock(now: Option<u64>) -> Option<u64> {
+    now.filter(|ms| ms / DAY >= 2 * LENGTHS[1])
+}
+
 pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
-    let Some(now) = now.filter(|ms| ms / DAY >= 2 * LENGTHS[1]) else {
+    let Some(now) = clock(now) else {
         return t("Período indisponível", "Period unavailable").into();
     };
     let approvals = Approvals::collect(board, now);
+    windows(
+        t,
+        now,
+        "period",
+        t("Resultados", "Results"),
+        t(
+            "Cada tarefa conta na primeira aprovação humana registada. Hoje e as decisões pendentes ficam de fora.",
+            "Each task counts on its first recorded human approval. Today and pending decisions are excluded.",
+        ),
+        t(
+            "Ainda sem indicadores de aprovação à primeira proposta, tempo ativo, custo e regressões.",
+            "First-proposal approval, active time, cost and regression metrics are unavailable.",
+        ),
+        |period| approvals.html(period, t),
+    )
+}
+
+pub(super) fn windows(
+    t: Label,
+    now: u64,
+    id: &str,
+    title: &str,
+    help: &str,
+    foot: &str,
+    render: impl Fn(Period) -> String,
+) -> String {
     let mut options = String::new();
     let mut panels = String::new();
     for days in LENGTHS {
@@ -56,22 +86,13 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
         let hidden = if days == LENGTHS[0] { "" } else { " hidden" };
         panels += &format!(
             r#"<section data-period="{days}" style="--days:{days}"{hidden}>{}</section>"#,
-            approvals.html(period, t)
+            render(period)
         );
     }
     format!(
-        r#"<div class="period"><div class="row"><h2>{}</h2><label>{} <select id="period">{options}</select></label></div>
-        <p>{}</p>{panels}<p>{}</p></div>"#,
-        t("Resultados", "Results"),
-        t("Dias completos em UTC", "Complete days in UTC"),
-        t(
-            "Cada tarefa conta na primeira aprovação humana registada. Hoje e as decisões pendentes ficam de fora.",
-            "Each task counts on its first recorded human approval. Today and pending decisions are excluded."
-        ),
-        t(
-            "Ainda sem indicadores de aprovação à primeira proposta, tempo ativo, custo e regressões.",
-            "First-proposal approval, active time, cost and regression metrics are unavailable."
-        )
+        r#"<div class="period"><div class="row"><h2>{title}</h2><label>{} <select id="{id}">{options}</select></label></div>
+        <p>{help}</p>{panels}<p>{foot}</p></div>"#,
+        t("Dias completos em UTC", "Complete days in UTC")
     )
 }
 

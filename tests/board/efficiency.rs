@@ -724,3 +724,38 @@ fn flag_measured_declines_only_for_matching_quality_scope() {
         assert!(result.contains("verdict=inconclusive"));
     }
 }
+
+#[test]
+fn team_names_in_preparation_require_a_unique_verified_private_selection() {
+    let p = Project::new();
+    let mut a = preparation("plan", ID);
+    a.save(&p, &"a".repeat(64));
+    let project = write(
+        &p.0.join("key"),
+        p.0.canonicalize().unwrap().to_str().unwrap(),
+    );
+    let task = "d".repeat(64);
+    let events = format!(
+        "v1\t{project}\t{task}\tplan\t{ID}\t{ID}\n1\t123\tstart\t-\n2\t123\tbegin\tproduct\n3\t123\tend\tproduct\n4\t123\tbegin\tarchitect\n5\t123\tend\tarchitect\n"
+    );
+    write(
+        &p.0.join(".factory")
+            .join(ID)
+            .join(format!("history-{ID}.tsv")),
+        &events,
+    );
+    let render = || p.render(&["--lang", "en"], 0);
+    assert!(render().contains("planner · codex"));
+    a.selection = a.selection.replace("planner", "conflict");
+    let path = a.save(&p, &"b".repeat(64));
+    let page = render();
+    assert!(!page.contains("planner · codex") && !page.contains("conflict · codex"));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    assert!(render().contains("planner · codex"));
+    fs::write(
+        p.0.join(".factory").join(ID).join("plan.txt"),
+        "replacement",
+    )
+    .unwrap();
+    assert!(!render().contains("planner · codex"));
+}

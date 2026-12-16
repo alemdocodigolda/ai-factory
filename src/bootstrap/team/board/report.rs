@@ -375,6 +375,9 @@ pub(super) fn tasks(
         groups.entry(run.key.clone()).or_default().push(run);
     }
     let starts = metrics.history.order();
+    if filter.is_none() {
+        metrics.history.preparation_names(root);
+    }
     let mut queue = super::queue::read(root).unwrap_or_default();
     metrics.history.add_plans(&mut queue);
     let mut board = assemble(groups, &starts, queue, filter.is_none());

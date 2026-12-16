@@ -2,7 +2,7 @@ pub(super) struct Role {
     pub id: &'static str,
     pub title: &'static str,
     pub practice: &'static str,
-    adapter: &'static str,
+    pub(super) adapter: &'static str,
 }
 
 impl Role {
