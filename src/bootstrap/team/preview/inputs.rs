@@ -25,7 +25,7 @@ fn inputs(
     Ok(plan::Inputs {
         profile,
         base: profile.snapshot(root)?,
-        issue: issue(root, number, file)?,
+        task: plan::Task::Issue(issue(root, number, file)?),
     })
 }
 
@@ -41,6 +41,19 @@ fn local_plan(root: &Path, id: &str, file: Option<&Path>) -> io::Result<(qa::Rec
     let record = qa::Record::open(root, id)?;
     let plan = record.bind(inputs(root, record.profile, record.number()?, file)?)?;
     Ok((record, plan))
+}
+
+fn planning<'a>(cmd: &'a [OsString], file: Option<&Path>) -> io::Result<(&'a Path, Job<'a>)> {
+    let (root, profile, team, source) = plan::options(cmd).ok_or(Error::other("plan_options"))?;
+    let data = match source {
+        plan::Source::Issue(n) => inputs(root, profile, n, file)?,
+        plan::Source::Local(id) => {
+            require(file.is_none(), "unexpected_issue")?;
+            plan::Inputs::local(root, profile, id)?
+        }
+    };
+    scope::inventory(&data.base)?;
+    Ok((root, Job::Plan(data, participants(team, "plan")?)))
 }
 
 fn planned<'a>(
@@ -105,13 +118,7 @@ impl<'a> Job<'a> {
         protected: bool,
     ) -> io::Result<(&'a Path, Self)> {
         match stage {
-            "plan" => {
-                let (root, profile, team, n) =
-                    plan::options(cmd).ok_or(Error::other("plan_options"))?;
-                let data = inputs(root, profile, n, file)?;
-                scope::inventory(&data.base)?;
-                Ok((root, Self::Plan(data, participants(team, stage)?)))
-            }
+            "plan" => planning(cmd, file),
             "run" if !cmd.get(4).is_some_and(|s| s == "--plan") => manual(cmd, file, protected),
             "qa" | "run" => planned(stage, cmd, file, protected),
             _ => Err(Error::other("stage")),

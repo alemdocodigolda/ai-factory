@@ -134,7 +134,7 @@ fn assess<'a>(
     test: &str,
     mut probe: impl FnMut(Files, Option<usize>) -> io::Result<bool>,
 ) -> io::Result<Report<'a>> {
-    let mut report: Report = criteria(&plan.inputs.issue.goal)
+    let mut report: Report = criteria(plan.inputs.goal())
         .into_iter()
         .map(|id| (id, "unverified"))
         .collect();
@@ -184,9 +184,7 @@ mod tests {
     use super::*;
 
     fn plan() -> Plan {
-        let mut data = inputs();
-        data.issue.goal =
-            "Count\n## Acceptance\n- CA-01 · Trim spaces\n- CA-02 · Omit empty".into();
+        let data = inputs("Count\n## Acceptance\n- CA-01 · Trim spaces\n- CA-02 · Omit empty");
         Plan::parse(data, "criterion=Count\nfile=src/a.mjs\n", String::new()).unwrap()
     }
 

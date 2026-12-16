@@ -438,16 +438,27 @@ fn usage_requires_one_explicit_safe_local_selector_and_profile() {
 #[test]
 fn prevents_mixing_local_tasks_with_github_inputs() {
     let repo = Repo::committed();
-    for args in [
-        "task check --project . --profile node --issue 81",
-        "plan --project . --profile node --preset default --local-task 81",
-        "plan --project . --profile node --preset default --issue 81 --local-task 81",
+    for (args, code) in [
+        ("task check --project . --profile node --issue 81", 2),
+        // The local selector is valid, but the default team has no planning roles.
+        (
+            "plan --project . --profile node --preset default --local-task 81",
+            1,
+        ),
+        (
+            "plan --project . --profile node --preset default --issue 81 --local-task 81",
+            2,
+        ),
+        (
+            "plan --project . --profile node --preset full --local-task 81 --issue 81",
+            2,
+        ),
     ] {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_factory"));
         cmd.current_dir(&repo.0)
             .env("PATH", repo.0.join("bin"))
             .args(args.split_whitespace());
-        result(&mut cmd, 2);
+        result(&mut cmd, code);
     }
     assert!(!repo.0.join("unexpected").exists());
 }

@@ -197,6 +197,20 @@ The positive issue number replaces the final goal. The CLI uses GitHub GraphQL t
 
 The normal team checks and review still apply. The private report adds the repository, issue number, default branch, Git revision, goal SHA-256 and selected paths. Inspect the patch and report before taking any action. Running an issue never publishes changes or modifies the issue.
 
+## Plan a local task
+
+[Check the task](#check-a-private-local-task) first. Review the goal, worker instructions and eligible source names before sharing them with providers. Use [preview and select](preview.md#preview-a-local-plan) for a separate approval. To start both workers directly, run the following command only when authorised to make up to two potentially billable calls.
+
+```sh
+factory plan --project . --profile node --preset full --local-task 81
+```
+
+Product receives the `goal` field and proposes one observable criterion. Architecture receives that goal, the proposed criterion and the eligible paths for the selected profile. Each worker also receives its own instructions. The task title, numbered conditions, Git metadata, tests and source contents stay local. Review the proposed criterion against the conditions in the task yourself.
+
+Planning rechecks the task and checkout before Architecture and again before saving. A change, refusal, missing role or ineligible path stops planning. Use either `--local-task` or `--issue` with its own identifier. A missing local file never triggers an issue lookup.
+
+Read the private `plan.txt` at the printed path. Its header must match the complete output of `factory task check` for the same ID and profile. Check the criterion and each selected existing path. Compare `shasum -a 256` of the file with the printed `plan_sha256`. Keep the plan in `.factory/`. Local planning stops here. Only GitHub issue plans can continue to QA or a planned run.
+
 ## Plan an issue
 
 Use the [GitHub run requirements](#start-from-a-github-issue) above. Pick `--profile rust` or `--profile node` to identify the project layout. Review the issue and the names of files under `src/` for sensitive information before starting. The following example assumes issue 42 exists in your own repository.

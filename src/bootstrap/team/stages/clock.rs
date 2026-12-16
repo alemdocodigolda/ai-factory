@@ -1,7 +1,7 @@
 use super::super::{
     board,
-    evidence::{bounded, open_regular, require, run_dir},
-    project,
+    evidence::{bounded, field, open_regular, require, run_dir},
+    local_task, project,
 };
 use std::{
     fs::File,
@@ -17,6 +17,25 @@ pub(in crate::bootstrap::team) fn project_id(root: &Path) -> io::Result<String> 
 
 pub(in crate::bootstrap::team) fn task_id(key: &str) -> io::Result<String> {
     project::sha256(key.as_bytes())
+}
+
+fn history_task(phase: &str, evidence: &str, attempt: &str) -> io::Result<String> {
+    if phase == "plan" && evidence.lines().any(|line| line.starts_with("local_task=")) {
+        let task = field(evidence, "local_task")?;
+        require(
+            task.strip_prefix("local:")
+                .is_some_and(local_task::valid_id),
+            "Origem do plano inválida",
+        )?;
+        require(
+            !evidence
+                .lines()
+                .any(|line| line.starts_with("issue=") || line.starts_with("repository=")),
+            "Origem do plano ambígua",
+        )?;
+        return task_id(task);
+    }
+    task_id(&board::task_key(evidence, attempt).0)
 }
 
 fn previous(file: &File) -> io::Result<u64> {
@@ -76,7 +95,7 @@ impl Clock {
             return Err(Error::other("Cabeçalho inválido"));
         };
         let project = project_id(root)?;
-        let task = task_id(&board::task_key(evidence, attempt).0)?;
+        let task = history_task(phase, evidence, attempt)?;
         let dir = run_dir(root, if *phase == "qa" { plan } else { attempt })?;
         let mut file = File::options()
             .create_new(true)
