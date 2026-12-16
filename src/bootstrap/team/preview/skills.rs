@@ -48,16 +48,16 @@ fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
     require(block.len() <= LIMIT, "skill_limit")
 }
 
-fn reason(en: bool, explicit: bool, practice: Option<Practice>) -> &'static str {
+fn reason(en: bool, explicit: bool, practice: Option<Practice>) -> (&'static str, &'static str) {
     let (choice, default) = if en {
         ("explicit selection", "role default")
     } else {
         ("escolha explícita", "por defeito da função")
     };
     if explicit {
-        choice
+        ("explicit", choice)
     } else {
-        practice.map_or(default, |p| p.reason)
+        practice.map_or(("default", default), |p| ("task", p.reason))
     }
 }
 
@@ -68,6 +68,7 @@ impl Member {
         practice: Option<Practice>,
         preview_en: Option<bool>,
     ) -> io::Result<()> {
+        self.skill_rows.clear();
         let role = self.role.id;
         let task = practice.filter(|p| p.applies(role));
         let missing = defaults(role)
@@ -80,7 +81,13 @@ impl Member {
             }
             let item = effective(role, id).map_err(Error::other)?;
             append(&mut block, id, &item.text)?;
-            if let Some(en) = preview_en {
+            let (source, description) = reason(
+                preview_en.unwrap_or_default(),
+                explicit.contains(&id),
+                task.filter(|p| p.id == id),
+            );
+            self.note_skill(id, &item.digest, source);
+            if preview_en.is_some() {
                 let destination =
                     eligibility::destination(self.adapter).ok_or(Error::other("route"))?;
                 let shared = item
@@ -92,7 +99,7 @@ impl Member {
                     self.name,
                     item.text.len(),
                     item.digest,
-                    reason(en, explicit.contains(&id), task.filter(|p| p.id == id))
+                    description
                 );
             }
         }

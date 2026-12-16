@@ -256,6 +256,33 @@ echo '# pass 1'; echo '# fail 0'"#,
     let output = result(p.cli().arg("preview").args(&args), 0);
     let hash = value(&output, "selection_sha256=");
     result(&mut command(&p, hash, &args), 0);
+    let report = evidence::observed(&p, hash, None);
+    assert_eq!(
+        report
+            .matches("status=planned,sent,verified calls=1")
+            .count(),
+        2
+    );
+    for (role, reason) in [("engineer", "explicit"), ("reviewer", "default")] {
+        let row = report
+            .lines()
+            .find(|s| s.starts_with(&format!("role={role} ")))
+            .unwrap();
+        for id in ["ponytail", "ub-mode"] {
+            let key = format!("skill={id} ");
+            assert_eq!(row.matches(&key).count(), 1);
+            let item = row
+                .split_once(&key)
+                .unwrap()
+                .1
+                .split(" skill=")
+                .next()
+                .unwrap();
+            assert!(item.ends_with(&format!("reason={reason}")));
+        }
+    }
+    assert_eq!(report.matches("skill=pstack/blast-radius ").count(), 1);
+    assert!(!report.contains(&note));
     let dev = read(p.0.join("codex"));
     let rev = read(p.0.join("claude"));
     let start = dev.find("Use these skills").unwrap();
@@ -325,3 +352,6 @@ fn skills_include_ub_mode_in_direct_and_supervised_qa_without_a_request() {
         assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
     }
 }
+
+#[path = "skills/evidence.rs"]
+mod evidence;

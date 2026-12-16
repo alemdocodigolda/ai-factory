@@ -188,16 +188,20 @@ impl Plan {
         selection: Option<super::super::selection::Approval>,
     ) -> io::Result<()> {
         Self::vacant(path)?;
-        let mut trace =
-            super::super::Trace::qa(root, path, &self.inputs.issue)?.selected(selection)?;
-        let digest = trace.worker(qa, |call| {
-            let answer = self.request_test(call)?;
-            let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
-            self.inputs.verify(root)?;
-            self.save(path, test)
-        })?;
-        trace.output(&digest);
-        Ok(())
+        super::super::Trace::qa(root, path, &self.inputs.issue)?.observed(
+            selection,
+            [qa],
+            |trace| {
+                let digest = trace.worker(qa, |call| {
+                    let answer = self.request_test(call)?;
+                    let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
+                    self.inputs.verify(root)?;
+                    self.save(path, test)
+                })?;
+                trace.output(&digest);
+                Ok(())
+            },
+        )
     }
 
     fn request_test(&self, qa: super::super::Call<'_>) -> io::Result<String> {

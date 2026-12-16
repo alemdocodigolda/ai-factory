@@ -114,6 +114,8 @@ Multi-worker requests report `status=advice_only`, the missing capabilities, an 
 
 Run `cargo test --frozen --bin factory --test planning -- skills pstack` for the synthetic fixtures. The native checks below cover direct and approved worker inputs. Neither provider is contacted.
 
+After `select`, [check the private dispatch record](skills.md#check-a-team-attempt) with `factory skills evidence --project . --selection <selection-sha256>`. A preview alone makes no calls and creates no record.
+
 ## Choose a stage and its limits
 
 Start with the exact arguments for `plan`, `qa` or the team form of `run` after the separator. Put selection constraints before the separator, including `--require-security` for a protected run. Choose `--lang pt` or `--lang en`. Both examples assume the operator and the project allow these two destinations. Set each permission list independently. See [eligibility and scope](teams.md#check-worker-eligibility-offline).

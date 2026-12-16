@@ -159,13 +159,18 @@ pub(super) fn execute(
 ) -> io::Result<()> {
     let names = scope::inventory(&inputs.base)?;
     let dir = project::create_run(root)?;
-    let mut trace = super::Trace::plan(root, &dir, &inputs.issue)?.selected(selection)?;
-    let criterion = trace.worker(product, |call| acceptance(call, &inputs.issue.goal))?;
-    let digest = trace.worker(architect, |call| {
-        architecture(call, inputs, &criterion, &names, root, &dir)
-    })?;
-    trace.output(&digest);
-    Ok(())
+    super::Trace::plan(root, &dir, &inputs.issue)?.observed(
+        selection,
+        [product, architect],
+        |trace| {
+            let criterion = trace.worker(product, |call| acceptance(call, &inputs.issue.goal))?;
+            let digest = trace.worker(architect, |call| {
+                architecture(call, inputs, &criterion, &names, root, &dir)
+            })?;
+            trace.output(&digest);
+            Ok(())
+        },
+    )
 }
 
 fn save(

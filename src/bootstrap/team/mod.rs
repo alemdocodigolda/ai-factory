@@ -15,6 +15,7 @@ pub(super) mod replay;
 mod scope;
 pub(super) mod selection;
 mod stages;
+pub use stages::skills as skill_evidence;
 pub(super) mod stops;
 use stages::{Call, Trace};
 
@@ -227,15 +228,17 @@ impl Run<'_> {
         let started = Instant::now();
         self.describe(&mut report)?;
         let task = self.evidence.as_deref().unwrap_or_default();
-        let result = self
-            .check_security(protected, &mut report)
-            .and_then(|ready| {
-                evidence::require(ready, "A equipa não inclui a revisão de segurança exigida")
-            })
-            .and_then(|_| Trace::run(&dir, plan))
-            .map(|trace| trace.dated(self.root, task))
-            .and_then(|trace| trace.selected(selection))
-            .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected));
+        let result = Trace::run(&dir, plan).and_then(|trace| {
+            trace
+                .dated(self.root, task)
+                .observed(selection, &self.members, |trace| {
+                    evidence::require(
+                        self.check_security(protected, &mut report)?,
+                        "A equipa não inclui a revisão de segurança exigida",
+                    )?;
+                    self.execute(&dir, &mut report, trace, protected)
+                })
+        });
         if let Err(error) = &result {
             stops::record(&mut report, error)?;
         }
