@@ -107,6 +107,8 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 
 Use trusted executables on PATH and review the team file. The clients run in fresh temporary directories using the restricted arguments and the operator's signed-in sessions. Remote calls may consume quota. Each role receives its built-in practice, its own project guidance and the goal. The coordinator adds the context below. Keep sensitive data out of goals, guidance and selected files, including uncommitted changes. The CLI does not classify sensitive data.
 
+Every team run gives the engineer and reviewer [Ponytail full](skills.md) once, even without project settings. It asks them to reuse existing helpers, preserve validation and cover affected callers and tests within scope. The engineer can still return only selected source files. A missing file requires a stop and fresh scope review. Tests, human approval and delivery remain separate. [Preview a supervised run](preview.md#send-reviewed-skills-to-one-worker) to check recipients and the 2,048-byte limit before any calls.
+
 | Role in execution order | Additional input | Expected result |
 |---|---|---|
 | Product Engineer | None | Observable acceptance criterion or a stop for unclear scope |

@@ -353,7 +353,9 @@ fn by_role(_: &Adapter, prompt: &str) -> io::Result<String> {
         .iter()
         .find(|r| prompt.starts_with(&format!("Role: {}\n", r.title)))
         .unwrap();
-    assert!(prompt.contains(role.practice));
+    assert_eq!(prompt.matches(role.practice).count(), 1);
+    let expected = usize::from(matches!(role.id, "engineer" | "reviewer"));
+    assert_eq!(prompt.matches("Skill ponytail (v1)").count(), expected);
     assert!(prompt.contains("free goal"));
     assert!(!prompt.contains("PRIVATE"));
     assert!(!prompt.contains("LOCAL_NOTE"));
