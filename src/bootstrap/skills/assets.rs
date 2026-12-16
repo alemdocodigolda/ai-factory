@@ -1,7 +1,7 @@
 use super::Skill;
 
 // Keep the standalone inventory in src so Factory's Rust review copies include it.
-pub(super) const SOURCES: &str = "Factory skills v1 · adapted instructions · dispatch unchanged
+pub(super) const SOURCES: &str = "adapted instructions · dispatch unchanged
 sha256 covers embedded text including references. source-sha256 covers the upstream SKILL.md.
 Portable guidance applies only to its stated role and trigger. No workflow runs here.
 ponytail full · MIT · https://github.com/DietrichGebert/ponytail/blob/c01848810e995f356b91dfcf5d1d24fa8c5dda67/skills/ponytail/SKILL.md

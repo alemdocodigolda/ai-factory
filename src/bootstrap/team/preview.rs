@@ -1,4 +1,5 @@
 mod inputs;
+mod skills;
 use super::{Member, Profile, Run, eligibility, evidence::require, github, plan, project, replay};
 pub(super) use inputs::Job;
 use std::{
@@ -37,6 +38,7 @@ struct Options<'a> {
     protected: bool,
     issue: Option<&'a Path>,
     models: BTreeMap<&'a str, Choice<'a>>,
+    skills: BTreeMap<&'a str, Vec<&'a str>>,
     evidence: Vec<String>,
     guidance: Option<&'a [OsString]>,
     alignment: Option<&'a str>,
@@ -79,6 +81,7 @@ fn options(args: &[OsString]) -> io::Result<(&str, Options<'_>, &[OsString])> {
         protected: false,
         issue: None,
         models: BTreeMap::new(),
+        skills: BTreeMap::new(),
         evidence: Vec::new(),
         guidance: None,
         alignment: None,
@@ -127,6 +130,8 @@ impl<'a> Options<'a> {
         if flag == "--alignment" {
             let id = value.to_str().ok_or(Error::other("alignment"))?;
             require(self.alignment.replace(id).is_none(), "alignment")?;
+        } else if flag == "--skill" {
+            self.skill(value)?;
         } else {
             self.option(flag, value)?;
         }
@@ -231,14 +236,16 @@ impl<'a> Options<'a> {
         }
     }
 
-    fn assignments(&mut self, stage: &str, job: &Job<'_>) -> io::Result<Vec<Assignment>> {
+    fn assignments(&mut self, stage: &str, job: &mut Job<'_>) -> io::Result<Vec<Assignment>> {
         let rows: Vec<_> = job
             .members()
             .iter()
             .map(|m| self.assign(stage, job.profile(), m))
             .collect();
         require(self.models.is_empty(), "inactive_role")?;
-        rows.into_iter().collect()
+        let assignments = rows.into_iter().collect::<io::Result<_>>()?;
+        self.attach_skills(job)?;
+        Ok(assignments)
     }
 
     fn assign(&mut self, stage: &str, profile: Profile, m: &Member) -> io::Result<Assignment> {
@@ -378,6 +385,9 @@ impl Selection<'_> {
                 m.guidance
             );
             bytes.extend(identity.as_bytes());
+            if !m.skills.is_empty() {
+                bind(bytes, m.skills.as_bytes());
+            }
             for value in [
                 eligibility::destination(m.adapter),
                 eligibility::scope(self.stage, worker.role),
@@ -394,7 +404,7 @@ pub(super) fn prepare(args: &[OsString]) -> io::Result<Selection<'_>> {
     let (root, mut job) = Job::read(stage, command, opt.issue, opt.protected)?;
     opt.align(root, &mut job)?;
     opt.describe(stage, &job)?;
-    let workers = opt.assignments(stage, &job)?;
+    let workers = opt.assignments(stage, &mut job)?;
     let guidance = opt
         .guidance
         .map(|request| replay::guidance::select(root, &mut job, &workers, request))
@@ -431,15 +441,12 @@ pub fn preview(args: &[OsString]) -> ExitCode {
     }
 }
 
-fn reason(error: &io::Error) -> &'static str {
-    match error.to_string().as_str() {
-        "call_limit" => "call_limit",
-        "financial_cap" => "financial_cap",
-        "unresolved" => "unresolved",
-        "ineligible" => "ineligible",
-        "alignment" => "alignment",
-        "unverified_model" => "unverified_model",
-        _ => "invalid_selection",
+fn reason(error: &io::Error) -> String {
+    let code = error.to_string();
+    match code.as_str() {
+        "call_limit" | "financial_cap" | "unresolved" | "ineligible" | "alignment"
+        | "invalid_skill" | "skill_limit" | "unverified_model" => code,
+        _ => "invalid_selection".into(),
     }
 }
 

@@ -5,6 +5,7 @@ mod tests;
 use assets::{NOTICE, REFERENCES, SKILLS, SOURCES, UNAVAILABLE};
 use std::{collections::BTreeSet, process::ExitCode};
 
+pub(super) const VERSION: &str = "v1";
 const CATALOGUE_SHA256: &str = "021459b1f6355da8a1823b9a70b59e1eaeb12f38bc8dd759c618b689fb0a266a";
 
 #[derive(Clone, Copy)]
@@ -40,7 +41,7 @@ fn catalogue(skills: &[Skill], references: &[(&str, &str)]) -> Result<String, &'
         }
     }
 
-    let mut output = SOURCES.to_owned();
+    let mut output = format!("Factory skills {VERSION} · {SOURCES}");
     for skill in skills {
         let text = skill.content(references)?;
         let digest = sha256(&text)?;
@@ -59,6 +60,22 @@ fn catalogue(skills: &[Skill], references: &[(&str, &str)]) -> Result<String, &'
         return Err("SHA-256 do catálogo de skills inválido");
     }
     Ok(output)
+}
+
+pub(super) fn portable(role: &str, id: &str) -> Result<(String, String), &'static str> {
+    let skill = SKILLS.iter().find(|s| s.id == id).ok_or("invalid_skill")?;
+    let allowed = skill
+        .policy
+        .split_ascii_whitespace()
+        .find_map(|field| field.strip_prefix("roles="))
+        .is_some_and(|roles| roles.split(',').any(|allowed| allowed == role));
+    if !allowed || !skill.policy.starts_with("[portable] ") {
+        return Err("invalid_skill");
+    }
+    catalogue(SKILLS, REFERENCES)?;
+    let text = skill.content(REFERENCES)?;
+    let digest = sha256(&text)?;
+    Ok((text, digest))
 }
 
 impl Skill {

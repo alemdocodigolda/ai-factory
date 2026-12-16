@@ -18,6 +18,8 @@
 
 - Added `factory align` to review and save project decisions locally. Supervised previews and selections can opt in with `--alignment` to constrain destinations and security review and include approved guidance.
 
+- Added repeatable `--skill role=id` to supervised previews and selections. Each approved worker receives only the chosen built-in instructions, in order, within a separate 2,048-byte limit.
+
 - Added `factory skills list` to inspect the built-in Ponytail full, UB Mode and pstack inventory offline. It verifies the catalogue before displaying instructions, availability and source notices.
 
 - Added `factory discover --project <dir>` for a read-only inventory of existing projects. It points to instructions, observed project conventions, possible execution profiles and decisions that need human review.
