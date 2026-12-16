@@ -1,8 +1,6 @@
 use super::{
     decision::Response,
-    history::timestamp,
-    queue,
-    report::{Attempt, Board, issue_key},
+    report::{Attempt, Board},
     view::Label,
 };
 use std::{
@@ -14,7 +12,7 @@ pub(super) enum Kind {
     Scope,
     Test,
     Proposal,
-    Question(String),
+    Question(String, Option<Box<super::answer::Options>>),
 }
 
 pub(super) struct Gate {
@@ -47,7 +45,7 @@ impl Gate {
             Kind::Scope => t("Rever o âmbito do plano", "Review plan scope"),
             Kind::Test => t("Rever o teste gerado", "Review generated test"),
             Kind::Proposal => t("Rever a proposta", "Review proposal"),
-            Kind::Question(_) => t("Esclarecer requisito", "Clarify requirement"),
+            Kind::Question(..) => t("Esclarecer requisito", "Clarify requirement"),
         }
     }
 
@@ -92,7 +90,7 @@ impl Gate {
                     "The decision stays local. Publishing to GitHub needs separate approval.",
                 ),
             ),
-            Kind::Question(text) => (
+            Kind::Question(text, _) => (
                 "question",
                 t("Requisitos", "Requirements"),
                 text.replace('&', "&amp;"),
@@ -106,8 +104,12 @@ impl Gate {
 
     pub(super) fn detail(&self, t: Label) -> String {
         let (_, stage, reason, effect) = self.copy(t);
+        let answers = match &self.kind {
+            Kind::Question(_, Some(options)) => options.detail(&self.id, t),
+            _ => String::new(),
+        };
         format!(
-            r#"<div class="request" id="gate-{}"><b>{stage} · {}</b><p>{reason} {effect}</p><code>{} · SHA-256 {}</code></div>"#,
+            r#"<div class="request" id="gate-{}"><b>{stage} · {}</b><p>{reason} {effect}</p><code>{} · SHA-256 {}</code>{answers}</div>"#,
             self.id,
             self.action(t),
             self.id,
@@ -154,40 +156,28 @@ impl Board {
     }
 }
 
-fn question(row: &str) -> Option<(String, &str, &str, Option<u64>, String)> {
-    let fields = row.split('\t').collect::<Vec<_>>();
-    let [repo, number, plan, sha, date, text] = fields.as_slice() else {
-        return None;
-    };
-    let (key, _) = issue_key(repo, number)?;
-    let ready = if *date == "-" {
-        None
-    } else {
-        Some(timestamp(date)?)
-    };
-    Some((key, plan, sha, ready, queue::title(text)?))
-}
-
 pub(super) fn questions(root: &Path, gates: &mut BTreeMap<String, Gate>) {
     let Some(text) = super::project_record(root, "questions.tsv") else {
         return;
     };
     let mut seen = BTreeSet::new();
-    for (key, id, version, ready, text) in text.lines().filter_map(question) {
-        let Some(gate) = gates.get_mut(&key) else {
+    for row in text.lines() {
+        let Some(q) = super::answer::Question::parse(row) else {
             continue;
         };
-        if gate.id != id
-            || gate.version != version
-            || !matches!(gate.kind, Kind::Scope | Kind::Question(_))
+        let Some(gate) = gates.get_mut(&q.key) else {
+            continue;
+        };
+        if gate.id != q.id
+            || gate.version != q.version
+            || !matches!(gate.kind, Kind::Scope | Kind::Question(..))
         {
             continue;
         }
-        if !seen.insert(key.clone()) {
-            gates.remove(&key);
+        if !seen.insert(q.key.clone()) {
+            gates.remove(&q.key);
         } else {
-            gate.ready = ready;
-            gate.kind = Kind::Question(text);
+            q.apply(root, gate);
         }
     }
 }

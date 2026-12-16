@@ -122,6 +122,8 @@ For [separate plan and test reviews](docs/teams.md#review-preparation-in-a-local
 
 For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. For [two-step local confirmation](docs/teams.md#decide-in-a-local-board-session), run `factory board --project . --interactive` and keep the temporary URL private. Press Enter to stop. Viewing stays read-only and a decision cannot start delivery.
 
+For [a question with two reviewed answers](docs/teams.md#answer-a-reviewed-question), confirm one option locally and review the plan separately.
+
 ### Follow Factory progress
 
 Expand **Evolução da Factory** or **Factory progress** above the project metrics. The panel appears when the project has run reports. It shows the last eight verified attempts, in the same order used by the cards. Open a card for its full history. A single-run view shows only that attempt's verified outcome and omits the project panel.

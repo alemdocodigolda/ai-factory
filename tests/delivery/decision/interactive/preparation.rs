@@ -1,5 +1,6 @@
 use super::*;
 use std::path::PathBuf;
+use std::process::Stdio;
 
 const PLAN: &str = "factory.PlanRun001";
 const QA: &str = "factory.TestRun001";

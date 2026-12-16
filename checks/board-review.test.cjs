@@ -5,10 +5,11 @@ const assert = require('node:assert/strict')
 function panel(lang, status, stage) {
   let toolbar, close, focus, refreshed = 0
   const calls = []
-  const hint = {textContent: 'Review in terminal', before(node) { toolbar = node }}
-  const commands = ['approve', 'decline', 'changes'].map(choice => ({
+  const hint = {textContent: stage === 'question' ? undefined : 'Review in terminal', before(node) { toolbar = node }}
+  const choices = stage === 'question' ? ['answer-a', 'answer-b'] : ['approve', 'decline', 'changes']
+  const commands = choices.map(choice => ({
     hidden: Boolean(stage),
-    dataset: {review: 'factory.Example123 ' + (stage ? stage + ' ' : '') + choice + ' proof'},
+    dataset: {review: 'factory.Example123 ' + (stage && stage !== 'question' ? stage + ' ' : '') + choice + ' proof'},
     previousElementSibling: hint,
     querySelector: () => ({textContent: choice})
   }))
@@ -94,4 +95,12 @@ test('plan and test keep the terminal handoff and cancel independently', async (
     await ui.toolbar.children[2].onclick()
     assert.equal(ui.calls[0].request.headers['X-Factory-Review'], 'factory.Example123 ' + stage + ' approve proof')
   }
+})
+
+test('a session-only question never suggests a terminal proposal command', () => {
+  const ui = panel('en', 204, 'question')
+  assert.equal(ui.hint.textContent, undefined)
+  ui.toolbar.children[1].onclick()
+  ui.focus().onclick()
+  assert.equal(ui.calls.length, 0)
 })
