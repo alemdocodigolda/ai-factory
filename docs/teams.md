@@ -660,6 +660,37 @@ Read affected over checked on each side. For complete pairs, 2/4 then 1/4 means 
 
 Run `cargo test --frozen --bin factory --test feedback follow_up` for the controlled examples. The test-only sample yields 2 of 4 and 1 of 4 on repeated reads. The operator command rejects simulation plans.
 
+### Compare reviewed instructions for other roles
+
+Open **Learning → Recurrences by role** on the project board. For each case, compare two instruction versions that you reviewed locally. You confirm actual use and the result of the same evaluation for each attempt. Factory checks the attempt records, dates and conditions. It cannot verify your judgement. This read-only comparison neither activates guidance nor changes approvals. Automated QA follow-up remains separate.
+
+Use a private regular file at `.factory/role-pairs.tsv` under the project root. Keep it and saved HTML out of source control. On macOS, create the header once without replacing an existing file.
+
+```sh
+(
+  set -eC
+  umask 077
+  project=$(stat -f '%d:%i' .)
+  printf 'v1\t%s\n' "$project" > .factory/role-pairs.tsv
+)
+```
+
+Keep the file at most 64 KiB with a final newline. The header binds it to this project directory. Add one reviewed pair per line using single tabs between the 15 fields. Never include instructions, replies, paths or incident text.
+
+| Fields | Values in order |
+|---|---|
+| 1–5 | `reviewed`, role ID, SHA-256 reference of the reviewed case, criterion such as `CA-01`, `missed_requirement` or `unnecessary_step` |
+| 6–10 | Original selection SHA-256, instruction SHA-256, use confirmation time, result confirmation time, result |
+| 11–15 | Revised selection SHA-256, instruction SHA-256, use confirmation time, result confirmation time, result |
+
+In a plan, compare `product` or `architect`. For execution, use any recorded role except `qa`. Read `selection_sha256` and the last field of the role's `assignment` line in each private `.factory/selection-<digest>.tsv`. Use full digests. Both role stages must have completed successfully in order. Match the same task inputs, criterion, checks, environment and worker. The other assignments must stay the same. A planning architect must have received the same proposed criterion. Review, Security and Release must have seen the same patch, with matching security evidence when required.
+
+Record each confirmation in UTC milliseconds since the Unix epoch. Confirm use at or after the recorded stage end. Confirm the result at or after that confirmation. Future times are invalid. Use `repeat` for a recurrence and `clean` for a verified absence. When the result is still unknown, enter `-` and `unknown` in the last two fields of that side. Replace those two fields after checking it and reload the board. Missing proof of use, incompatible conditions or reuse of an attempt for that role makes the role unavailable until corrected.
+
+The board groups the selected pairs by role, case, criterion, category and version pair across the full history. It shows the first 12 characters of each case and version digest. Expand **View stages in Production** to check the task, role and attempt. Press Escape to return. The 7 and 30 day filters do not change this comparison. Selecting `--run` hides project comparisons.
+
+For example, Product with 3 recurrences in 8 checked attempts on each side has an unchanged rate. Review with 2/6 before and 0/3 after, with three more outcomes pending, is partial. An unchecked side has no rate. A role without observations is unavailable. Run `cargo test --frozen --bin factory --test board role_pairs` to check these examples with synthetic records.
+
 ## Review pending decisions
 
 Run `factory board --project . --lang en` and open **Overview**. In Portuguese, choose **Visão geral**. Use Left or Right to switch tabs and Home or End to jump to the first or last one. Tab to **View in Production** and press Enter to inspect that task. Escape closes the dialog and returns focus to its card. The attention filter survives tab changes. With `--run`, only the selected run is available.

@@ -81,7 +81,7 @@ fn team_review(report: &str) -> io::Result<()> {
     require(dispatched.next().is_none(), "Membro inesperado")
 }
 
-fn security_evidence(report: &str) -> io::Result<()> {
+pub(super) fn security_evidence(report: &str) -> io::Result<()> {
     if report.lines().any(|line| {
         line.starts_with("security_required=") || line.starts_with("security_patch_sha256=")
     }) {

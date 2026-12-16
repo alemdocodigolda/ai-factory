@@ -103,6 +103,24 @@ impl Links<'_> {
 }
 
 impl Timeline {
+    pub(in super::super) fn completed_stage(
+        &self,
+        id: &str,
+        role: &str,
+    ) -> Option<(u64, u64, u64)> {
+        let entry = self.entries.iter().find(|e| e.id == id)?;
+        if entry.issue.is_none() && entry.prepared.is_none() {
+            return None;
+        }
+        let (_, dates) = entry
+            .timed()
+            .find(|(row, _)| row.role == role && row.outcome == "ok")?;
+        let [(first, start), (last, end)] = dates else {
+            return None;
+        };
+        (start <= end).then_some((*first, *last, *end))
+    }
+
     pub(in super::super) fn learning(
         &self,
         board: &Board,
@@ -139,11 +157,12 @@ impl Timeline {
             groups = format!(
                 "<p>{}</p>",
                 t(
-                    "Sem observações verificáveis.",
-                    "No verifiable observations."
+                    "Registo de feedback · Sem observações verificáveis.",
+                    "Feedback log · No verifiable observations."
                 )
             )
         }
+        groups += &board.roles.html(category_name, t);
         if let Some(comparison) = &board.comparison {
             groups += &comparison.html(
                 &links.issues,

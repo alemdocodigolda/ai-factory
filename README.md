@@ -92,7 +92,7 @@ Open **Equipa** or **Team** to [inspect activity by role](docs/teams.md#inspect-
 
 [First-proposal approval](docs/teams.md#check-first-proposal-approval) shows what share of initial proposals with a human decision were approved. Expand **Daily values and decisions** to see how each human decision affected the result.
 
-Open **Aprendizagem** or **Learning** to [trace recurring feedback](docs/teams.md#trace-recurring-feedback-on-the-board). Compare distinct tasks and attempts across the project history. Expand a group to open the corresponding attempt in Production or the recorded worker in Team. With a [reviewed QA instruction and local pairs](docs/teams.md#follow-up-after-a-reviewed-qa-change), check how often the same problem returned before and after confirmed use.
+Open **Aprendizagem** or **Learning** to [trace recurring feedback](docs/teams.md#trace-recurring-feedback-on-the-board). Compare distinct tasks and attempts across the project history. Expand a group to open the corresponding attempt in Production or the recorded worker in Team. With a [reviewed QA instruction and local pairs](docs/teams.md#follow-up-after-a-reviewed-qa-change), check how often the same problem returned before and after confirmed use. For other roles, [compare operator-confirmed outcomes](docs/teams.md#compare-reviewed-instructions-for-other-roles) and open each recorded stage in Production.
 
 The three counters above the board add up to **Only what needs me**. A stale decision or a proposal that only supports manual review goes under **Check evidence**. Refresh after answering. A later proposal on the same issue needs its own decision. Open the card to check earlier choices and their UTC dates. Execution metrics keep the original run result.
 

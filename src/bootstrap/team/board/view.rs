@@ -882,6 +882,11 @@ article~.empty,.request~.empty{display:none}
 .durations table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:12px 0}
 .durations th,.durations td{padding:9px 5px;text-align:right;border-bottom:1px solid #e3e7e5}
 .durations th:first-child{text-align:left}
+#learning [data-role-pairs]{margin:8px 0;padding:12px 16px;background:#fff;border:1px solid #d5e0d8;border-radius:12px;overflow-wrap:anywhere;font-size:14px}
+#learning [data-role-pairs] h4{margin:0 0 8px;font-size:16px}
+#learning [data-role-pairs] ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+#learning [data-role-pairs] details{margin-bottom:0}
+#learning [data-role-pairs] span{width:100%}
 #learning [data-follow-up]{margin:24px 0;padding:16px;background:#edf3ee;border:1px solid #d5e0d8;border-radius:12px;overflow-wrap:anywhere}
 #learning [data-follow-up] p{font-size:14px;margin:6px 0}
 #learning [data-follow-up]>ol{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin:8px 0 16px}
