@@ -385,6 +385,7 @@ pub(super) fn tasks(
     metrics.history.pending(root, &mut board);
     if filter.is_none() {
         board.comparison = super::efficiency::follow_up::Comparison::read(root);
+        metrics.history.outcomes(root, &board);
     }
     board
 }

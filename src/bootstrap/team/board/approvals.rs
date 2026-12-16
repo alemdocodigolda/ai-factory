@@ -13,6 +13,23 @@ pub(super) struct Approvals<'a> {
     by_day: BTreeMap<u64, Vec<&'a Attempt>>,
 }
 
+impl Board {
+    pub(super) fn decision_histories(&self) -> impl Iterator<Item = &[Attempt]> {
+        self.tasks
+            .iter()
+            .filter(|runs| runs[0].issue.is_some() || runs[0].orphaned_decision)
+            .map(Vec::as_slice)
+    }
+}
+
+pub(super) fn link(run: &Attempt) -> String {
+    let id = &run.id;
+    format!(
+        r#"<button aria-haspopup="dialog" aria-controls="decision-{id}">#{} · {id} ↗</button>"#,
+        run.issue.unwrap()
+    )
+}
+
 pub(super) fn decision(run: &Attempt, now: u64) -> Result<Option<(&'static str, u64)>, ()> {
     if run.orphaned_decision {
         return Err(());
@@ -41,10 +58,8 @@ pub(super) fn decision(run: &Attempt, now: u64) -> Result<Option<(&'static str, 
 impl<'a> Approvals<'a> {
     pub fn collect(board: &'a Board, now: u64) -> Self {
         let mut result = Self::default();
-        for runs in &board.tasks {
-            if runs[0].issue.is_some() || runs[0].orphaned_decision {
-                result.observe(runs, now);
-            }
+        for runs in board.decision_histories() {
+            result.observe(runs, now);
         }
         result
     }
@@ -86,11 +101,7 @@ impl<'a> Approvals<'a> {
                 period::date(day)
             );
             for run in tasks {
-                let id = &run.id;
-                links += &format!(
-                    r#"<button aria-haspopup="dialog" aria-controls="decision-{id}">#{} · {id} ↗</button>"#,
-                    run.issue.unwrap()
-                );
+                links += &link(run);
             }
         }
         if !links.is_empty() {
@@ -105,8 +116,12 @@ impl<'a> Approvals<'a> {
     pub fn html(&self, period: Period, t: Label) -> String {
         let previous = period.previous();
         let html = format!(
-            r#"<h3>{}</h3><p>{} · {}/{} {}</p>"#,
+            r#"<h3>{}</h3><p>{}</p><p>{} · {}/{} {}</p>"#,
             t("Tarefas aprovadas por uma pessoa", "Human-approved tasks"),
+            t(
+                "Cada tarefa conta na primeira aprovação humana registada.",
+                "Each task counts on its first recorded human approval."
+            ),
             t("Cobertura", "Coverage"),
             self.known,
             self.known + self.gaps,

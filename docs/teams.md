@@ -722,6 +722,41 @@ The board uses the adapter in the stage trace. It displays the worker name when 
 
 Select **View in Production** to open the corresponding task and stage. Press Escape or close the dialog to return to the same role. A stage without a verified task link has no button. In watch mode an open role in Team pauses automatic refresh.
 
-Choose 7 or 30 complete UTC days. Both Team and Overview keep that choice. Only the duration table in Team changes. The table groups dated stage starts by role and phase, separating QA generation from QA review. A shared plan contributes once. Coverage shows measured durations over started stages. Skipped stages are excluded. An unfinished stage adds no duration. A measured zero appears as **0 ms** and a missing median as **—**. Production keeps its detailed means.
+Choose 7 or 30 complete UTC days. Both Team and Overview keep that choice. The duration table and the outcomes in Team change together. The table groups dated stage starts by role and phase, separating QA generation from QA review. A shared plan contributes once. Coverage shows measured durations over started stages. Skipped stages are excluded. An unfinished stage adds no duration. A measured zero appears as **0 ms** and a missing median as **—**. Production keeps its detailed means.
 
 Run `cargo test --frozen --test board -- team` for offline examples. Four durations of 1, 3, 5 and 11 seconds and an unfinished stage give a median of 4 seconds with 4/5 coverage.
+
+### Review project outcomes by role
+
+Expand a role in **Team**. Results are shared project outcomes. They cannot establish an individual's contribution. Both the duration table and the outcomes use the same seven or thirty complete UTC days. The stage list keeps its full history.
+
+| Role | Eligible unit and positive outcome | Source and date |
+|---|---|---|
+| Product | One requirement accepted without clarification | Reviewed case, first recorded stage start |
+| Architecture | One validated plan accepted unchanged | Reviewed case, first recorded stage start |
+| Engineering | One task approved on its first decision | Same first proposal, exclusions and decision dates as Overview |
+| QA | One known defect detected by QA | Reviewed case, first recorded stage start |
+| Security | One reviewed alert confirmed | Reviewed case, first recorded stage start |
+| Review | One known defect caught before approval | Reviewed case, first recorded stage start |
+| Release | One separately authorised delivery with a confirmed draft | Local receipt at confirmation or reviewed failure at the recorded time |
+
+For facts absent from the reports, review the evidence locally before adding a row to the private project file `.factory/outcomes.tsv`. Keep it out of Git. Use a single regular file with mode 0600, UTF-8, at most 64 KiB, literal tabs between fields and a final newline. The header has two fields, `v1` and the project's device and inode joined with a colon, obtained with `stat -f '%d:%i' .` on macOS.
+
+* A case has six fields, `reviewed`, role ID (`product`, `architect`, `qa`, `security` or `reviewer`), a stable 64-character lowercase SHA-256 case reference, attempt ID, SHA-256 of the exact `history-<attempt>.tsv` file and `yes`, `no` or `unknown`. Use the same case reference across retries and a different one for each separate defect, requirement, plan or alert. Find generated QA history under its plan. Use `shasum -a 256` on the file. The role needs a dated successful stage. That stage alone never proves a positive outcome.
+* For a separately authorised delivery confirmed to have ended without a draft, record five fields, `delivery`, attempt ID, SHA-256 of its `report.txt`, UTC time in Unix milliseconds and `no-draft`. Never enter an unattempted recommendation. A verified draft receipt takes precedence. A push alone leaves a gap.
+
+The file is a local human attestation. Its completeness depends on the reviewer. Report unknown outcomes explicitly. Missing samples show a dash. Conflicting results for a case withhold the rate. Invalid rows withhold rates that rely on the register. A partial count is evidence of observations only. An absent, unreadable or foreign register supplies no observations. Engineering still uses the original decisions. The HTML includes counts and links to confirmed PRs. Keep it private.
+
+Run `cargo test --frozen --test board -- role_outcomes` for the offline examples, including 18 detections in 20 known defects, retries, incomplete observations and a draft confirmed in one of two authorised deliveries.
+
+## Check first-proposal approval
+
+Open **Overview** and use the same [complete UTC days](#compare-human-approved-tasks) as the approval count. The first-proposal rate is the number of initial proposals approved by a person divided by the number of initial proposals with a verified human decision. Each proposal belongs to the day of that decision. Expand **Daily values and decisions** in either period to inspect the daily fractions and open the exact decisions in Production.
+
+For each project, repository and issue, the board checks the recorded sequence of attempts before filtering by date. A failed check before a proposal is ready cannot become the first proposal. A change of scope on the same issue keeps the original first proposal. A later approval can count as a [human-approved task](#compare-human-approved-tasks) even if the first proposal needed changes. It never replaces that first result, even when the first decision falls outside the selected period.
+
+For example, three initial approvals, one request for changes and one refusal give 3/5 (60%). A later approval following the request leaves that fraction unchanged. With 2/5 (40%) in the previous period, the change is +20 percentage points. The board calculates the difference before rounding to one decimal place.
+
+Project exclusions cover tasks without a proposal, first proposals without a human decision and histories that need verification. The counters cover the whole project because excluded records can lack dates. An agent recommendation cannot count as a human decision. Missing order or conflicting evidence excludes the affected history and suppresses the change. A period without decisions has no rate. A verified refusal alone gives 0/1 (0%). The live inbox stays independent of the dates.
+
+Run `cargo test --frozen --test board -- first_proposal approvals:: inbox::` for offline checks with synthetic data.

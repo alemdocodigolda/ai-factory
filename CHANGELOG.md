@@ -6,7 +6,11 @@
 
 - Added Learning to the project board. Review distinct tasks and attempts per observation, inspect missing evidence and open the matching attempt or recorded role.
 
+- Show seven project outcomes in Team with sample sizes, evidence gaps and links to confirmed draft PRs.
+
 - Added Team to the project board. Expand a role to inspect recorded workers and open their exact stages in Production. Compare median durations and coverage over 7 or 30 complete UTC days.
+
+- Added first-proposal approval rates to Overview. Compare the daily figures and inspect each initial decision. Later approvals leave the initial result unchanged.
 
 - Added 7-day and 30-day comparisons of distinct human-approved tasks to Overview. Daily counts link to their decisions. Gaps in the local record suppress the change.
 
