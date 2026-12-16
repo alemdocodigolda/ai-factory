@@ -7,6 +7,7 @@ mod registration;
 mod registry;
 mod review;
 pub mod roles;
+pub mod skills;
 mod task;
 mod team;
 mod validate;
