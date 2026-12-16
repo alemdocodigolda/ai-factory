@@ -30,6 +30,8 @@
 
 - Added `factory preview swarm` and a separate single-use selection for two isolated read-only assignments and one synthesis. The operator chooses one or two concurrent slots and approves the destinations. A private record shows started calls and incomplete coverage.
 
+- Added `factory preview interrogate` for two independent reviews of the same tested diff and criteria. A separate approval permits two calls. The local report groups matching findings, retains disagreements and marks missing evidence without changing review or delivery decisions.
+
 - Added `factory skills list` to inspect the built-in Ponytail full, UB Mode and pstack inventory offline. It verifies the catalogue before displaying instructions, availability and source notices.
 
 - Added `factory discover --project <dir>` for a read-only inventory of existing projects. It points to instructions, observed project conventions, possible execution profiles and decisions that need human review.

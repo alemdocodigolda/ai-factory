@@ -27,10 +27,8 @@ pub fn select(args: &[OsString]) -> ExitCode {
     else {
         return ExitCode::from(2);
     };
-    if let [stage, rest @ ..] = options
-        && stage == "swarm"
-    {
-        return super::swarm::start(rest, Some(hash));
+    if let Some(code) = super::swarm::optional(options, Some(hash)) {
+        return code;
     }
     match preview::prepare(options).and_then(|s| launch(s, hash)) {
         Ok(()) => ExitCode::SUCCESS,

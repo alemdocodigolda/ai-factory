@@ -148,6 +148,33 @@ To cancel, run `touch ".factory/swarm-$approved.cancel"` from the project in ano
 
 Inspect `.factory/swarm-<selection_sha256>.tsv` for the plan, per-seat status, `calls_started` and `coverage`. The coordinator stores only a successful synthesis in `.factory/swarm-<selection_sha256>.txt`. Both files are private. Treat the summary as untrusted text and check `summary_sha256` against it. `coverage=incomplete` or a missing final record means the result cannot be used. To verify the workflow with simulated clients only, run `cargo test --frozen --bin factory --test planning -- swarm::` from the Factory repository.
 
+### Interrogate a tested proposal
+
+Use `interrogate` to challenge the same change independently before a human decides. It needs its own preview and a single-use approval. Ordinary review still uses `APPROVE` or `REQUEST_CHANGES`. A goal, a suggestion or a skill never starts this panel.
+
+Choose a local team run awaiting review with a recorded file scope and a tested `change.patch`. The usual checks on the baseline, candidate, required reviews, security and Rust quality evidence must pass. An existing refusal or request for changes stops the request. A pending human decision is allowed. Create a private UTF-8 criteria file with one nonempty criterion per line, a final newline, at most 2,000 bytes in total, and no group or public access. Review exactly what each provider is allowed to see.
+
+In this example `run_id` identifies the run. The two team options select the reviewer from each team in order. Either option may be `--preset default`, `--preset full` or `--team <file>`. With the default reviewer in both seats, only Claude needs permission.
+
+```sh
+operator=claude@Anthropic
+project_routes=claude@Anthropic
+set -- interrogate --max-calls 2 --slots 2 --allow "$operator" --limit "$project_routes" \
+  --project . --run "$run_id" --criteria .factory/criteria.txt \
+  --preset default --preset default
+factory preview "$@"
+```
+
+Check each worker, destination, criteria hash and patch hash. The two recipients receive the same diff and criteria, along with their own role guidance. Both permission lists must cover both destinations. No replies pass between reviewers. For one slot, use `--slots 1`. For a fresh review, add `--attempt retry-1` before `--project`. The optional `FACTORY_USAGE=structured` setting must be the same at preview and selection.
+
+The preview never starts a reviewer. Set `approved` to the reviewed `selection_sha256` and run `factory select --approve "$approved" "$@"` only when both transfers and up to two provider calls are authorised. Costs are unknown. The coordinator compares the replies locally. To cancel pending work, create `.factory/interrogate-<selection_sha256>.cancel`. Calls already started keep the same timeout as Swarm. A refusal, invalid response, stale diff or missing reviewer prevents a complete panel.
+
+Read the private `.factory/interrogate-<selection_sha256>.tsv` receipt for actual starts, provider, reported model and coverage. A repeated model produces a warning. A missing or unrecognised model keeps diversity unverified, even across providers. Only distinct model IDs from supported structured client metadata establish diversity. A completed review is in `.factory/interrogate-<selection_sha256>.txt`. Verify its `summary_sha256` before use.
+
+Reviewers return `CLEAR`, `REQUEST_CHANGES` when unable to review, or at most eight tab-separated findings within 8,192 bytes. Each row contains `RISK` or `DISPUTE`, `path:line` in the candidate (one-based), a reproducible scenario, the exact trimmed source line and a minimal correction. The local report groups identical locations and scenarios after trimming. It keeps both sides of a disagreement and different suggestions. A missing value marked `-`, an invalid location or a mismatched quotation appears as `unsupported`. A matching quotation verifies the citation only. Reproduce the scenario before accepting a claim.
+
+Two `CLEAR` replies leave the proposal, required checks and human decision unchanged. To exercise the panel with fake clients only, run `cargo test --frozen --bin factory --test delivery -- interrogate`.
+
 ## Choose a stage and its limits
 
 Start with the exact arguments for `plan`, `qa` or the team form of `run` after the separator. Put selection constraints before the separator, including `--require-security` for a protected run. Choose `--lang pt` or `--lang en`. Both examples assume the operator and the project allow these two destinations. Set each permission list independently. See [eligibility and scope](teams.md#check-worker-eligibility-offline).
