@@ -1,16 +1,40 @@
 use super::{
+    decision::Response,
     progress,
     report::{Acceptance, Attempt, Quality, State},
 };
 
 pub(super) type Label = fn(&'static str, &'static str) -> &'static str;
 
-fn column(state: State) -> usize {
-    match state {
-        State::Pending => 0,
-        State::Running => 1,
-        State::Unknown | State::Failed | State::Review => 2,
-        State::Done => 3,
+#[derive(Clone, Copy, PartialEq)]
+enum Position {
+    Starting,
+    Running,
+    Decision,
+    Stopped,
+    Inspect,
+    Decided(&'static str),
+    Done,
+}
+
+fn position(run: &Attempt) -> Position {
+    match (run.state, run.review.as_ref().map(|r| &r.response)) {
+        (State::Pending, _) => Position::Starting,
+        (State::Running, _) => Position::Running,
+        (State::Failed, _) => Position::Stopped,
+        (State::Done, _) => Position::Done,
+        (State::Review, Some(Response::Recorded(choice, _))) => Position::Decided(choice),
+        (State::Review, Some(Response::Pending(_))) => Position::Decision,
+        (State::Review | State::Unknown, _) => Position::Inspect,
+    }
+}
+
+fn column(pos: Position) -> usize {
+    match pos {
+        Position::Starting => 0,
+        Position::Running => 1,
+        Position::Decision | Position::Stopped | Position::Inspect => 2,
+        Position::Decided(_) | Position::Done => 3,
     }
 }
 
@@ -96,13 +120,47 @@ fn tests(n: Option<usize>) -> String {
     n.map_or_else(|| "—".into(), |v| v.to_string())
 }
 
+fn choice_labels(choice: &str, t: Label) -> (&'static str, &'static str) {
+    match choice {
+        "approve" => (t("Aprovar", "Approve"), t("Aprovada", "Approved")),
+        "decline" => (t("Recusar", "Decline"), t("Recusada", "Declined")),
+        _ => (
+            t("Pedir alterações", "Request changes"),
+            t("Alterações pedidas", "Changes requested"),
+        ),
+    }
+}
+
+fn review_events(run: &Attempt, t: Label) -> String {
+    let Some(review) = &run.review else {
+        return String::new();
+    };
+    let date = |ms: Option<u64>| {
+        ms.map(super::history::view::utc)
+            .unwrap_or_else(|| t("Data indisponível", "Date unavailable").into())
+    };
+    let mut events = format!(
+        "<span>{} · {}</span>",
+        t("Proposta pronta", "Proposal ready"),
+        date(review.ready)
+    );
+    if let Response::Recorded(choice, ms) = review.response {
+        events.push_str(&format!(
+            "<span>{} · {}</span>",
+            choice_labels(choice, t).1,
+            date(ms)
+        ));
+    }
+    events
+}
+
 fn history(runs: &[Attempt], t: Label) -> String {
     runs.iter().map(|run| {
         let (_, title, _) = description(run.state, t);
         let steps = run.roles.iter().map(|r| role(r, t)).collect::<Vec<_>>().join(" → ");
         let duration = time(run);
         let id = &run.id;
-        let feedback = progress::history(run, t);
+        let feedback = progress::history(run, t, review_events(run, t));
         let date = run.start.map(super::history::view::date).unwrap_or_else(|| t("Data indisponível","Date unavailable").into());
         format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{date}</span><span>{steps}</span>{feedback}</li>"#)
     }).collect()
@@ -144,16 +202,7 @@ fn results(quality: &Quality, t: Label) -> [String; 3] {
     std::array::from_fn(|_| pending.to_owned())
 }
 
-fn choice_label(choice: &str, t: Label) -> &'static str {
-    match choice {
-        "approve" => t("Aprovar", "Approve"),
-        "decline" => t("Recusar", "Decline"),
-        _ => t("Pedir alterações", "Request changes"),
-    }
-}
-
 fn human_review(run: &Attempt, t: Label) -> String {
-    use super::decision::Response;
     let Some(review) = &run.review else {
         return String::new();
     };
@@ -161,7 +210,7 @@ fn human_review(run: &Attempt, t: Label) -> String {
     let action = match &review.response {
         Response::Pending(options) => {
             let commands:String = options.iter().map(|(choice, token)| {
-                let label = choice_label(choice,t);
+                let label = choice_labels(choice,t).0;
                 format!("<details><summary>{label}</summary><code>factory decide --project . --run {id} --gate review --choice {choice} --confirm {token}</code></details>")
             }).collect();
             let instruction = t(
@@ -170,12 +219,8 @@ fn human_review(run: &Attempt, t: Label) -> String {
             );
             format!("<p>{instruction}</p>{commands}")
         }
-        Response::Recorded(choice) => {
-            let result = match *choice {
-                "approve" => t("Aprovada", "Approved"),
-                "decline" => t("Recusada", "Declined"),
-                _ => t("Alterações pedidas", "Changes requested"),
-            };
+        Response::Recorded(choice, _) => {
+            let result = choice_labels(choice, t).1;
             format!(
                 "<p><b>{} · {result}</b></p>",
                 t("Decisão humana", "Human decision")
@@ -195,8 +240,8 @@ fn human_review(run: &Attempt, t: Label) -> String {
         <p>{}</p>{action}</div>"#,
         t("Revisão da proposta", "Proposal review"),
         t(
-            "Recomendação do revisor · aprovar. A decisão é tua.",
-            "Reviewer recommendation · approve. You decide."
+            "Recomendação do revisor · aprovar.",
+            "Reviewer recommendation · approve."
         ),
         t(
             "Abre report.txt e change.patch como texto. Compara base/ com candidate/ sem executar ficheiros. Pasta da revisão",
@@ -237,28 +282,41 @@ fn acceptance(result: Option<Acceptance>, t: Label) -> (&'static str, String) {
     (label, value.to_owned())
 }
 
-fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
-    let run = &runs[0];
-    let next = match run.review.as_ref().map(|r| &r.response) {
-        Some(super::decision::Response::Recorded(_)) => t(
-            "Decisão local registada. A entrega e a integração continuam por confirmar.",
-            "Local decision recorded. Delivery and merge remain unconfirmed.",
+fn presentation(run: &Attempt, t: Label) -> (&'static str, &'static str, &'static str) {
+    let (state, label, next) = description(run.state, t);
+    let (title, hint) = match position(run) {
+        Position::Decided(choice) => (
+            choice_labels(choice, t).1,
+            t(
+                "Decisão local registada. A entrega e a integração continuam por confirmar.",
+                "Local decision recorded. Delivery and merge remain unconfirmed.",
+            ),
         ),
-        Some(super::decision::Response::Invalid) => {
-            t("Confirma o registo local.", "Check the local record.")
-        }
-        _ if matches!(
-            (run.state, run.acceptance),
-            (State::Pending, Some(Acceptance::Base(false)))
-        ) =>
-        {
+        Position::Inspect if run.review.is_some() => (
+            t("Verificar decisão", "Check decision"),
+            t("Confirma o registo local.", "Check the local record."),
+        ),
+        Position::Inspect if run.state == State::Review => (
+            t("Apenas revisão manual", "Manual review only"),
+            t(
+                "Verifica a alteração e os testes. Esta execução não permite registar uma decisão na CLI.",
+                "Check the change and tests. This run cannot record a decision in the CLI.",
+            ),
+        ),
+        Position::Starting if matches!(run.acceptance, Some(Acceptance::Base(false))) => (
+            label,
             t(
                 "O teste falhou na base. Aguarda o início do trabalho.",
                 "The baseline failed the test. Wait for work to start.",
-            )
-        }
-        _ => next,
+            ),
+        ),
+        _ => (label, next),
     };
+    (state, title, hint)
+}
+
+fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
+    let run = &runs[0];
     let labels = [
         (t("Testes na base", "Base tests"), tests(run.base)),
         (
@@ -294,7 +352,7 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
 
 fn card(runs: &[Attempt], t: Label) -> String {
     let run = &runs[0];
-    let (state, label, next) = description(run.state, t);
+    let (state, label, next) = presentation(run, t);
     let title = match run.issue {
         Some(number) => format!("{} #{number}", t("Tarefa", "Task")),
         None => run.id.clone(),
@@ -329,10 +387,17 @@ fn lanes(tasks: &[Vec<Attempt>], t: Label) -> String {
         t("Por fazer", "To do"),
         t("Em execução", "In progress"),
         t("Precisa de ti", "Needs you"),
-        t("Concluído", "Done"),
+        if tasks
+            .iter()
+            .any(|r| matches!(position(&r[0]), Position::Decided(_)))
+        {
+            t("Com decisão ou concluído", "Decided or done")
+        } else {
+            t("Concluído", "Done")
+        },
     ];
     headings.iter().enumerate().map(|(i,name)| {
-        let items: Vec<_> = tasks.iter().filter(|runs| column(runs[0].state)==i).collect();
+        let items: Vec<_> = tasks.iter().filter(|runs| column(position(&runs[0]))==i).collect();
         let count = items.len();
         let content: String = items.iter().map(|r| card(r,t)).collect();
         format!(r#"<section><h2><i></i>{name} <span>{count}</span></h2>{content}<p class="empty">{}</p></section>"#, t("Sem tarefas","No tasks"))
@@ -353,10 +418,16 @@ pub(super) fn render(
         t("Instantâneo local", "Local snapshot")
     };
     let title = t("Quadro de tarefas", "Task board");
-    let attention = tasks
-        .iter()
-        .filter(|items| column(items[0].state) == 2)
-        .count();
+    let count = |pos| {
+        tasks
+            .iter()
+            .filter(|items| position(&items[0]) == pos)
+            .count()
+    };
+    let pending = count(Position::Decision);
+    let stopped = count(Position::Stopped);
+    let inspect = count(Position::Inspect);
+    let attention = pending + stopped + inspect;
     let summary = if tasks.is_empty() {
         t(
             "Sem registos disponíveis. Verifica o projeto ou inicia uma tarefa na CLI.",
@@ -395,10 +466,15 @@ pub(super) fn render(
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <title>{title} · AI Factory</title><style>{STYLE}{}</style></head>
 <body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
-<main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p></div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
+<main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p>
+<p class="counts"><span>{} <b>{pending}</b></span><span>{} <b>{stopped}</b></span><span>{} <b>{inspect}</b></span></p>
+</div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
 {progress}{insights}{history}<div class="lanes">{}</div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         progress::STYLE,
+        t("Decisões pendentes", "Pending decisions"),
+        t("Interrompidas", "Stopped"),
+        t("Verificar registos", "Check evidence"),
         t("Só o que precisa de mim", "Only what needs me"),
         lanes(&tasks, t),
         t(
@@ -448,6 +524,8 @@ body[data-watch=true] header span:before{background:#128364;box-shadow:0 0 0 4px
 .top{margin:36px 0 28px;flex-wrap:wrap}
 h1{font-size:clamp(24px,3vw,34px);line-height:1.2;letter-spacing:-1.3px}
 .top p{margin-top:7px}
+.counts{display:flex;flex-wrap:wrap;gap:4px 16px}
+.counts b{color:#152f2b;margin-left:3px}
 button{color:inherit;cursor:pointer;background:#fff;border:1px solid #dce3df;font:inherit;border-radius:11px}
 button:focus-visible{outline:3px solid #276ad3;outline-offset:3px}
 #focus{padding:9px 13px;font-size:13px;font-weight:600}
