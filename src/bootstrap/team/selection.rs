@@ -148,7 +148,7 @@ impl Approval {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::bootstrap::process::Temp;
 
@@ -186,10 +186,8 @@ mod tests {
         assert_eq!(approval.used, 1);
     }
 
-    #[test]
-    fn incomplete_headers_or_assignments_cannot_start_a_selection() {
+    pub(in crate::bootstrap::team) fn plan_selection(root: &Path) -> Selection<'_> {
         use crate::bootstrap::team::{Profile, roles, scope};
-        let root = Temp::new().unwrap();
         let inputs = plan::Inputs {
             profile: Profile::Node,
             base: Default::default(),
@@ -205,8 +203,8 @@ mod tests {
                 identity: "a".repeat(64),
             })
             .collect();
-        let selection = Selection {
-            root: &root.path,
+        Selection {
+            root,
             stage: "plan",
             job: Job::Plan(inputs, members),
             workers,
@@ -214,7 +212,13 @@ mod tests {
             context_sha256: "b".repeat(64),
             selection_sha256: "c".repeat(64),
             guidance: None,
-        };
+        }
+    }
+
+    #[test]
+    fn incomplete_headers_or_assignments_cannot_start_a_selection() {
+        let root = Temp::new().unwrap();
+        let selection = plan_selection(&root.path);
         let mut receipt = Vec::new();
         record::start(&mut receipt, &selection).unwrap();
         let text = std::str::from_utf8(&receipt).unwrap();

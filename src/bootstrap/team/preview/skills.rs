@@ -69,11 +69,7 @@ fn block(member: &Member, ids: &[&str], en: bool) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bootstrap::team::{
-        Profile, github, plan,
-        preview::{Assignment, Selection},
-        scope,
-    };
+    use crate::bootstrap::team::{scope, selection::tests::plan_selection};
 
     #[test]
     fn skills_count_all_utf8_bytes_without_truncating_the_reference() {
@@ -90,34 +86,11 @@ mod tests {
 
     #[test]
     fn skills_seal_effective_text_and_references_even_with_unchanged_arguments() {
-        let inputs = plan::Inputs {
-            profile: Profile::Node,
-            base: Default::default(),
-            issue: github::parse("a/b\nmain\nabc\n1\nTest", "a/b", "abc", 1).unwrap(),
+        let mut selection = plan_selection(std::path::Path::new("."));
+        let Job::Plan(_, team) = &mut selection.job else {
+            unreachable!()
         };
-        let mut team =
-            scope::team("product p codex\narchitect a claude\nengineer e codex\nreviewer r claude")
-                .unwrap();
-        team.truncate(2);
         team[1].skills = block(&team[1], &["pstack/architect"], true).unwrap();
-        let workers = team
-            .iter()
-            .map(|m| Assignment {
-                role: m.role.id,
-                model: None,
-                identity: "a".repeat(64),
-            })
-            .collect();
-        let mut selection = Selection {
-            root: std::path::Path::new("."),
-            stage: "plan",
-            job: Job::Plan(inputs, team),
-            workers,
-            max_calls: 2,
-            context_sha256: "b".repeat(64),
-            selection_sha256: String::new(),
-            guidance: None,
-        };
         let approved = selection.seal(&[], &[]).unwrap();
         for field in ["Map inputs", "Revise a design"] {
             let Job::Plan(_, team) = &mut selection.job else {
