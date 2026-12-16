@@ -250,14 +250,18 @@ fn save(
     }
     let digest = project::sha256(plan.as_bytes())?;
     let path = dir.join("plan.txt");
+    save_private(&path, &plan)?;
+    println!("Plano: {}\nplan_sha256={digest}", path.display());
+    Ok(digest)
+}
+
+fn save_private(path: &Path, text: &str) -> io::Result<()> {
     fs::File::options()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&path)?
-        .write_all(plan.as_bytes())?;
-    println!("Plano: {}\nplan_sha256={digest}", path.display());
-    Ok(digest)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 #[cfg(test)]

@@ -2,14 +2,14 @@ mod verify;
 
 use super::super::{
     Run,
-    evidence::{field, profile, require, run_dir},
+    evidence::{field, profile, read_local, require, run_dir},
+    stages::reader,
     stops,
 };
 use super::{Config, Files, Inputs, Member, Profile, github, member, project, propose, scope};
 use std::{
     ffi::OsString,
-    fs,
-    io::{self, Error, Write},
+    io::{self, Error},
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -73,7 +73,7 @@ pub(in crate::bootstrap::team) struct Record {
 impl Record {
     pub(in crate::bootstrap::team) fn open(root: &Path, id: &str) -> io::Result<Self> {
         let dir = run_dir(root, id)?;
-        let text = project::regular(&dir.join("plan.txt"))?;
+        let (text, _) = read_local(root, id, "plan.txt")?;
         let digest = project::sha256(text.as_bytes())?;
         let profile = profile(&text)?;
         let path = dir.join(match profile {
@@ -90,6 +90,36 @@ impl Record {
 
     fn validate(&self, root: &Path) -> io::Result<Plan> {
         self.bind(Inputs::read(root, self.profile, self.number()?)?)
+    }
+
+    pub(in crate::bootstrap::team) fn is_local(&self) -> bool {
+        self.text.starts_with("local_task=")
+    }
+
+    pub(in crate::bootstrap::team) fn local(&self, root: &Path, id: &str) -> io::Result<Plan> {
+        let task = field(&self.text, "local_task")?
+            .strip_prefix("local:")
+            .ok_or_else(|| stops::INVALID.error())?;
+        // The mandatory stage record binds the plan to its original directory.
+        let (text, _) = read_local(root, id, "stages-v1.tsv")?;
+        let stages = reader::parse(&text, "plan", id)?;
+        require(
+            stages
+                .rows
+                .iter()
+                .map(|row| (row.role, row.outcome))
+                .eq([("product", "ok"), ("architect", "ok")]),
+            "Planeamento incompleto",
+        )?;
+        self.bind(Inputs::local(root, self.profile, task)?)
+    }
+
+    fn generation(&self, root: &Path, id: &str) -> io::Result<Plan> {
+        if self.is_local() {
+            self.local(root, id).map_err(stops::invalid)
+        } else {
+            self.validate(root)
+        }
     }
 
     pub(in crate::bootstrap::team) fn number(&self) -> io::Result<i32> {
@@ -155,7 +185,7 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
             record.approve(approval)?;
             let qa = member(&members, "qa")?;
             record
-                .validate(root)?
+                .generation(root, id)?
                 .generate(root, &record.path, qa, None)
         }
         Step::Run { protected } => {
@@ -172,7 +202,8 @@ impl Plan {
         let criterion = lines
             .next()
             .and_then(|s| s.strip_prefix("criterion="))
-            .ok_or(Error::other("Critério em falta"))?;
+            .and_then(super::dispatch::plain_note)
+            .ok_or(Error::other("Critério inválido"))?;
         let names = lines
             .map(|s| s.strip_prefix("file="))
             .collect::<Option<Vec<_>>>()
@@ -208,25 +239,24 @@ impl Plan {
         selection: Option<super::super::selection::Approval>,
     ) -> io::Result<()> {
         Self::vacant(path)?;
+        self.check_plan(path)?;
         let mut trace =
-            super::super::Trace::qa(root, path, self.inputs.issue()?)?.selected(selection)?;
-        let digest = trace.worker(qa, |call| {
-            let answer = self.request_test(call)?;
-            let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
-            self.inputs.verify(root)?;
-            self.save(path, test)
-        })?;
+            super::super::Trace::qa(root, path, &self.inputs.header()?)?.selected(selection)?;
+        let digest = trace.worker(qa, |call| self.draft(root, path, call))?;
         trace.output(&digest);
         Ok(())
     }
 
-    fn request_test(&self, qa: super::super::Call<'_>) -> io::Result<String> {
-        propose(
+    fn draft(&self, root: &Path, path: &Path, qa: super::super::Call<'_>) -> io::Result<String> {
+        let answer = propose(
             qa,
             &self.goal,
             &instructions(self.inputs.profile),
             &scope::context(&self.selected),
-        )
+        )?;
+        let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
+        self.inputs.verify(root)?;
+        self.save(path, test)
     }
 
     fn check_plan(&self, path: &Path) -> io::Result<()> {
@@ -240,8 +270,8 @@ impl Plan {
     fn save(&self, path: &Path, test: &str) -> io::Result<String> {
         self.check_plan(path)?;
         let evidence = manifest(&self.digest, test)?;
-        fs::File::create_new(path)?.write_all(test.as_bytes())?;
-        fs::File::create_new(path.with_file_name("review.txt"))?.write_all(evidence.as_bytes())?;
+        super::save_private(path, test)?;
+        super::save_private(&path.with_file_name("review.txt"), &evidence)?;
         let digest = project::sha256(evidence.as_bytes())?;
         println!(
             "Reveja o teste antes de o executar: {}\nreview_sha256={digest}",
@@ -334,6 +364,7 @@ fn reviewed(path: &Path, digest: &str, approval: &str) -> io::Result<String> {
 mod tests {
     use super::*;
     use crate::bootstrap::{ResultSet, process::Temp};
+    use std::fs;
 
     #[test]
     fn only_a_bounded_plain_source_response_is_staged() {

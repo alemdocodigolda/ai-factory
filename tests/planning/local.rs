@@ -1,3 +1,6 @@
+#[path = "local/qa.rs"]
+mod qa;
+
 use super::{
     selection::{command, preview, record, result, stage, value},
     *,
@@ -252,7 +255,8 @@ fn local_and_github_sources_never_fall_back_to_each_other() {
         ],
     );
     result(
-        p.stage("qa", FULL, dir).args(["--approve", &digest(path)]),
+        p.stage("run", DEFAULT, dir)
+            .args(["--approve", &digest(path)]),
         1,
     );
     let mut mixed = stage("plan", "2");

@@ -209,7 +209,7 @@ Product receives the `goal` field and proposes one observable criterion. Archite
 
 Planning rechecks the task and checkout before Architecture and again before saving. A change, refusal, missing role or ineligible path stops planning. Use either `--local-task` or `--issue` with its own identifier. A missing local file never triggers an issue lookup.
 
-Read the private `plan.txt` at the printed path. Its header must match the complete output of `factory task check` for the same ID and profile. Check the criterion and each selected existing path. Compare `shasum -a 256` of the file with the printed `plan_sha256`. Keep the plan in `.factory/`. Local planning stops here. Only GitHub issue plans can continue to QA or a planned run.
+Read the private `plan.txt` at the printed path. Its header must match the complete output of `factory task check` for the same ID and profile. Check the criterion and each selected existing path. Compare `shasum -a 256` of the file with the printed `plan_sha256`. Keep `plan.txt` and `stages-v1.tsv` in the original plan directory under `.factory/`. [Preview a separate QA request](preview.md#preview-qa-for-a-local-plan) to prepare a test.
 
 ## Plan an issue
 
@@ -229,7 +229,7 @@ Inspect the printed plan path and compare `shasum -a 256` of that file to the pr
 
 ## Review a plan and test
 
-Use the directory name printed by `plan` and the SHA-256 you recorded after reading `plan.txt`. Replace the illustrative values. Confirm the QA worker, any project guidance, the live issue and the exact files you are allowed to share. Team selection is explicit at each step and is outside the plan digest.
+Use the directory name printed by `plan` and the SHA-256 you recorded after reading `plan.txt`. Replace the illustrative values. Confirm the QA worker, any project guidance, the current local task or live issue and the exact files you are allowed to share. The following direct command can start one billable worker. Use [preview and select](preview.md#preview-qa-for-a-local-plan) for a separate choice of client and destination. Team selection is explicit at each step and is outside the plan digest.
 
 ```sh
 plan=factory.Example123
@@ -237,7 +237,9 @@ plan=factory.Example123
   --plan "$plan" --approve 'PLAN_SHA256'
 ```
 
-Only the QA worker runs here. A valid `--team <path>` with a QA role can replace the full preset. The command checks the plan digest, repository, revision, current issue, profile snapshot and allowed paths before sending the goal, criterion and selected source contents to QA. It rechecks inputs after the response. It saves one private source file (up to 32 KiB) and `review.txt` alongside the plan. It never runs the generated code. The adapter must return `ACCEPTANCE` on its first line followed by plain source. Treat this as untrusted code even when generation succeeds.
+Only the QA worker runs here. A valid `--team <path>` with a QA role can replace the full preset. The command checks the exact plan digest, revision, profile snapshot and selected paths. For an issue plan it reloads the GitHub issue. For a local plan it requires the original project, task version and completed planning stages in the original directory. A local plan never triggers a GitHub lookup. Changing the task, moving the plan or editing sources requires a new plan and review.
+
+QA receives the goal, approved criterion, selected source contents and its own instructions. Unselected sources, tests, local task title, numbered conditions and Git metadata stay local. The command rechecks inputs after the response. It saves one private source file (up to 32 KiB) and `review.txt` alongside the plan. It never runs the generated code. The adapter must return `ACCEPTANCE` on its first line followed by plain source. Treat this as untrusted code even when generation succeeds.
 
 Read the whole test. Check for side effects, hidden dependencies and misleading assertions. Require one runnable case that fails for the intended reason on the base. For Node, substitute `acceptance.test.mjs` for `acceptance.rs` below.
 
@@ -248,7 +250,9 @@ shasum -a 256 ".factory/$plan/plan.txt" ".factory/$plan/acceptance.rs"
 shasum -a 256 ".factory/$plan/review.txt"
 ```
 
-Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. Only after approving **both** the plan and the test, run
+Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. For a local task, stop after this review. Execution, variant checks and delivery are unavailable for local plans.
+
+For a GitHub issue, only after approving **both** the plan and the test, run
 
 ```sh
 ./target/release/factory run --project . --preset default \

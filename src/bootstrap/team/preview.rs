@@ -312,7 +312,7 @@ impl<'a> Options<'a> {
                 "Por função · trabalhador, destino, âmbito, modelo e motivo. Com o padrão do cliente, o modelo fica por confirmar."
             );
         }
-        require(size <= self.cap, "call_limit")
+        job.check_limit(self.cap)
     }
 }
 

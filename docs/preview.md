@@ -85,6 +85,25 @@ Review the task, eligible paths, worker identities and destinations. To authoris
 
 Run `cargo test --frozen --test planning local::` for both profiles with simulated clients.
 
+## Preview QA for a local plan
+
+[Inspect the plan](teams.md#plan-a-local-task) and every selected file first. Use the original plan directory name and the exact digest you reviewed. Replace both example values. Keep the task, checkout and planning records intact.
+
+```sh
+plan=factory.Example123
+plan_sha256='REVIEWED_PLAN_SHA256'
+routes=codex@OpenAI
+factory preview qa --lang en --baseline full --max-calls 1 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --preset full --plan "$plan" --approve "$plan_sha256"
+```
+
+Preview sends no source. Check the QA role, client and destination. Local QA requires exactly one call in the budget. Omit `--issue-file`. Only after approval, replace `factory preview` with `factory select --approve REVIEWED_SELECTION_SHA256` using the new selection digest. Keep the inner plan approval unchanged. This may incur a provider charge. After an upgrade, preview again and review the current selection digest.
+
+Read the [private test and review file](teams.md#review-a-plan-and-test). Generation cannot execute the case. A refused or failed request leaves its own attempt record. For another attempt, preview with a new `--attempt` before the separator and review the new selection. An existing case or review blocks generation. Preserve those files and start a fresh plan if needed.
+
+Run `cargo test --frozen --test planning local::qa::` with simulated clients.
+
 ## Preview a GitHub task offline
 
 For any issue-backed stage, supply `--issue-file <path>` containing a local copy of the exact open issue in the same order used by the GitHub reader. Use a private, regular file outside the source snapshot. Start with repository, default branch, its exact commit, issue number and title, each on one line. The rest is the issue body. Replace the illustrative fields with reviewed values.

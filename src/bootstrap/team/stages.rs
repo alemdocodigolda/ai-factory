@@ -1,7 +1,7 @@
 pub(super) mod clock;
 pub(super) mod reader;
 pub(super) mod usage;
-use super::{Member, evidence::validate_id, github::Issue, selection::Approval};
+use super::{Member, evidence::validate_id, selection::Approval};
 use crate::bootstrap::process::Temp;
 use std::{
     fs::File,
@@ -34,12 +34,12 @@ impl Trace {
         Ok(trace.dated(root, evidence))
     }
 
-    pub(super) fn qa(root: &Path, path: &Path, issue: &Issue) -> io::Result<Self> {
+    pub(super) fn qa(root: &Path, path: &Path, evidence: &str) -> io::Result<Self> {
         let dir = path.parent().ok_or(Error::other("Plano inválido"))?;
         let temp = Temp::new()?;
         let attempt = id(&temp.path)?;
         let trace = Self::open(dir, &format!("qa-{attempt}.tsv"), "qa", attempt, id(dir)?)?;
-        Ok(trace.for_issue(root, issue))
+        Ok(trace.dated(root, evidence))
     }
 
     pub(super) fn run(dir: &Path, plan: Option<&str>) -> io::Result<Self> {
@@ -75,11 +75,6 @@ impl Trace {
             selection: None,
             clock: None,
         })
-    }
-
-    fn for_issue(self, root: &Path, issue: &Issue) -> Self {
-        let key = format!("repository={}\nissue={}\n", issue.repo, issue.number);
-        self.dated(root, &key)
     }
 
     pub(super) fn dated(mut self, root: &Path, evidence: &str) -> Self {
