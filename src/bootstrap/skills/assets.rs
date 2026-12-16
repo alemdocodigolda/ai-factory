@@ -61,7 +61,7 @@ pub(super) const SKILLS: &[Skill] = &[
     },
     Skill {
         id: "pstack/swarm",
-        policy: "[coordinator-unavailable] default=no roles=engineer,qa trigger=parallel-tasks requires=coordinator,isolated-workers",
+        policy: "[coordinator-opt-in] default=no roles=engineer,reviewer trigger=parallel-tasks requires=coordinator,isolated-workers",
         instructions: "Partition independent tasks with explicit boundaries and one owner per output. Account for completed, failed and unfinished work. Resolve overlaps and verify the integrated result.",
         reference: None,
     },

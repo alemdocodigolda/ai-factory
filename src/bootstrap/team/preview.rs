@@ -48,7 +48,7 @@ struct Options<'a> {
     cap: usize,
 }
 
-fn attempt(value: &OsString) -> io::Result<&str> {
+pub(super) fn attempt(value: &OsString) -> io::Result<&str> {
     let id = value.to_str().ok_or(Error::other("attempt"))?;
     require(
         (1..=64).contains(&id.len()) && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'),
@@ -323,7 +323,7 @@ impl<'a> Options<'a> {
     }
 }
 
-fn bind(bytes: &mut Vec<u8>, field: &[u8]) {
+pub(super) fn bind(bytes: &mut Vec<u8>, field: &[u8]) {
     bytes.push(0);
     bytes.extend(field);
 }
@@ -425,6 +425,11 @@ pub(super) fn prepare(args: &[OsString]) -> io::Result<Selection<'_>> {
 }
 
 pub fn preview(args: &[OsString]) -> ExitCode {
+    if let [stage, rest @ ..] = args
+        && stage == "swarm"
+    {
+        return super::swarm::start(rest, None);
+    }
     match prepare(args) {
         Ok(s) => {
             println!("context_sha256={}", s.context_sha256);
