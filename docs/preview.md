@@ -104,6 +104,33 @@ Read the [private test and review file](teams.md#review-a-plan-and-test). Genera
 
 Run `cargo test --frozen --test planning local::qa::` with simulated clients.
 
+## Run a reviewed local plan
+
+In the same trusted checkout, [inspect the plan, generated test and review file](teams.md#review-a-plan-and-test). Check that the manifest names the exact plan and test digests. The inner approval below is the digest of `review.txt`. A plan digest alone cannot start execution. Replace the illustrative values and approve only destinations allowed for this project.
+
+```sh
+plan=factory.Example123
+review='REVIEWED_MANIFEST_SHA256'
+routes=codex@OpenAI,claude@Anthropic
+factory preview run --lang en --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --preset default --plan "$plan" --approve "$review"
+```
+
+Check the proposed team, file scope and call limit. For mandatory security review, include Security in the team, add `--require-security` before the separator and increase the call limit accordingly. Preview again after any change. To authorise execution, replace `factory preview` with `factory select --approve REVIEWED_SELECTION_SHA256` using this run's selection digest. Keep the remaining arguments identical. Execution can run project tests and incur provider charges. It never needs a GitHub origin or an issue file.
+
+A satisfied baseline reports `already_satisfied` with zero run calls. Otherwise the normal proposal checks apply. The selected workers receive the approved goal, criterion and role-specific context. The independent test stays local. A changed input, failed suite or reused selection stops execution. Direct `factory run` does not accept a local plan.
+
+Inspect the printed run directory. Match `plan_id`, `plan_sha256`, `review_sha256`, `acceptance_sha256`, `task_review_sha256`, revision and selected files in `report.txt` to the reviewed inputs. Compare the candidate and patch to the base before [recording a separate decision](teams.md#record-a-proposal-decision). Keep the original plan directory and test in place for that decision.
+
+For an offline example with synthetic Rust and Node projects and simulated clients on macOS, use Node 24 and the existing Rust toolchain from the Factory root.
+
+```sh
+cargo build --frozen --release
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qa_host.rs -o target/local-plan-check
+target/local-plan-check planned_local_
+```
+
 ## Preview a local task with your own acceptance test
 
 Use a [private task](teams.md#check-a-private-local-task) in a trusted, clean Git checkout. Choose existing eligible source files and an independent acceptance test. The test extension selects Rust (`.rs`) or Node (`.mjs`). Keep the case separate from the selected source. Only include destinations that your project permits.

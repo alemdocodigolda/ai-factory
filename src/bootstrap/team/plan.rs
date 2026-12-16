@@ -114,13 +114,6 @@ impl Inputs {
         }
     }
 
-    fn issue(&self) -> io::Result<&github::Issue> {
-        match &self.task {
-            Task::Issue(issue) => Ok(issue),
-            Task::Local { .. } => Err(Error::other("A etapa requer um plano de uma issue")),
-        }
-    }
-
     pub(super) fn header(&self) -> io::Result<String> {
         match &self.task {
             Task::Local { proof, .. } => Ok(proof.clone()),

@@ -37,15 +37,10 @@ fn participants(team: Config<'_>, stage: &str) -> io::Result<Vec<Member>> {
     Ok(members)
 }
 
-fn local_plan(
-    root: &Path,
-    id: &str,
-    file: Option<&Path>,
-    stage: &str,
-) -> io::Result<(qa::Record, qa::Plan)> {
+fn local_plan(root: &Path, id: &str, file: Option<&Path>) -> io::Result<(qa::Record, qa::Plan)> {
     let record = qa::Record::open(root, id)?;
     let plan = if record.is_local() {
-        require(stage == "qa" && file.is_none(), "unexpected_issue")?;
+        require(file.is_none(), "unexpected_issue")?;
         record.local(root, id)?
     } else {
         record.bind(inputs(root, record.profile, record.number()?, file)?)?
@@ -73,13 +68,13 @@ fn planned<'a>(
     protected: bool,
 ) -> io::Result<(&'a Path, Job<'a>)> {
     let (root, team, id, approval) = qa::options(cmd).ok_or(Error::other("plan_options"))?;
-    let (record, plan) = local_plan(root, id, file, stage)?;
+    let (record, plan) = local_plan(root, id, file)?;
     let job = if stage == "qa" {
         generation(team, approval, record, plan)?
     } else {
         let test = record.test(approval)?;
         Job::Run(
-            plan.execution(root, team.members()?, test, approval)?,
+            plan.execution(root, team.members()?, test, approval, Some(id))?,
             Some(id),
             protected,
         )

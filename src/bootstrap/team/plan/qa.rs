@@ -174,7 +174,7 @@ impl Record {
     ) -> io::Result<Run<'a>> {
         let test = self.test(approval)?;
         self.validate(root)?
-            .execution(root, members, test, approval)
+            .execution(root, members, test, approval, None)
     }
 }
 
@@ -281,18 +281,29 @@ impl Plan {
         Ok(digest)
     }
 
+    fn evidence(&self, approval: &str, plan_id: Option<&str>) -> io::Result<String> {
+        let header = match &self.inputs.task {
+            super::Task::Issue(issue) => issue.evidence()?,
+            super::Task::Local { proof, .. } => {
+                let id = plan_id.ok_or_else(|| stops::APPROVAL.error())?;
+                format!("{}plan_id={id}\n", super::local_task::run_header(proof)?)
+            }
+        };
+        Ok(format!(
+            "{header}plan_sha256={}\nreview_sha256={approval}\n",
+            self.digest
+        ))
+    }
+
     pub(in crate::bootstrap::team) fn execution<'a>(
         self,
         root: &'a Path,
         members: Vec<Member>,
         test: String,
         approval: &str,
+        plan_id: Option<&str>,
     ) -> io::Result<Run<'a>> {
-        let evidence = format!(
-            "{}plan_sha256={}\nreview_sha256={approval}\n",
-            self.inputs.issue()?.evidence()?,
-            self.digest
-        );
+        let evidence = self.evidence(approval, plan_id)?;
         Ok(Run {
             root,
             profile: self.inputs.profile,
@@ -306,6 +317,18 @@ impl Plan {
             check: Profile::check,
         })
     }
+}
+
+// Check the original approved files again before resuming the selected run.
+pub(in crate::bootstrap::team) fn recheck(root: &Path, id: &str, text: &str) -> io::Result<()> {
+    let record = Record::open(root, id)?;
+    let plan = record.local(root, id)?;
+    let approval = field(text, "review_sha256")?;
+    record.test(approval)?;
+    require(
+        plan.evidence(approval, Some(id))? == text,
+        "Plano local desatualizado",
+    )
 }
 
 pub(in super::super) fn instructions(profile: Profile) -> String {
@@ -412,7 +435,7 @@ mod tests {
         };
         let plan = Plan::parse(data, "criterion=Count\nfile=src/a.mjs\n", String::new()).unwrap();
         assert!(
-            plan.execution(Path::new("."), vec![], String::new(), "")
+            plan.execution(Path::new("."), vec![], String::new(), "", None)
                 .is_err()
         );
     }
@@ -451,7 +474,9 @@ mod tests {
         assert!(reviewed(&path, "wrong plan", &approval).is_err());
         let test = reviewed(&path, &hash, &approval).unwrap();
         let members = scope::team("engineer e codex\nreviewer r claude").unwrap();
-        let mut run = plan.execution(&root, members, test, &approval).unwrap();
+        let mut run = plan
+            .execution(&root, members, test, &approval, None)
+            .unwrap();
         fs::write(&path, "later change").unwrap();
         run.check = |profile, dir, test| {
             assert_eq!(test, "PRIVATE test");
