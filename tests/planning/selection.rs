@@ -1,3 +1,5 @@
+#[path = "local_run.rs"]
+pub(super) mod local_run;
 use super::*;
 
 const BOTH: &str = "codex@OpenAI,claude@Anthropic";

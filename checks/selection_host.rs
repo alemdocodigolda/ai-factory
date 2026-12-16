@@ -1,4 +1,6 @@
 use super::selection::{command, plan, planned, preview, project, record, result, stage, value};
+#[path = "local_run.rs"]
+mod local_run;
 use super::*;
 
 const TEST: &str = "import test from 'node:test'; import assert from 'node:assert/strict'; import {value} from '../src/a.mjs'; test('check',()=>assert.equal(value,1));";

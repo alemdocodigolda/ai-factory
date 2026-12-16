@@ -1,6 +1,6 @@
 use super::{
     MAX_GOAL_BYTES, Profile,
-    evidence::{bounded, open_regular, require},
+    evidence::{bounded, field, open_regular, require},
     github, project, scope,
     stages::clock::project_id,
 };
@@ -30,8 +30,8 @@ pub fn check(args: &[OsString]) -> Option<ExitCode> {
         return None;
     }
     let profile = Profile::parse(profile.to_str()?)?;
-    Some(match review(Path::new(root), profile, id) {
-        Ok(report) => {
+    Some(match load(Path::new(root), profile, id) {
+        Ok((_, report)) => {
             print!("{report}");
             ExitCode::SUCCESS
         }
@@ -42,7 +42,7 @@ pub fn check(args: &[OsString]) -> Option<ExitCode> {
     })
 }
 
-fn valid_id(id: &str) -> bool {
+pub(super) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id.bytes().enumerate().all(|(i, b)| {
             b.is_ascii_lowercase() || b.is_ascii_digit() || (i > 0 && b"-_".contains(&b))
@@ -164,7 +164,8 @@ fn baseline(root: &Path, profile: Profile, task: &str) -> io::Result<(String, St
     Ok((revision, digest))
 }
 
-fn review(root: &Path, profile: Profile, id: &str) -> io::Result<String> {
+pub(super) fn load(root: &Path, profile: Profile, id: &str) -> io::Result<(String, String)> {
+    require(valid_id(id), "Identificador de tarefa local inválido.")?;
     let path = format!(".factory/tasks/{id}.txt");
     let text = read(root, &path)?;
     let (revision, base) = baseline(root, profile, &path)?;
@@ -174,5 +175,42 @@ fn review(root: &Path, profile: Profile, id: &str) -> io::Result<String> {
         project::sha256(text.as_bytes())?,
     );
     let digest = project::sha256(header.as_bytes())?;
-    Ok(format!("{header}review_sha256={digest}\n"))
+    Ok((text, format!("{header}review_sha256={digest}\n")))
+}
+
+pub(super) fn marked(text: &str) -> bool {
+    text.lines().any(|line| line.starts_with("local_task="))
+}
+
+pub(super) fn mixed(text: &str) -> bool {
+    marked(text)
+        && text.lines().any(|line| {
+            matches!(
+                line.split_once('='),
+                Some(("task" | "repository" | "issue", _))
+            )
+        })
+}
+
+// The run already records its profile and base. Keep the task review distinct from a QA approval.
+pub(super) fn input(root: &Path, profile: Profile, id: &str) -> io::Result<(String, String)> {
+    let (goal, header) = load(root, profile, id)?;
+    let evidence = format!(
+        "local_task=local:{id}\nproject_sha256={}\nrevision={}\ntask_sha256={}\ntask_review_sha256={}\n",
+        field(&header, "project_sha256")?,
+        field(&header, "revision")?,
+        field(&header, "task_sha256")?,
+        field(&header, "review_sha256")?,
+    );
+    Ok((goal, evidence))
+}
+
+pub(super) fn current(root: &Path, profile: Profile, evidence: &str) -> io::Result<()> {
+    let id = field(evidence, "local_task")?
+        .strip_prefix("local:")
+        .ok_or(Error::other("Tarefa local inválida"))?;
+    require(
+        input(root, profile, id)?.1 == evidence,
+        "Tarefa local desatualizada",
+    )
 }

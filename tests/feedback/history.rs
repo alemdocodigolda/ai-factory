@@ -658,3 +658,17 @@ fn board_counts_verified_retries_and_excludes_copied_decisions() {
     assert!(updated.contains("Operator requested changes"));
     evolution(&updated, &[("verified", 2), ("extra", 1), ("refusals", 0)]);
 }
+
+#[test]
+fn feedback_rejects_mixed_local_task_origins() {
+    let p = Project::new();
+    let base = fs::read_to_string(p.report()).unwrap();
+    let local = format!("local_task=local:81\n{base}");
+    for other in ["repository=team/tool\nissue=81", "task=factory version"] {
+        fs::write(p.report(), format!("{other}\n{local}")).unwrap();
+        refused(&mut p.command(), 1);
+        assert!(!p.log().exists());
+    }
+    fs::write(p.report(), local).unwrap();
+    includes(&p.history(ID, &p.submit()), &["issue=missing"]);
+}

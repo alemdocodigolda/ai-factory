@@ -151,6 +151,7 @@ fn read_input(dir: &Path, path: &Path) -> io::Result<String> {
 }
 
 fn check_report(report: &str) -> io::Result<()> {
+    require(!super::local_task::mixed(report), "Origem ambígua")?;
     require(valid_digest(field(report, "base_sha256")?), "Base em falta")?;
     let state = field(report, "state")?;
     require(
