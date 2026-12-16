@@ -74,6 +74,8 @@ The first occurrence determines order within each role. Repeating the same ID fo
 
 [Approve the selection](#approve-one-selection) with the exact preview arguments, including any repeated flags. The digest covers the effective text, references, order and recipient. A change requires fresh review. Skills grant no tools, file access or publication rights. Reply formats and separate plan, test and delivery decisions still apply.
 
+After `select`, [check the private dispatch record](skills.md#check-a-team-attempt) with `factory skills evidence --project . --selection <selection-sha256>`. A preview alone makes no calls and creates no record.
+
 Run `cargo test --frozen --bin factory --test planning skills` for the synthetic fixtures. Neither provider is contacted.
 
 ## Choose a stage and its limits

@@ -95,7 +95,7 @@ impl Skill {
     }
 }
 
-fn sha256(text: &str) -> Result<String, &'static str> {
+pub(super) fn sha256(text: &str) -> Result<String, &'static str> {
     // CommonCrypto is in macOS libSystem. Listing must not start shasum.
     unsafe extern "C" {
         fn CC_SHA256(data: *const std::ffi::c_void, len: u32, md: *mut u8) -> *mut u8;

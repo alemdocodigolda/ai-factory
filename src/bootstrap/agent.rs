@@ -33,7 +33,7 @@ impl Adapter {
     }
 
     fn invoke(&self, program: PathBuf, prompt: &str) -> io::Result<String> {
-        let (status, out) = self.execute(program, prompt, self.args)?;
+        let (status, out) = self.execute(program, prompt, self.args, &mut false)?;
         Self::answer(status.success(), &out)
     }
 
@@ -66,9 +66,10 @@ impl Adapter {
         prompt: &str,
         model: Option<&str>,
         exact: bool,
+        started: &mut bool,
     ) -> io::Result<Reply> {
         let args = self.team_args(model)?;
-        let (status, out) = self.execute(program, prompt, &args)?;
+        let (status, out) = self.execute(program, prompt, &args, started)?;
         if args == self.args {
             return Ok(Reply {
                 answer: Self::answer(status.success(), &out),
@@ -83,11 +84,17 @@ impl Adapter {
         program: PathBuf,
         prompt: &str,
         args: &[&str],
+        started: &mut bool,
     ) -> io::Result<(ExitStatus, String)> {
         let temp = Temp::new()?;
         let mut cmd = Command::new(program);
         cmd.current_dir(&temp.path).args(args);
-        capture(&mut cmd, prompt.as_bytes(), Duration::from_secs(180))
+        super::process::capture_started(
+            &mut cmd,
+            prompt.as_bytes(),
+            Duration::from_secs(180),
+            started,
+        )
     }
 
     fn answer(success: bool, out: &str) -> io::Result<String> {

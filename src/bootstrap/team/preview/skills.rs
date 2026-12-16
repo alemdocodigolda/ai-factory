@@ -40,7 +40,7 @@ fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
     require(block.len() <= LIMIT, "skill_limit")
 }
 
-fn block(member: &Member, ids: &[&str], en: bool) -> io::Result<String> {
+fn block(member: &mut Member, ids: &[&str], en: bool) -> io::Result<String> {
     let role = member.role.id;
     let destination = eligibility::destination(member.adapter).ok_or(Error::other("route"))?;
     let reason = if en {
@@ -52,6 +52,7 @@ fn block(member: &Member, ids: &[&str], en: bool) -> io::Result<String> {
     for id in ids {
         let (text, digest) = portable(role, id).map_err(Error::other)?;
         append(&mut block, id, &text)?;
+        member.note_skill(id, &digest, "explicit");
         println!(
             "skill={id} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={digest} reason={reason}",
             member.name,
@@ -90,7 +91,7 @@ mod tests {
         let Job::Plan(_, team) = &mut selection.job else {
             unreachable!()
         };
-        team[1].skills = block(&team[1], &["pstack/architect"], true).unwrap();
+        team[1].skills = block(&mut team[1], &["pstack/architect"], true).unwrap();
         let approved = selection.seal(&[], &[]).unwrap();
         for field in ["Map inputs", "Revise a design"] {
             let Job::Plan(_, team) = &mut selection.job else {

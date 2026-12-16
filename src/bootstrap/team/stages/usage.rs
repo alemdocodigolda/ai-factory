@@ -10,6 +10,7 @@ use std::{
 // answer, so a failed process or a refused proposal cannot erase known usage.
 pub(in crate::bootstrap::team) struct Call<'a> {
     pub member: &'a Member,
+    pub(super) started: &'a mut bool,
     pub(super) file: Option<&'a mut File>,
     pub(super) selection: Option<&'a mut super::super::selection::Approval>,
 }
@@ -61,7 +62,11 @@ impl Call<'_> {
         let exact = self.member.permit.as_ref().is_some_and(|p| p.guided);
         let reply = program
             .ok_or(io::Error::from(io::ErrorKind::NotFound))
-            .and_then(|path| self.member.adapter.team_reply(path, prompt, model, exact));
+            .and_then(|path| {
+                self.member
+                    .adapter
+                    .team_reply(path, prompt, model, exact, self.started)
+            });
         match reply {
             Ok(reply) => {
                 let facts = reply

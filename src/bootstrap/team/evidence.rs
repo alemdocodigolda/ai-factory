@@ -89,3 +89,21 @@ pub(super) fn read_local(root: &Path, id: &str, name: &str) -> io::Result<(Strin
     let modified = file.metadata()?.modified()?;
     Ok((bounded(&file, 65536)?, modified))
 }
+
+pub(super) fn private_record(path: &Path) -> io::Result<String> {
+    let file = open_regular(path, File::options().read(true))?;
+    require(file.metadata()?.mode() & 0o077 == 0, "Invalid permissions")?;
+    let text = bounded(&file, 65536)?;
+    text.ends_with('\n')
+        .then_some(text)
+        .ok_or(Error::other("Incomplete record"))
+}
+
+pub(super) fn selection_record(root: &Path, key: &str) -> io::Result<String> {
+    require(valid_digest(key), "Invalid selection")?;
+    let dir = root.join(".factory");
+    for folder in [root, &dir] {
+        require(folder.symlink_metadata()?.is_dir(), "Invalid selection")?;
+    }
+    private_record(&dir.join(format!("selection-{key}.tsv")))
+}
