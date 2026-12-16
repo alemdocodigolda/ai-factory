@@ -1,7 +1,7 @@
 use super::super::{
     delivery,
     evidence::{field, read_local, require, run_dir},
-    github, project,
+    local_task, project,
 };
 use super::{project_dir, report};
 use std::{
@@ -60,6 +60,10 @@ pub(in super::super) fn recorded(
 
 pub(in super::super) fn allows_delivery(root: &Path, id: &str, text: &str) -> io::Result<()> {
     require(
+        !local_task::marked(text),
+        "Uma tarefa local não permite a entrega no GitHub.",
+    )?;
+    require(
         matches!(recorded(root, id, text)?, None | Some("approve")),
         "Entrega recusada pelo operador",
     )
@@ -77,8 +81,8 @@ fn response(root: &Path, id: &str, text: &str) -> io::Result<Response> {
 }
 
 pub(in super::super) fn issue_revision(text: &str) -> Option<&str> {
-    github::slug(field(text, "repository").ok()?)?;
-    github::number(field(text, "issue").ok()?)?;
+    let (_, issue) = report::task_key(text, "");
+    issue?;
     let revision = field(text, "revision").ok()?;
     let branch = field(text, "branch").ok()?;
     (!branch.trim().is_empty()

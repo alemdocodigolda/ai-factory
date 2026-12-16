@@ -1,6 +1,6 @@
 use super::{
     MAX_GOAL_BYTES, Profile,
-    evidence::{bounded, open_regular, require},
+    evidence::{bounded, field, open_regular, require},
     github, project, scope,
     stages::clock::project_id,
 };
@@ -176,4 +176,41 @@ pub(super) fn load(root: &Path, profile: Profile, id: &str) -> io::Result<(Strin
     );
     let digest = project::sha256(header.as_bytes())?;
     Ok((text, format!("{header}review_sha256={digest}\n")))
+}
+
+pub(super) fn marked(text: &str) -> bool {
+    text.lines().any(|line| line.starts_with("local_task="))
+}
+
+pub(super) fn mixed(text: &str) -> bool {
+    marked(text)
+        && text.lines().any(|line| {
+            matches!(
+                line.split_once('='),
+                Some(("task" | "repository" | "issue", _))
+            )
+        })
+}
+
+// The run already records its profile and base. Keep the task review distinct from a QA approval.
+pub(super) fn input(root: &Path, profile: Profile, id: &str) -> io::Result<(String, String)> {
+    let (goal, header) = load(root, profile, id)?;
+    let evidence = format!(
+        "local_task=local:{id}\nproject_sha256={}\nrevision={}\ntask_sha256={}\ntask_review_sha256={}\n",
+        field(&header, "project_sha256")?,
+        field(&header, "revision")?,
+        field(&header, "task_sha256")?,
+        field(&header, "review_sha256")?,
+    );
+    Ok((goal, evidence))
+}
+
+pub(super) fn current(root: &Path, profile: Profile, evidence: &str) -> io::Result<()> {
+    let id = field(evidence, "local_task")?
+        .strip_prefix("local:")
+        .ok_or(Error::other("Tarefa local inválida"))?;
+    require(
+        input(root, profile, id)?.1 == evidence,
+        "Tarefa local desatualizada",
+    )
 }

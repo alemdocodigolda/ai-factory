@@ -104,6 +104,32 @@ Read the [private test and review file](teams.md#review-a-plan-and-test). Genera
 
 Run `cargo test --frozen --test planning local::qa::` with simulated clients.
 
+## Preview a local task with your own acceptance test
+
+Use a [private task](teams.md#check-a-private-local-task) in a trusted, clean Git checkout. Choose existing eligible source files and an independent acceptance test. The test extension selects Rust (`.rs`) or Node (`.mjs`). Keep the case separate from the selected source. Only include destinations that your project permits.
+
+For a Node project with `.factory/tasks/81.txt`, `case.mjs` and `src/a.mjs`, prepare the exact arguments once in your shell.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+set -- run --lang en --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --preset default --accept case.mjs --file src/a.mjs --local-task 81
+factory preview "$@"
+```
+
+Preview starts no clients. Review the task text, test, scope, destinations, model choices and call limit. The engineer receives the task and selected source. The independent case stays local. For mandatory security review, add `--require-security` before the separator, choose a team with Security and allow enough calls for every role. Repeat the preview after any change.
+
+Only after approval, replace the placeholder with the reviewed selection digest and run the following in the same shell. This step can use paid provider services. It needs no GitHub origin and never refreshes an issue.
+
+```sh
+factory select --approve REVIEWED_SELECTION_SHA256 "$@"
+```
+
+The selection is single-use. A direct `factory run` with `--local-task`, an issue file or a second goal cannot bypass this review. A change to the checkout, HEAD, task, test, files, team or client requires a fresh selection. The coordinator also checks the task again before each worker and before publishing the local proposal.
+
+Read `.factory/<run>/report.txt` alongside `base/`, `candidate/` and `change.patch` when present. Compare `task_review_sha256` with `review_sha256` from `factory task check`. The report also records the local ID, task digest, revision, selected files and acceptance digest. A satisfied base uses zero calls. A proposal reaches `review_required` only after a passing suite, a failing base case, a candidate with the same test count and passing case, and the required approvals. The checkout and Git references stay unchanged. Local task reports cannot authorise GitHub delivery.
+
 ## Preview a GitHub task offline
 
 For any issue-backed stage, supply `--issue-file <path>` containing a local copy of the exact open issue in the same order used by the GitHub reader. Use a private, regular file outside the source snapshot. Start with repository, default branch, its exact commit, issue number and title, each on one line. The rest is the issue body. Replace the illustrative fields with reviewed values.

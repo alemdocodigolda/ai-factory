@@ -60,6 +60,7 @@ fn verify(root: &Path, job: &Job<'_>) -> io::Result<()> {
         Job::Qa(task, ..) => task.inputs.verify(root),
         Job::Run(run, ..) => match &run.evidence {
             None => Ok(()),
+            Some(text) if super::local_task::marked(text) => run.verify(root, &run.base),
             Some(text) => current_issue(root, text),
         },
     }

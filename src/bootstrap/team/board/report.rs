@@ -2,7 +2,7 @@ use super::super::{
     delivery,
     evidence::{field, profile, read_report, valid_digest, validate_id},
     feedback::recurring::{self, Outcome},
-    github, quality, roles,
+    github, local_task, quality, roles,
 };
 use crate::bootstrap::{Task, agent_ids, pilot_test_count};
 use std::{collections::BTreeMap, fs, io, path::Path, time::SystemTime};
@@ -68,6 +68,9 @@ fn has(text: &str, prefix: &str) -> bool {
 }
 
 fn known_profile(text: &str) -> &'static str {
+    if local_task::mixed(text) {
+        return "—";
+    }
     if has(text, "task=") {
         let tasks = [Task::Version.name(), Task::RegisterClaude.name()];
         return match field(text, "task") {
@@ -107,6 +110,9 @@ fn adapter(text: &str, role: &str) -> Option<&'static str> {
 }
 
 pub(in super::super) fn task_key(text: &str, id: &str) -> (String, Option<i32>) {
+    if local_task::marked(text) {
+        return (id.into(), None);
+    }
     if let (Ok(repo), Ok(number)) = (field(text, "repository"), field(text, "issue"))
         && let Some(n) = github::number(number)
         && let Some(repo) = github::slug(repo)
