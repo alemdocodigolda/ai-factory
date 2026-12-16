@@ -311,6 +311,12 @@ Delivery rechecks the report, current snapshots, allowed paths and patch, then r
 
 Git builds a commit using a temporary index and verifies the proposed file contents. GitHub must allow branch creation, pushing and opening PRs in the same repository. The CLI reserves `feat/<issue>-factory-<first 12 report hash characters>` at the verified revision, pushes the commit there and opens a draft against the default branch. The current branch, index and source stay in place. The PR references the issue and gives test counts. Inspect it, add a suitable regression test when needed and review CI before integration. The independent acceptance file, private notes and report stay local. The CLI never merges or closes an issue.
 
+### Check a draft on the board
+
+Open the task on the Production board. Approval alone never confirms delivery. After a successful push the CLI writes a private, exclusive `delivery.tsv` in the run directory. It records the draft only after receiving the exact HTTPS GitHub.com pull request URL for the reviewed repository and a positive canonical PR number. The date is when the CLI received confirmation. The board reconstructs the link from the validated repository and number. Following the link opens GitHub in a new tab. Saved HTML now includes the repository name for confirmed drafts.
+
+Keep the receipt with the attempt until the attempt is removed. Its first row binds the push to the checkout, directory, run and reviewed report, including issue, base revision and patch digest. The second row binds the PR number and UTC date to that evidence. The board never refreshes this information from GitHub. Missing or foreign evidence leaves delivery unknown. A truncated draft row leaves only a confirmed push. A recorded draft is historical evidence of creation. Check the PR itself for its current state and integration.
+
 ### Recover after an interrupted delivery
 
 Git and GitHub operations are separate. Check the named branch and PR on GitHub after any timeout. Each external command has a 45-second limit. A new push can trigger the target repository's automation. The default branch or issue may change after the final check, so review the base again on GitHub.
@@ -321,7 +327,7 @@ Git and GitHub operations are separate. Check the named branch and PR on GitHub 
 | Branch reserved | A failed push can leave a branch at the base. Compare its tip to the reported commit before deciding how to proceed. |
 | Commit pushed | Check for an existing PR. If absent, verify the diff and open a draft from the existing branch with separate authorization. |
 
-An existing branch stops a new delivery before a second push. There is no automatic retry, overwrite or remote cleanup.
+If local recording fails after a push, inspect the existing branch on GitHub. If recording fails after draft creation, look for a PR from that branch before taking action. An existing branch stops a new delivery before a second push. There is no automatic retry, overwrite or remote cleanup.
 
 ## Project profiles
 

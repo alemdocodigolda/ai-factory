@@ -2,6 +2,7 @@ use super::{
     decision::Response,
     progress,
     queue::Entry,
+    receipt::Delivery,
     report::{Acceptance, Attempt, Board, Quality, State},
 };
 use std::collections::BTreeMap;
@@ -133,7 +134,7 @@ fn choice_labels(choice: &str, t: Label) -> (&'static str, &'static str) {
     }
 }
 
-fn review_events(run: &Attempt, t: Label) -> String {
+fn review_events(run: &Attempt, latest: bool, t: Label) -> String {
     let Some(review) = &run.review else {
         return String::new();
     };
@@ -153,7 +154,31 @@ fn review_events(run: &Attempt, t: Label) -> String {
             date(ms)
         ));
     }
+    if !latest && let Some(delivery) = &review.delivery {
+        events.push_str(&delivery_event(delivery, t));
+    }
     events
+}
+
+fn delivery_event(delivery: &Delivery, t: Label) -> String {
+    match delivery {
+        Delivery::Pushed => format!(
+            "<span>{}</span>",
+            t(
+                "Envio confirmado. Confirma o PR no GitHub antes de continuar.",
+                "Push confirmed. Check the PR on GitHub before continuing.",
+            )
+        ),
+        Delivery::Draft { url, number, ms } => format!(
+            r#"<span class="delivery"><a href="{url}" target="_blank" rel="noopener noreferrer">PR #{number}</a> {} {} · {}</span>"#,
+            t("criado em", "created on"),
+            super::history::view::utc(*ms),
+            t(
+                "Rascunho · Integração por confirmar",
+                "Draft · Merge unconfirmed"
+            )
+        ),
+    }
 }
 
 fn history(runs: &[Attempt], t: Label) -> String {
@@ -166,7 +191,7 @@ fn history(runs: &[Attempt], t: Label) -> String {
         };
         let duration = time(run);
         let id = &run.id;
-        let feedback = progress::history(run, t, review_events(run, t));
+        let feedback = progress::history(run, t, review_events(run, run.id == runs[0].id, t));
         let date = run.start.map(super::history::view::date).unwrap_or_else(|| t("Data indisponível","Date unavailable").into());
         format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{date}</span><span>{steps}</span>{feedback}</li>"#)
     }).collect()
@@ -288,9 +313,43 @@ fn acceptance(result: Option<Acceptance>, t: Label) -> (&'static str, String) {
     (label, value.to_owned())
 }
 
+fn delivery_hint(delivery: &Delivery, t: Label) -> (&'static str, &'static str) {
+    match delivery {
+        Delivery::Pushed => (
+            t("Envio confirmado", "Push confirmed"),
+            t(
+                "A criação do PR está por confirmar.",
+                "Draft creation is unconfirmed.",
+            ),
+        ),
+        Delivery::Draft { .. } => (
+            t("PR em rascunho", "Draft PR"),
+            t(
+                "Consulta o pedido de integração no GitHub.",
+                "View the pull request on GitHub.",
+            ),
+        ),
+    }
+}
+
 pub(super) fn presentation(run: &Attempt, t: Label) -> (&'static str, &'static str, &'static str) {
     let (state, label, next) = description(run.state, t);
+    if let Some(delivery) = run
+        .review
+        .as_ref()
+        .and_then(|review| review.delivery.as_ref())
+    {
+        let (title, hint) = delivery_hint(delivery, t);
+        return (state, title, hint);
+    }
     let (title, hint) = match position(run) {
+        Position::Decided("approve") => (
+            choice_labels("approve", t).1,
+            t(
+                "Decisão local registada. A entrega e a integração continuam por confirmar. Verifica o GitHub antes de repetir o envio.",
+                "Local decision recorded. Delivery and merge remain unconfirmed. Check GitHub before repeating delivery.",
+            ),
+        ),
         Position::Decided(choice) => (
             choice_labels(choice, t).1,
             t(
@@ -323,6 +382,12 @@ pub(super) fn presentation(run: &Attempt, t: Label) -> (&'static str, &'static s
 
 fn details(runs: &[Attempt], t: Label, title: &str, next: &str, path: &str) -> String {
     let run = &runs[0];
+    let delivery = run
+        .review
+        .as_ref()
+        .and_then(|r| r.delivery.as_ref())
+        .map(|event| delivery_event(event, t))
+        .unwrap_or_default();
     let labels = [
         (t("Testes na base", "Base tests"), tests(run.base)),
         (
@@ -343,7 +408,7 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str, path: &str) -> S
         .collect();
     format!(
         r#"<dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
-    <small>{}</small><h2>{title}</h2><p class="next">{next}</p>{}
+    <small>{}</small><h2>{title}</h2><p class="next">{next}</p>{delivery}{}
     <h3>{}</h3><dl>{stats}</dl><h3>{}</h3><dl>{quality}</dl>
     <h3>{}</h3><ol>{}</ol>{path}</dialog>"#,
         t("Fechar", "Close"),
@@ -585,7 +650,7 @@ h1{font-size:clamp(24px,3vw,34px);line-height:1.2;letter-spacing:-1.3px}
 .counts{display:flex;flex-wrap:wrap;gap:4px 16px}
 .counts b{color:#152f2b;margin-left:3px}
 button{color:inherit;cursor:pointer;background:#fff;border:1px solid #dce3df;font:inherit;border-radius:11px}
-button:focus-visible{outline:3px solid #276ad3;outline-offset:3px}
+button:focus-visible,.delivery a:focus-visible{outline:3px solid #276ad3;outline-offset:3px}
 #focus{padding:9px 13px;font-size:13px;font-weight:600}
 #focus b,h2 span{border-radius:8px;padding:2px 8px;font-size:12px}
 #focus b{background:#fff0d4;color:#8d4900;margin-left:6px}
@@ -658,6 +723,9 @@ ol{list-style:none;padding:0}
 li{border-left:2px solid var(--c);padding-left:12px;margin:16px 0}
 li time{float:right;font-size:13px}
 code,li span{display:block;margin-top:3px}
+.delivery{display:block;color:#36564b;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.delivery a{font-weight:700;color:#075c47;text-underline-offset:3px}
+.delivery time{font-size:13px}
 .decision p{margin:10px 0;font-size:14px}
 .decision code{overflow-wrap:anywhere;user-select:all}
 .decision details{padding:10px;border:1px solid #dfe5e1;border-radius:8px;margin:6px 0}
