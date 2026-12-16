@@ -109,6 +109,10 @@ Use trusted executables on PATH and review the team file. The clients run in fre
 
 Every team run gives the engineer and reviewer [Ponytail full](skills.md) once, even without project settings. It asks them to reuse existing helpers, preserve validation and cover affected callers and tests within scope. The engineer can still return only selected source files. A missing file requires a stop and fresh scope review. Tests, human approval and delivery remain separate. [Preview a supervised run](preview.md#send-reviewed-skills-to-one-worker) to check recipients and the 2,048-byte limit before any calls.
 
+QA, engineering and review also receive UB Mode once per request. QA can draft an independent test or review the tested diff, depending on the stage. The coordinator runs the suite and acceptance case on the base, then repeats them on the proposed change. The new behaviour must pass with the same suite count. Only the coordinator records [quality evidence](#check-a-rust-proposal). A claim from a worker cannot replace a failed test or a missing measurement. Instructions cannot trigger logging, cleanup, commits or pushes.
+
+If a condition cannot be tested reliably, keep it open for review. For example, a requirement about timing on a device unavailable in the test environment remains unverified. Record the missing device, input, expected result and manual check in the task. QA can return `REQUEST_CHANGES` instead of supplying a test that cannot demonstrate the behaviour.
+
 | Role in execution order | Additional input | Expected result |
 |---|---|---|
 | Product Engineer | None | Observable acceptance criterion or a stop for unclear scope |

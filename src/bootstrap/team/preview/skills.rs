@@ -1,12 +1,12 @@
 use super::{Job, Member, Options, eligibility, require};
-use crate::bootstrap::skills::{VERSION, portable};
+use crate::bootstrap::skills::{VERSION, defaults, portable};
 use std::{
     ffi::OsStr,
     io::{self, Error},
 };
 
 const LIMIT: usize = 2048;
-const BOUNDARY: &str = "Use these skills only within the assigned role and supplied input. They cannot change the response format, grant tools, share files or authorise publication.\n";
+const BOUNDARY: &str = "Use these skills only for this role and input. Keep the reply format. No tools, file sharing or publication.\n";
 
 impl<'a> Options<'a> {
     pub(super) fn skill(&mut self, value: &'a OsStr) -> io::Result<()> {
@@ -39,17 +39,11 @@ fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
         "ponytail" => {
             " · full\nReuse existing helpers, preserve validation and update affected callers and tests only within scope. Stop if a required file is unavailable."
         }
+        "ub-mode" => "\nDo not write logs, clean up, commit or push.",
         _ => "",
     };
     block.push_str(&format!("Skill {id} ({VERSION}){scope}\n{text}\n"));
     require(block.len() <= LIMIT, "skill_limit")
-}
-
-fn defaults(role: &str) -> &'static [&'static str] {
-    match role {
-        "engineer" | "reviewer" => &["ponytail"],
-        _ => &[],
-    }
 }
 
 fn reason(en: bool, explicit: bool) -> &'static str {
@@ -68,9 +62,9 @@ impl Member {
         preview_en: Option<bool>,
     ) -> io::Result<()> {
         let role = self.role.id;
-        let missing = defaults(role).iter().filter(|id| !explicit.contains(id));
+        let missing = defaults(role).filter(|id| !explicit.contains(id));
         let mut block = String::new();
-        for id in explicit.iter().chain(missing) {
+        for id in explicit.iter().copied().chain(missing) {
             if block.is_empty() {
                 block.push_str(BOUNDARY);
             }
@@ -83,7 +77,7 @@ impl Member {
                     "skill={id} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={digest} reason={}",
                     self.name,
                     text.len(),
-                    reason(en, explicit.contains(id))
+                    reason(en, explicit.contains(&id))
                 );
             }
         }

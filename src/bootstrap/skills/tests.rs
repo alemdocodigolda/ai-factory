@@ -52,3 +52,19 @@ fn skills_reject_changes_to_text_metadata_and_references() {
     references[0].1 = "Alterada";
     assert_eq!(catalogue(SKILLS, &references), changed);
 }
+
+#[test]
+fn skills_defaults_require_both_a_portable_entry_and_an_exact_role() {
+    for role in ["engineer", "reviewer"] {
+        assert_eq!(defaults(role).collect::<Vec<_>>(), ["ponytail", "ub-mode"]);
+    }
+    assert_eq!(defaults("qa").collect::<Vec<_>>(), ["ub-mode"]);
+    for role in ["product", "architect", "security", "release", "engine", ""] {
+        assert!(defaults(role).next().is_none());
+    }
+    let unavailable = Skill {
+        policy: "[host-unavailable] default=yes roles=qa",
+        ..SKILLS[0]
+    };
+    assert!(!unavailable.supports("qa"));
+}

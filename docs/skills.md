@@ -20,7 +20,7 @@ Both hashes must equal `CATALOGUE_SHA256` in [skills.rs](../src/bootstrap/skills
 
 ## Read the catalogue
 
-Each entry gives its stable ID, status, default, intended roles, trigger and capabilities. The header identifies the source revision of each family. Defaults describe the catalogue only. This command never adds text to a prompt, grants permissions or changes which agents run.
+Each entry gives its stable ID, status, default, intended roles, trigger and capabilities. The header identifies the source revision of each family. Team QA and run commands take their role defaults from portable entries marked `default=yes`. [Preview the recipients and byte limits](preview.md#send-reviewed-skills-to-one-worker) before selecting a stage. Listing skills never adds text to a prompt, grants permissions or changes which agents run.
 
 | Status | What the executable includes |
 |---|---|

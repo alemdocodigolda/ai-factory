@@ -80,10 +80,13 @@ impl Inputs {
     }
 }
 
-pub(super) fn member<'a>(members: &'a [Member], role: &str) -> io::Result<&'a Member> {
+pub(super) fn member<T: std::borrow::Borrow<Member>>(
+    members: impl IntoIterator<Item = T>,
+    role: &str,
+) -> io::Result<T> {
     members
-        .iter()
-        .find(|m| m.role.id == role)
+        .into_iter()
+        .find(|m| m.borrow().role.id == role)
         .ok_or_else(|| Error::other(format!("Função em falta: {role}")))
 }
 
