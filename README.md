@@ -67,7 +67,7 @@ Run the board from a terminal after the debug build above. Open the printed HTML
 ./target/debug/factory board --project . --watch
 ```
 
-The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card, Factory progress or Project history is open.
+The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card, Factory progress, Project history or a list of contributing decisions is open.
 
 Without `--watch`, the command prints a self-contained HTML snapshot. To select a single run, pass its directory name from the CLI output. Replace the illustrative ID below. Keep saved pages private.
 
@@ -85,6 +85,8 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 A confirmed draft shows a dated [link to the PR](docs/teams.md#check-a-draft-on-the-board) in the task details. The link includes the repository name in saved HTML. A confirmed push alone leaves the PR unconfirmed. The board stays offline until you follow the link.
 
 Select **Visão geral** or **Overview** to [review pending decisions](docs/teams.md#review-pending-decisions). Each row shows the task, stage, version, wait when known and what continuing would do. **View in Production** opens the matching card. The tabs share one snapshot and the same counts. Use the arrow keys to switch tabs and Escape to close the details.
+
+In **Overview**, select 7 or 30 complete UTC days to [compare human-approved tasks](docs/teams.md#compare-human-approved-tasks). Each task counts once on its first recorded approval. Expand **View decisions** to inspect the contributing attempts. The inbox always shows current requests.
 
 The three counters above the board add up to **Only what needs me**. A stale decision or a proposal that only supports manual review goes under **Check evidence**. Refresh after answering. A later proposal on the same issue needs its own decision. Open the card to check earlier choices and their UTC dates. Execution metrics keep the original run result.
 

@@ -674,3 +674,17 @@ This macOS example creates a new file without replacing an existing one. Substit
 The header uses the same device and inode as the [local queue](../README.md#follow-local-tasks). Each UTF-8 row contains repository, issue number, plan ID, plan SHA-256, UTC milliseconds or `-`, and the approved question. Separate fields with tabs and end the file with a newline. The queue's 80-character title rules apply. Local files over 64 KiB, links, foreign headers and public files are ignored. Duplicate matching requests cannot select a question. Remove the row after clarification and review the plan separately. A question grants no permission to share code.
 
 Run `cargo test --frozen --test board --test delivery` to check both languages, current and superseded requests, decisions and damaged records with synthetic projects.
+
+## Compare human-approved tasks
+
+Open **Overview** on the [project board](../README.md#follow-local-tasks) and choose 7 or 30 complete days in UTC. The current period ends at midnight today. The previous period has the same length and ends where the current one starts. The chart labels both date ranges and each daily count. Change is the current total minus the previous total. Changing the period leaves pending decisions alone. A single-run board omits project results.
+
+For example, on 1 April 2024 the seven-day period covers 25–31 March. The previous one covers 18–24 March. Two first approvals in the current period and one in the previous period give a change of +1. A second approval for the same task on 31 March adds nothing. An approval on 1 April enters the chart on 2 April.
+
+**View decisions** opens the contributing list for either period. Choose a run to see its recorded approval in Production, even when a newer attempt has failed. This clears the attention filter so the card stays visible. Press Escape to return to the card. The selected period survives tab changes and automatic refresh.
+
+The board groups local runs by case-insensitive repository and issue number within the selected project. It uses the earliest verified human approval time across the entire task history. A recommendation, a pending or declined proposal, a request for changes, an already satisfied task and a reference trial add no approvals. Approval by itself proves neither publication nor integration.
+
+Coverage counts usable local decision histories over all histories with a recorded decision or evidence to inspect. A missing date, a stale receipt, an incomplete proposal or dates in the wrong order can hide the first approval. The board excludes that history and withholds the change. Without usable decisions the figure is unavailable. A verified refusal alone yields zero. File modification times never supply dates. The board cannot detect a history removed in full or recover decisions from GitHub.
+
+Run `cargo test --frozen --bin factory --test board -- approvals periods` for offline examples of UTC boundaries, repeated approvals, incomplete evidence and refresh.

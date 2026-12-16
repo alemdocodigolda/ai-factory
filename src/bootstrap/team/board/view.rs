@@ -149,7 +149,8 @@ fn review_events(run: &Attempt, latest: bool, t: Label) -> String {
     );
     if let Response::Recorded(choice, ms) = review.response {
         events.push_str(&format!(
-            "<span>{} · {}</span>",
+            r#"<span id="decision-{}" tabindex="-1">{} · {}</span>"#,
+            run.id,
             choice_labels(choice, t).1,
             date(ms)
         ));
@@ -624,10 +625,13 @@ pub(super) fn render(
         )
     };
     let insights = metrics.html(board.tasks.len(), t);
-    let history = if metrics.progress.is_some() {
-        metrics.history.html(t)
+    let (history, results) = if metrics.progress.is_some() {
+        (
+            metrics.history.html(t),
+            super::period::overview(&board, t, crate::bootstrap::utc_ms()),
+        )
     } else {
-        String::new()
+        (String::new(), String::new())
     };
     let progress = metrics
         .progress
@@ -647,7 +651,7 @@ pub(super) fn render(
 <div class="top"><div><h1>{title}</h1><p>{summary}</p>
 <p class="counts"><span>{} <b>{pending}</b></span><span>{} <b>{stopped}</b></span><span>{} <b>{inspect}</b></span></p>
 </div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
-<div id="overview" role="tabpanel" aria-labelledby="overview-tab" hidden><h2 class="production">{}</h2>{}<p class="empty">{}</p></div>
+<div id="overview" role="tabpanel" aria-labelledby="overview-tab" hidden>{results}<h2 class="production">{}</h2>{}<p class="empty">{}</p></div>
 <div id="production" role="tabpanel" aria-labelledby="production-tab">{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div></div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         progress::STYLE,
@@ -675,12 +679,23 @@ for (const time of document.querySelectorAll('time[data-utc]')) {
   time.dateTime = new Date(Number(time.dataset.utc)).toISOString()
   time.textContent = time.dateTime.replace('T',' ').replace('Z',' UTC')
 }
+for (const time of document.querySelectorAll('time[data-day]')) {
+  const date = new Date(Number(time.dataset.day)).toISOString().slice(0,10)
+  time.dateTime = time.title = date
+  time.setAttribute('aria-label', date)
+  time.textContent = time.closest('.bars') ? date.slice(8) : date
+}
 for (const item of document.querySelectorAll('article')) {
   item.querySelector('.card').onclick = () => item.querySelector('dialog').showModal()
 }
 const focusButton = document.querySelector('#focus')
 const tabs = document.querySelectorAll('[role=tab]')
+const period = document.querySelector('#period')
 function applyView() {
+  if (period) {
+    period.value = location.hash.includes('-30-') ? '30' : '7'
+    for (const panel of document.querySelectorAll('[data-period]')) panel.hidden = panel.dataset.period !== period.value
+  }
   const overview = location.hash.startsWith('#overview')
   const active = location.hash.endsWith('focus-only')
   document.body.classList.toggle('focus',active)
@@ -694,11 +709,12 @@ function applyView() {
     tab.tabIndex = selected ? 0 : -1
   }
 }
-function selectTab(overview) {
-  const focus = document.body.classList.contains('focus')
-  location.hash = overview ? (focus ? 'overview-focus-only' : 'overview-view') : (focus ? 'focus-only' : 'production-view')
+function selectTab(overview, focus = document.body.classList.contains('focus')) {
+  const range = period?.value === '30' ? '-30' : ''
+  location.hash = (overview ? 'overview' : 'production') + range + (focus ? '-focus-only' : '-view')
   applyView()
 }
+if (period) period.onchange = () => selectTab(true)
 for (const tab of tabs) {
   tab.onclick = () => selectTab(tab === tabs[1])
   tab.onkeydown = event => {
@@ -709,12 +725,17 @@ for (const tab of tabs) {
     tabs[to].focus()
   }
 }
-for (const button of document.querySelectorAll('[data-gate] button')) {
+for (const button of document.querySelectorAll('#overview button[aria-controls]')) {
   button.onclick = () => {
-    const dialog = document.getElementById(button.getAttribute('aria-controls')).closest('dialog')
-    selectTab(false)
+    const target = document.getElementById(button.getAttribute('aria-controls'))
+    const dialog = target.closest('dialog')
+    selectTab(false, button.closest('[data-gate]') && document.body.classList.contains('focus'))
     dialog.closest('article').querySelector('.card').focus()
     dialog.showModal()
+    if (target.hasAttribute('tabindex')) {
+      target.focus()
+      target.scrollIntoView({block:'center'})
+    }
   }
 }
 for (const time of document.querySelectorAll('[data-wait]')) {
@@ -727,12 +748,12 @@ for (const time of document.querySelectorAll('[data-wait]')) {
   const elapsed = days ? days+' d' : minutes >= 60 ? Math.floor(minutes/60)+' h' : minutes ? minutes+' min' : '< 1 min'
   time.textContent = minutes < 0 ? (en ? 'Wait unknown' : 'Espera desconhecida') : (en ? 'Wait · ' : 'Em espera há ')+elapsed
 }
-focusButton.onclick = () => { location.hash = document.body.classList.contains('focus') ? 'production-view' : 'focus-only' }
+focusButton.onclick = () => selectTab(false, !document.body.classList.contains('focus'))
 window.onhashchange = applyView
 applyView()
 if (document.body.dataset.watch === 'true') {
   setInterval(() => {
-    if (!document.hidden && !document.querySelector('dialog[open],.evolution[open],.timeline[open]')) location.reload()
+    if (!document.hidden && !document.querySelector('dialog[open],.evolution[open],.timeline[open],#overview:not([hidden]) [data-period]:not([hidden]) .evidence[open]')) location.reload()
   }, 5000)
 }
 "#;
@@ -763,13 +784,13 @@ button:focus-visible,.delivery a:focus-visible{outline:3px solid #276ad3;outline
 #focus[aria-pressed=true]{background:#173830;color:#fff}
 .lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
 .production{font-size:20px;letter-spacing:-.4px;margin:26px 0 12px}
-section{--c:#52665e;--bg:#e1e7e3;border-top:3px solid var(--c);padding:16px 12px 24px;background:#edf0ed;border-radius:10px;min-height:44vh}
-section:nth-child(2){--c:#2856ae;--bg:#e1ebfe}
-section:nth-child(3){--c:#925000;--bg:#ffedd2}
-section:nth-child(4){--c:#08664c;--bg:#d6f2e7}
+.lanes section{--c:#52665e;--bg:#e1e7e3;border-top:3px solid var(--c);padding:16px 12px 24px;background:#edf0ed;border-radius:10px;min-height:44vh}
+.lanes section:nth-child(2){--c:#2856ae;--bg:#e1ebfe}
+.lanes section:nth-child(3){--c:#925000;--bg:#ffedd2}
+.lanes section:nth-child(4){--c:#08664c;--bg:#d6f2e7}
 .focus .lanes{display:block}
-.focus section:not(:nth-child(3)){display:none}
-.focus section:nth-child(3){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px;align-content:start}
+.focus .lanes section:not(:nth-child(3)){display:none}
+.focus .lanes section:nth-child(3){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:12px;align-content:start}
 .focus h2,.focus .empty{grid-column:1/-1}
 h2{font-size:15px;font-weight:650;margin:0 4px 14px}
 h2 i{width:9px;height:9px;border-radius:50%;background:var(--c)}
@@ -777,6 +798,28 @@ h2 span,small{background:var(--bg);color:var(--c)}
 h2 span{margin-left:auto}
 .empty{text-align:center;border:1px dashed #bdc9c4;border-radius:12px;padding:26px 8px}
 article~.empty,.request~.empty{display:none}
+.period{background:white;border:1px solid #dce3df;border-radius:12px;padding:18px;font-size:14px}
+.period .row{flex-wrap:wrap}
+.period h2{font-size:20px;margin:0}
+.period h3{margin:18px 0 0;font-size:17px}
+.period select{padding:8px 10px;font:inherit;color:inherit;background:white;border:1px solid #bdc9c4;border-radius:8px}
+.period p{color:#455f58;margin-top:8px}
+.period p:last-child{font-size:13px}
+.series{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:12px 0}
+.series>div{background:#f6f7f5;border-radius:8px;padding:12px;font-size:13px}
+.series strong{font-size:26px;margin-right:8px;color:#075c47}
+.series>div+div strong{color:#455f58}
+.bars{display:grid;grid-template-columns:repeat(var(--days),minmax(0,1fr));gap:8px 2px;margin-top:10px;font-size:12px;text-align:center;font-variant-numeric:tabular-nums}
+.bars>div{display:flex;flex-direction:column;justify-content:end;align-items:center}
+.bars i{background:#087156;width:min(95%,38px);border-radius:3px 3px 0 0}
+.series>div+div i{background:#78928a}
+.bars time{width:100%;border-top:1px solid #bdc9c4;color:#536660}
+.evidence summary{cursor:pointer;font-weight:600;margin:12px 0 4px}
+.evidence button{margin:4px 6px 0 0;padding:7px 10px}
+[id^=decision-]:focus{outline:2px solid #087156;outline-offset:3px}
+@media(max-width:1350px){[data-period="30"] .bars{grid-template-columns:repeat(15,minmax(0,1fr))}}
+@media(max-width:820px){.series{grid-template-columns:1fr}}
+@media(max-width:440px){[data-period="30"] .bars{grid-template-columns:repeat(10,minmax(0,1fr))}}
 [role=tablist]{display:flex;gap:22px;border-bottom:1px solid #dce3df}
 [role=tab]{padding:15px 4px 12px;border:0;border-bottom:3px solid transparent;color:#536660;background:none;border-radius:0;font-weight:600}
 [role=tab][aria-selected=true]{border-bottom-color:#087156;color:#075c47}

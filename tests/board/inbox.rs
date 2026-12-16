@@ -86,7 +86,7 @@ fn question(p: &Project, sha: &str, text: &str) -> std::path::PathBuf {
     questions
 }
 
-fn proposal(p: &Project) {
+pub(super) fn proposal(p: &Project) {
     let hash = "d".repeat(64);
     let text = format!(
         "repository=PRIVATE_MARKER/tool\nissue=4\n{}file=src/lib.rs\nbranch=main\nrevision={}\ngoal_sha256={hash}\nbase_sha256={hash}\nacceptance_sha256={hash}\ncandidate_passed=83\ncandidate_satisfied=true\ndispatch=reviewer\nreview=approved\ncandidate_sha256={hash}\npatch_sha256={hash}\nproposal_ready_utc_ms={CLOCK}\nelapsed_ms=12\nstate=review_required\n",

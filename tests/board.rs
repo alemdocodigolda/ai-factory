@@ -603,3 +603,6 @@ mod history;
 
 #[path = "board/inbox.rs"]
 mod inbox;
+
+#[path = "board/approvals.rs"]
+mod approvals;
