@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed the Kanban card so it identifies whether the baseline or the proposal passed or failed the acceptance test. A pending task with a failed baseline now explains that work has yet to start.
+
 - Added Factory progress to the local project board in Portuguese and English. It shows verified outcomes, extra attempts, requests for changes, refusals and ranked improvement proposals. Single-run views keep project totals private.
 
 - Team and single-agent runs now record one automatic outcome in the local report. Use `factory feedback --project <dir> --automatic` to review check failures, requests for changes, refusals, human decisions and extra attempts. Verified pilot check failures also appear in recurring feedback.

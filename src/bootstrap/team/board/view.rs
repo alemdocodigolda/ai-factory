@@ -1,6 +1,6 @@
 use super::{
     progress,
-    report::{Attempt, Quality, State},
+    report::{Acceptance, Attempt, Quality, State},
 };
 
 pub(super) type Label = fn(&'static str, &'static str) -> &'static str;
@@ -211,6 +211,31 @@ fn human_review(run: &Attempt, t: Label) -> String {
     )
 }
 
+fn acceptance(result: Option<Acceptance>, t: Label) -> (&'static str, String) {
+    let (label, passed) = match result {
+        Some(Acceptance::Base(passed)) => (
+            t("Teste de aceitação na base", "Baseline acceptance test"),
+            passed,
+        ),
+        Some(Acceptance::Proposal(passed)) => (
+            t("Teste de aceitação na proposta", "Proposal acceptance test"),
+            passed,
+        ),
+        None => {
+            return (
+                t("Teste de aceitação", "Acceptance test"),
+                t("Sem resultado", "No result").to_owned(),
+            );
+        }
+    };
+    let value = if passed {
+        t("Passou", "Passed")
+    } else {
+        t("Falhou", "Failed")
+    };
+    (label, value.to_owned())
+}
+
 fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
     let run = &runs[0];
     let next = match run.review.as_ref().map(|r| &r.response) {
@@ -221,12 +246,17 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
         Some(super::decision::Response::Invalid) => {
             t("Confirma o registo local.", "Check the local record.")
         }
+        _ if matches!(
+            (run.state, run.acceptance),
+            (State::Pending, Some(Acceptance::Base(false)))
+        ) =>
+        {
+            t(
+                "O teste falhou na base. Aguarda o início do trabalho.",
+                "The baseline failed the test. Wait for work to start.",
+            )
+        }
         _ => next,
-    };
-    let acceptance = match (run.state, run.acceptance) {
-        (State::Unknown, _) | (_, None) => t("Sem resultado", "No result"),
-        (_, Some(true)) => t("Passou", "Passed"),
-        (_, Some(false)) => t("Falhou", "Failed"),
     };
     let labels = [
         (t("Testes na base", "Base tests"), tests(run.base)),
@@ -234,10 +264,7 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
             t("Testes na proposta", "Proposal tests"),
             tests(run.candidate),
         ),
-        (
-            t("Teste de aceitação", "Acceptance test"),
-            acceptance.to_owned(),
-        ),
+        acceptance(run.acceptance, t),
         (t("Duração", "Duration"), time(run)),
     ];
     let stats: String = labels

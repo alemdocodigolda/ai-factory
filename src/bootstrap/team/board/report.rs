@@ -33,6 +33,12 @@ fn checks(text: &str, profile: &str) -> Quality {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Acceptance {
+    Base(bool),
+    Proposal(bool),
+}
+
 pub(super) struct Attempt {
     pub outcome: Option<Outcome>,
     pub quality: Quality,
@@ -45,7 +51,7 @@ pub(super) struct Attempt {
     pub adapter: Option<&'static str>,
     pub base: Option<usize>,
     pub candidate: Option<usize>,
-    pub acceptance: Option<bool>,
+    pub acceptance: Option<Acceptance>,
     pub elapsed: Option<u64>,
     pub modified: SystemTime,
 }
@@ -261,10 +267,13 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
     metrics.run(root, id, state, &text);
     let roles = roles.unwrap_or_default();
     let candidate = count(&text, "candidate_passed");
-    let check = if candidate.is_some() {
-        "candidate_satisfied"
-    } else {
-        "base_satisfied"
+    let acceptance = match (state, candidate) {
+        (State::Unknown, _) => None,
+        (_, Some(_)) => field(&text, "candidate_satisfied")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .map(Acceptance::Proposal),
+        (_, None) => base_result(&text).map(Acceptance::Base),
     };
     let review = match state {
         State::Review => super::decision::review(root, id, &text),
@@ -283,7 +292,7 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
         roles,
         base: count(&text, "base_passed"),
         candidate,
-        acceptance: field(&text, check).ok().and_then(|v| v.parse().ok()),
+        acceptance,
         elapsed: field(&text, "elapsed_ms").ok().and_then(|v| v.parse().ok()),
     };
     (key, item)
