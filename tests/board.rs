@@ -340,6 +340,21 @@ fn acceptance_does_not_attribute_missing_or_untrusted_results() {
 }
 
 #[test]
+fn english_summary_agrees_with_the_attention_count() {
+    let p = Project::new();
+    let summary = || p.render(&["--lang", "en"], 0);
+    for id in [ID, metrics::SECOND] {
+        metrics::write(&p, id, "report.txt", BASE);
+    }
+    assert!(summary().contains("2 on the board · 0 need attention"));
+    let failed = format!("{BASE}state=failed\n");
+    metrics::write(&p, ID, "report.txt", &failed);
+    assert!(summary().contains("2 on the board · 1 needs attention"));
+    metrics::write(&p, metrics::SECOND, "report.txt", &failed);
+    assert!(summary().contains("2 on the board · 2 need attention"));
+}
+
+#[test]
 fn respects_the_selected_language_and_four_columns() {
     let p = Project::new();
     let pending = "profile=Rust\nbase_passed=1\nbase_satisfied=false\n";

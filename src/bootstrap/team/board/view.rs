@@ -369,7 +369,14 @@ pub(super) fn render(
             tasks.len(),
             t("no quadro", "on the board"),
             attention,
-            t("a pedir atenção", "need attention")
+            t(
+                "a pedir atenção",
+                if attention == 1 {
+                    "needs attention"
+                } else {
+                    "need attention"
+                }
+            )
         )
     };
     let insights = metrics.html(tasks.len(), t);
