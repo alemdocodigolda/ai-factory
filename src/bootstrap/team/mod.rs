@@ -17,6 +17,7 @@ pub(super) mod selection;
 mod stages;
 pub use stages::skills as skill_evidence;
 pub(super) mod stops;
+mod swarm;
 use stages::{Call, Trace};
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
