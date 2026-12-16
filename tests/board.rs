@@ -606,3 +606,6 @@ mod inbox;
 
 #[path = "board/approvals.rs"]
 mod approvals;
+
+#[path = "board/first.rs"]
+mod first;

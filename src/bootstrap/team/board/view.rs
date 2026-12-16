@@ -123,7 +123,7 @@ fn tests(n: Option<usize>) -> String {
     n.map_or_else(|| "—".into(), |v| v.to_string())
 }
 
-fn choice_labels(choice: &str, t: Label) -> (&'static str, &'static str) {
+pub(super) fn choice_labels(choice: &str, t: Label) -> (&'static str, &'static str) {
     match choice {
         "approve" => (t("Aprovar", "Approve"), t("Aprovada", "Approved")),
         "decline" => (t("Recusar", "Decline"), t("Recusada", "Declined")),

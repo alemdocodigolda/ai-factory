@@ -1,4 +1,4 @@
-use super::{approvals::Approvals, report::Board, view::Label};
+use super::{approvals::Approvals, first::FirstProposals, report::Board, view::Label};
 use std::ops::Range;
 
 pub(super) const DAY: u64 = 86_400_000;
@@ -49,20 +49,21 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
         return t("Período indisponível", "Period unavailable").into();
     };
     let approvals = Approvals::collect(board, now);
+    let first = FirstProposals::collect(board, now);
     windows(
         t,
         now,
         "period",
         t("Resultados", "Results"),
         t(
-            "Cada tarefa conta na primeira aprovação humana registada. Hoje e as decisões pendentes ficam de fora.",
-            "Each task counts on its first recorded human approval. Today and pending decisions are excluded.",
+            "O dia de hoje e as decisões pendentes ficam de fora.",
+            "Today and pending decisions are excluded.",
         ),
         t(
-            "Ainda sem indicadores de aprovação à primeira proposta, tempo ativo, custo e regressões.",
-            "First-proposal approval, active time, cost and regression metrics are unavailable.",
+            "Ainda sem indicadores de tempo ativo, custo e regressões.",
+            "Active time, cost and regression metrics are unavailable.",
         ),
-        |period| approvals.html(period, t),
+        |period| approvals.html(period, t) + &first.html(period, t),
     )
 }
 

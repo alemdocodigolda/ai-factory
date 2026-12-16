@@ -702,3 +702,15 @@ Select **View in Production** to open the corresponding task and stage. Press Es
 Choose 7 or 30 complete UTC days. Both Team and Overview keep that choice. Only the duration table in Team changes. The table groups dated stage starts by role and phase, separating QA generation from QA review. A shared plan contributes once. Coverage shows measured durations over started stages. Skipped stages are excluded. An unfinished stage adds no duration. A measured zero appears as **0 ms** and a missing median as **—**. Production keeps its detailed means.
 
 Run `cargo test --frozen --test board -- team` for offline examples. Four durations of 1, 3, 5 and 11 seconds and an unfinished stage give a median of 4 seconds with 4/5 coverage.
+
+## Check first-proposal approval
+
+Open **Overview** and use the same [complete UTC days](#compare-human-approved-tasks) as the approval count. The first-proposal rate is the number of initial proposals approved by a person divided by the number of initial proposals with a verified human decision. Each proposal belongs to the day of that decision. Expand **Daily values and decisions** in either period to inspect the daily fractions and open the exact decisions in Production.
+
+For each project, repository and issue, the board checks the recorded sequence of attempts before filtering by date. A failed check before a proposal is ready cannot become the first proposal. A change of scope on the same issue keeps the original first proposal. A later approval can count as a [human-approved task](#compare-human-approved-tasks) even if the first proposal needed changes. It never replaces that first result, even when the first decision falls outside the selected period.
+
+For example, three initial approvals, one request for changes and one refusal give 3/5 (60%). A later approval following the request leaves that fraction unchanged. With 2/5 (40%) in the previous period, the change is +20 percentage points. The board calculates the difference before rounding to one decimal place.
+
+Project exclusions cover tasks without a proposal, first proposals without a human decision and histories that need verification. The counters cover the whole project because excluded records can lack dates. An agent recommendation cannot count as a human decision. Missing order or conflicting evidence excludes the affected history and suppresses the change. A period without decisions has no rate. A verified refusal alone gives 0/1 (0%). The live inbox stays independent of the dates.
+
+Run `cargo test --frozen --test board -- first_proposal approvals:: inbox::` for offline checks with synthetic data.
