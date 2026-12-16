@@ -24,6 +24,7 @@ pub(super) struct Review {
     pub candidate: String,
     pub patch: String,
     pub response: Response,
+    pub delivery: Option<super::receipt::Delivery>,
 }
 
 pub(super) enum Response {
@@ -33,7 +34,7 @@ pub(super) enum Response {
 }
 
 // A copied directory can have the same ID and report. Bind this local run as well.
-fn proof(root: &Path, id: &str, choice: &str, text: &str) -> io::Result<String> {
+pub(super) fn proof(root: &Path, id: &str, choice: &str, text: &str) -> io::Result<String> {
     let dir = run_dir(root, id)?.symlink_metadata()?;
     let binding = format!("{} {} {id} review {choice}\n{text}", dir.dev(), dir.ino());
     project::sha256(binding.as_bytes())
@@ -143,6 +144,7 @@ pub(super) fn review(
             .and_then(timestamp),
         candidate: field(text, "candidate_sha256").ok()?.into(),
         patch: field(text, "patch_sha256").ok()?.into(),
+        delivery: super::receipt::read(root, id, text),
         response: response(root, id, text, verified).unwrap_or(Response::Invalid),
     })
 }

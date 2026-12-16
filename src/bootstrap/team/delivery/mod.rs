@@ -369,7 +369,24 @@ fn publish(root: &Path, id: &str, approval: &str) -> io::Result<String> {
     let branch = format!("feat/{}-factory-{}", issue.number, &approval[..12]);
     let sha = commit(root, &issue, &proposal)?;
     send(root, &issue, &branch, &sha)?;
-    draft(root, &issue, &branch, &report)
+    record_draft(root, id, &issue, &branch, &report)
+}
+
+fn record_draft(
+    root: &Path,
+    id: &str,
+    issue: &Issue,
+    branch: &str,
+    report: &str,
+) -> io::Result<String> {
+    let receipt = super::board::receipt::pushed(root, id, report).map_err(|_| {
+        Error::other(format!("Push concluído em {branch}. Falhou o registo local. Confirme a branch no GitHub antes de continuar."))
+    })?;
+    let url = draft(root, issue, branch, report)?;
+    super::board::receipt::created(root, id, report, receipt, &url).map_err(|_| {
+        Error::other(format!("Push concluído em {branch}. PR sem confirmação local. Verifique o GitHub antes de continuar."))
+    })?;
+    Ok(url)
 }
 
 #[cfg(test)]

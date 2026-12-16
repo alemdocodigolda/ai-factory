@@ -4,6 +4,7 @@ mod history;
 mod metrics;
 mod progress;
 mod queue;
+pub(super) mod receipt;
 mod report;
 mod view;
 
