@@ -82,18 +82,19 @@ fn manual<'a>(
 ) -> io::Result<(&'a Path, Job<'a>)> {
     let request = super::super::parse(cmd).ok_or(Error::other("run_options"))?;
     let root = request.root;
-    let resolved = match request.goal {
-        Goal::Text(text) => {
-            require(file.is_none(), "unexpected_issue")?;
-            (text.to_owned(), None)
-        }
-        Goal::Issue(n) => {
-            let item = issue(root, n, file)?;
+    let profile = request.profile;
+    let resolve = |goal: &Goal<'_>| match (goal, file) {
+        (Goal::Text(_), None) => goal.resolve(root),
+        (Goal::Local(id), None) => super::super::local_task::input(root, profile, id)
+            .map(|(goal, evidence)| (goal, Some(evidence))),
+        (Goal::Issue(n), _) => {
+            let item = issue(root, *n, file)?;
             let evidence = item.evidence()?;
-            (item.goal, Some(evidence))
+            Ok((item.goal, Some(evidence)))
         }
+        _ => Err(Error::other("unexpected_issue")),
     };
-    let run = request.prepare(|_| Ok(resolved), None, Profile::check)?;
+    let run = request.prepare(resolve, None, Profile::check)?;
     Ok((root, Job::Run(run, None, protected)))
 }
 

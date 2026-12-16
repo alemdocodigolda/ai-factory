@@ -32,6 +32,8 @@
 
 - Added `factory task check` for private, numbered tasks in local Git projects. The offline review links a stable task ID to its contents, checkout, profile and HEAD without invoking workers or a remote.
 
+- Added supervised `preview` and `select` for `run --accept` with a private Git task. The proposal records local evidence, keeps the acceptance case out of worker requests and stops if the task changes.
+
 - Added `factory preview` to check a stage, data destinations, model choices and call limits offline. The review digest grants no permission to run.
 
 - Added `factory recommend model` to compare two eligible model configurations by cost per verified success or median duration. Trials now record their start time for the 30-day evidence window. Existing comparisons remain readable.

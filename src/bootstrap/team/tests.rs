@@ -475,6 +475,35 @@ fn invalid_team_never_creates_a_run() {
 }
 
 #[test]
+fn local_task_records_cannot_become_issues_or_pilot_runs() {
+    let dir = Temp::new().unwrap();
+    let id = "factory.Example123";
+    fs::create_dir_all(dir.path.join(".factory").join(id)).unwrap();
+    let head = "b".repeat(40);
+    let common = format!(
+        "local_task=local:81\nbase_sha256={}\nstate=failed\n",
+        "a".repeat(64)
+    );
+    let local = format!("profile=Rust\n{common}");
+    let issue = format!("issue=81\nrepository=team/tool\nrevision={head}\nbranch=main\n{local}");
+    let pilot = format!("task=factory version\n{common}");
+    for report in [&local, &issue, &pilot] {
+        assert_eq!(board::task_key(report, id), (id.into(), None));
+        let other = "factory.Other12345";
+        assert_eq!(board::task_key(report, other), (other.into(), None));
+    }
+    let profile = |report: &str| board::completed_profile(report, std::time::SystemTime::now());
+    assert_eq!(profile(&local).unwrap(), "Rust");
+    let refusal = board::allows_delivery(&dir.path, id, &local).unwrap_err();
+    assert!(refusal.to_string().contains("local"));
+    for report in [&issue, &pilot] {
+        assert!(profile(report).is_err());
+        assert!(board::issue_revision(report).is_none());
+        assert!(board::allows_delivery(&dir.path, id, report).is_err());
+    }
+}
+
+#[test]
 fn team_requires_one_goal_and_exact_operator_flags() {
     let dir = Temp::new().unwrap();
     let mut args = fixture(&dir.path.join("root"));
@@ -483,7 +512,11 @@ fn team_requires_one_goal_and_exact_operator_flags() {
         assert!(parse(&args).is_none());
         args[i] = saved;
     }
-    args.pop();
+    args[8] = "--local-task".into();
+    assert!(parse(&args).is_none());
+    args.push("81".into());
+    assert!(matches!(parse(&args).unwrap().goal, Goal::Local("81")));
+    args.truncate(8);
     args.extend(["--issue".into(), "1".into()]);
     assert!(matches!(parse(&args).unwrap().goal, Goal::Issue(1)));
 }

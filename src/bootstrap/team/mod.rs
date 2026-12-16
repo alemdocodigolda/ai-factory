@@ -66,12 +66,14 @@ const MAX_GOAL_BYTES: usize = 2000;
 enum Goal<'a> {
     Text(&'a str),
     Issue(i32),
+    Local(&'a str),
 }
 
 impl Goal<'_> {
     fn resolve(&self, root: &Path) -> io::Result<(String, Option<String>)> {
         match self {
             Self::Text(text) => Ok((text.to_string(), None)),
+            Self::Local(_) => Err(stops::APPROVAL.error()),
             Self::Issue(number) => {
                 let issue = github::read(root, *number)?;
                 let evidence = issue.evidence()?;
@@ -88,8 +90,13 @@ fn goal<'a>(others: &'a [OsString], last: &'a OsString) -> Option<(&'a [OsString
     {
         return Some((files, Goal::Issue(github::number(value)?)));
     }
+    if let [files @ .., flag] = others
+        && flag == "--local-task"
+    {
+        return Some((files, Goal::Local(value)));
+    }
     let text = value.trim();
-    (text != "--issue" && (1..=MAX_GOAL_BYTES).contains(&text.len()))
+    (!matches!(text, "--issue" | "--local-task") && (1..=MAX_GOAL_BYTES).contains(&text.len()))
         .then_some((others, Goal::Text(text)))
 }
 
@@ -194,6 +201,14 @@ impl<'a> Request<'a> {
         let test = project::regular(self.test)?;
         let base = self.profile.snapshot(self.root)?;
         let selected = scope::select(&base, &self.files).map_err(|_| stops::SCOPE.error())?;
+        let endings = ['\r', '\n'];
+        if matches!(self.goal, Goal::Local(_))
+            && selected
+                .values()
+                .any(|source| source.trim_end_matches(endings) == test.trim_end_matches(endings))
+        {
+            return Err(stops::SCOPE.error());
+        }
         let (goal, evidence) = resolve(&self.goal)?;
         Ok(Run {
             root: self.root,
@@ -274,6 +289,11 @@ impl Run<'_> {
     }
 
     fn verify(&self, path: &Path, files: &Files) -> io::Result<()> {
+        if path == self.root
+            && let Some(text) = self.evidence.as_deref().filter(|s| local_task::marked(s))
+        {
+            local_task::current(path, self.profile, text).map_err(|_| stops::APPROVAL.error())?;
+        }
         if self.profile.snapshot(path)? != *files {
             return Err(Error::other("O código mudou durante a avaliação"));
         }
