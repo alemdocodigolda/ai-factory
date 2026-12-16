@@ -688,3 +688,17 @@ The board groups local runs by case-insensitive repository and issue number with
 Coverage counts usable local decision histories over all histories with a recorded decision or evidence to inspect. A missing date, a stale receipt, an incomplete proposal or dates in the wrong order can hide the first approval. The board excludes that history and withholds the change. Without usable decisions the figure is unavailable. A verified refusal alone yields zero. File modification times never supply dates. The board cannot detect a history removed in full or recover decisions from GitHub.
 
 Run `cargo test --frozen --bin factory --test board -- approvals periods` for offline examples of UTC boundaries, repeated approvals, incomplete evidence and refresh.
+
+## Inspect activity by role
+
+Open **Team** on the [project board](../README.md#follow-local-tasks). The full template lists seven possible roles. Each card separates the template name and adapter from the most recent dated observation. A two-person team leaves other roles visible with unknown availability. A single-run board omits Team.
+
+Expand a role to see all observed stages, newest start sequence first. Two tasks using the same role have separate entries. A recorded end shows completion or a stop. A pending local decision marks the task as waiting for human review. An unfinished stage leaves activity unknown, however recent its start. The board never polls workers or infers availability from a dispatch.
+
+The board uses the adapter in the stage trace. It displays the worker name when the report records a matching dispatch, assignment and provider. For planning and test generation, it checks the exact trace against a unique private selection record and its usage and output evidence. Missing, invalid or ambiguous names appear as unknown. Keep saved HTML private and use technical worker names without personal data.
+
+Select **View in Production** to open the corresponding task and stage. Press Escape or close the dialog to return to the same role. A stage without a verified task link has no button. In watch mode an open role in Team pauses automatic refresh.
+
+Choose 7 or 30 complete UTC days. Both Team and Overview keep that choice. Only the duration table in Team changes. The table groups dated stage starts by role and phase, separating QA generation from QA review. A shared plan contributes once. Coverage shows measured durations over started stages. Skipped stages are excluded. An unfinished stage adds no duration. A measured zero appears as **0 ms** and a missing median as **—**. Production keeps its detailed means.
+
+Run `cargo test --frozen --test board -- team` for offline examples. Four durations of 1, 3, 5 and 11 seconds and an unfinished stage give a median of 4 seconds with 4/5 coverage.

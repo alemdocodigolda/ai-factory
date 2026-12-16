@@ -9,7 +9,51 @@ use super::super::{
     stages::usage::amount,
 };
 use selection::{Costs, Sample};
-use std::{ffi::OsString, io, path::Path, process::ExitCode};
+use std::{collections::BTreeMap, ffi::OsString, io, path::Path, process::ExitCode};
+
+// Only a unique, verified selection can identify a worker during preparation.
+// A direct plan or QA trace records the adapter alone.
+pub(super) fn preparation_names(
+    root: &Path,
+    mut traces: BTreeMap<String, &mut BTreeMap<String, String>>,
+) {
+    let Ok(files) = std::fs::read_dir(root.join(".factory")) else {
+        return;
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for file in files.flatten() {
+        let file = file.file_name();
+        let Some(key) = file
+            .to_str()
+            .and_then(|f| f.strip_prefix("selection-")?.strip_suffix(".tsv"))
+        else {
+            continue;
+        };
+        let Ok(text) = selection::record(root, key) else {
+            continue;
+        };
+        let Some(names) = field(&text, "trace")
+            .ok()
+            .and_then(|header| traces.get_mut(header))
+        else {
+            continue;
+        };
+        let Ok(s) = selection::read(root, key, &text) else {
+            continue;
+        };
+        if !seen.insert(s.id.to_owned()) {
+            names.clear();
+            continue;
+        }
+        names.extend(
+            s.team
+                .iter()
+                .take(s.costs.calls)
+                .filter(|m| super::super::scope::valid_name(m.name))
+                .map(|m| (m.role.to_owned(), m.name.to_owned())),
+        );
+    }
+}
 
 struct ResultCheck {
     state: &'static str,

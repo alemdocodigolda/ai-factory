@@ -106,10 +106,9 @@ impl Entry {
             .as_deref()
             .filter(|_| self.phase == "qa" || self.approval.is_some())
             .unwrap_or(&self.id);
-        let mut stamps = self.events.stamps[1..].iter();
         let mut output = String::new();
-        for (i, row) in self.record.rows.iter().enumerate() {
-            let dates = interval(&mut stamps, row);
+        for (i, (row, stamps)) in self.timed().enumerate() {
+            let dates = interval(stamps);
             let adapter = if row.adapter == "-" {
                 String::new()
             } else {
@@ -117,7 +116,9 @@ impl Entry {
             };
             let next = self.next(row, i + 1 == self.record.rows.len(), t);
             output += &format!(
-                r#"<details class="step"><summary>{}{adapter}</summary><p>{} · <code>{reference}</code></p><p>{dates}</p><p>{next}</p></details>"#,
+                r#"<details class="step"><summary id="stage-{}-{}">{}{adapter}</summary><p>{} · <code>{reference}</code></p><p>{dates}</p><p>{next}</p></details>"#,
+                self.id,
+                row.label(),
                 stage(row, t),
                 t("Entrada", "Input")
             );
@@ -255,6 +256,7 @@ impl Timeline {
     pub(in super::super) fn paths(
         &self,
         tasks: &[Vec<Attempt>],
+        links: &mut BTreeMap<String, Option<i32>>,
         t: Label,
     ) -> BTreeMap<String, String> {
         let runs: BTreeMap<_, _> = tasks.iter().flatten().map(|r| (r.id.as_str(), r)).collect();
@@ -269,6 +271,7 @@ impl Timeline {
                 "plan" => entry.prepared.as_ref().map(|p| {
                     (
                         p.key.as_str(),
+                        Some(p.issue),
                         t("Plano", "Plan"),
                         self.plan_result(entry, t),
                     )
@@ -282,17 +285,19 @@ impl Timeline {
                         } else {
                             String::new()
                         };
-                        (plan.key.as_str(), "QA", hint)
+                        (plan.key.as_str(), Some(plan.issue), "QA", hint)
                     }),
                 _ => runs.get(entry.id.as_str()).map(|r| {
                     (
                         r.key.as_str(),
+                        r.issue,
                         t("Execução", "Run"),
                         self.run_result(entry, r, t),
                     )
                 }),
             };
-            if let Some((key, label, result)) = item {
+            if let Some((key, issue, label, result)) = item {
+                links.insert(entry.id.clone(), issue);
                 let steps = entry.steps(t);
                 let id = &entry.id;
                 let path = paths.entry(key.to_owned()).or_insert_with(|| {

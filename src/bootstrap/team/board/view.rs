@@ -511,6 +511,7 @@ fn card(runs: &[Attempt], title: &str, path: &str, gate: Option<&Gate>, t: Label
 struct Layout {
     cards: Vec<(Position, String)>,
     inbox: String,
+    links: std::collections::BTreeMap<String, Option<i32>>,
 }
 
 impl Layout {
@@ -525,8 +526,8 @@ impl Layout {
     }
 
     fn build(board: &Board, metrics: &super::metrics::Summary, t: Label) -> Self {
-        let paths = metrics.history.paths(&board.tasks, t);
         let mut layout = Self::default();
+        let paths = metrics.history.paths(&board.tasks, &mut layout.links, t);
         for runs in &board.tasks {
             let run = &runs[0];
             let title = match run.issue {
@@ -625,13 +626,19 @@ pub(super) fn render(
         )
     };
     let insights = metrics.html(board.tasks.len(), t);
-    let (history, results) = if metrics.progress.is_some() {
+    let now = crate::bootstrap::utc_ms();
+    let (history, results, team_tab, team) = if metrics.progress.is_some() {
         (
             metrics.history.html(t),
-            super::period::overview(&board, t, crate::bootstrap::utc_ms()),
+            super::period::overview(&board, t, now),
+            format!(
+                r#"<button role="tab" id="team-tab" aria-controls="team" aria-selected="false" tabindex="-1">{}</button>"#,
+                t("Equipa", "Team")
+            ),
+            metrics.history.team(&board, &layout.links, t, now),
         )
     } else {
-        (String::new(), String::new())
+        Default::default()
     };
     let progress = metrics
         .progress
@@ -647,12 +654,12 @@ pub(super) fn render(
 <div role="tablist" aria-label="{}">
 <button role="tab" id="production-tab" aria-controls="production" aria-selected="true">{}</button>
 <button role="tab" id="overview-tab" aria-controls="overview" aria-selected="false" tabindex="-1">{} <b>{pending}</b></button>
-</div>
+{team_tab}</div>
 <div class="top"><div><h1>{title}</h1><p>{summary}</p>
 <p class="counts"><span>{} <b>{pending}</b></span><span>{} <b>{stopped}</b></span><span>{} <b>{inspect}</b></span></p>
 </div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
 <div id="overview" role="tabpanel" aria-labelledby="overview-tab" hidden>{results}<h2 class="production">{}</h2>{}<p class="empty">{}</p></div>
-<div id="production" role="tabpanel" aria-labelledby="production-tab">{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div></div><footer>{}</footer></main>
+{team}<div id="production" role="tabpanel" aria-labelledby="production-tab">{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div></div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         progress::STYLE,
         t("Vistas", "Views"),
@@ -689,50 +696,56 @@ for (const item of document.querySelectorAll('article')) {
   item.querySelector('.card').onclick = () => item.querySelector('dialog').showModal()
 }
 const focusButton = document.querySelector('#focus')
-const tabs = document.querySelectorAll('[role=tab]')
-const period = document.querySelector('#period')
+const tabs = [...document.querySelectorAll('[role=tab]')]
+const periods = document.querySelectorAll('.period select')
 function applyView() {
-  if (period) {
-    period.value = location.hash.includes('-30-') ? '30' : '7'
-    for (const panel of document.querySelectorAll('[data-period]')) panel.hidden = panel.dataset.period !== period.value
-  }
-  const overview = location.hash.startsWith('#overview')
+  const days = location.hash.includes('-30-') ? '30' : '7'
+  for (const select of periods) select.value = days
+  for (const panel of document.querySelectorAll('[data-period]')) panel.hidden = panel.dataset.period !== days
+  const current = tabs.find(tab => location.hash.startsWith('#' + tab.getAttribute('aria-controls'))) ?? tabs[0]
   const active = location.hash.endsWith('focus-only')
   document.body.classList.toggle('focus',active)
-  focusButton.hidden = overview
+  focusButton.hidden = current !== tabs[0]
   focusButton.setAttribute('aria-pressed',String(active))
   for (const tab of tabs) {
-    const id = tab.getAttribute('aria-controls')
-    const selected = (id === 'overview') === overview
-    document.getElementById(id).hidden = !selected
+    const selected = tab === current
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !selected
     tab.setAttribute('aria-selected',String(selected))
     tab.tabIndex = selected ? 0 : -1
   }
 }
-function selectTab(overview, focus = document.body.classList.contains('focus')) {
-  const range = period?.value === '30' ? '-30' : ''
-  location.hash = (overview ? 'overview' : 'production') + range + (focus ? '-focus-only' : '-view')
+function selectTab(id, focus = document.body.classList.contains('focus'), days = periods[0]?.value) {
+  location.hash = id + (days === '30' ? '-30' : '') + (focus ? '-focus-only' : '-view')
   applyView()
 }
-if (period) period.onchange = () => selectTab(true)
+for (const select of periods) select.onchange = () => selectTab(select.closest('[role=tabpanel]').id, undefined, select.value)
 for (const tab of tabs) {
-  tab.onclick = () => selectTab(tab === tabs[1])
+  tab.onclick = () => selectTab(tab.getAttribute('aria-controls'))
   tab.onkeydown = event => {
     if (!['ArrowRight','ArrowLeft','Home','End'].includes(event.key)) return
     event.preventDefault()
-    const to = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : Number(tab === tabs[0])
+    const offset = event.key === 'ArrowRight' ? 1 : -1
+    const to = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length-1 : (tabs.indexOf(tab)+offset+tabs.length)%tabs.length
     tabs[to].click()
     tabs[to].focus()
   }
 }
-for (const button of document.querySelectorAll('#overview button[aria-controls]')) {
+for (const button of document.querySelectorAll('#overview button[aria-controls],#team button[aria-controls]')) {
   button.onclick = () => {
     const target = document.getElementById(button.getAttribute('aria-controls'))
     const dialog = target.closest('dialog')
-    selectTab(false, button.closest('[data-gate]') && document.body.classList.contains('focus'))
+    const focus = document.body.classList.contains('focus')
+    selectTab('production', button.closest('[data-gate]') && focus)
     dialog.closest('article').querySelector('.card').focus()
+    if (button.closest('#team')) {
+      target.closest('details').open = true
+      dialog.addEventListener('close', () => {
+        selectTab('team',focus)
+        button.focus()
+      }, {once:true})
+    }
     dialog.showModal()
-    if (target.hasAttribute('tabindex')) {
+    if (target.matches('[tabindex],summary')) {
       target.focus()
       target.scrollIntoView({block:'center'})
     }
@@ -748,12 +761,12 @@ for (const time of document.querySelectorAll('[data-wait]')) {
   const elapsed = days ? days+' d' : minutes >= 60 ? Math.floor(minutes/60)+' h' : minutes ? minutes+' min' : '< 1 min'
   time.textContent = minutes < 0 ? (en ? 'Wait unknown' : 'Espera desconhecida') : (en ? 'Wait · ' : 'Em espera há ')+elapsed
 }
-focusButton.onclick = () => selectTab(false, !document.body.classList.contains('focus'))
+focusButton.onclick = () => selectTab('production', !document.body.classList.contains('focus'))
 window.onhashchange = applyView
 applyView()
 if (document.body.dataset.watch === 'true') {
   setInterval(() => {
-    if (!document.hidden && !document.querySelector('dialog[open],.evolution[open],.timeline[open],#overview:not([hidden]) [data-period]:not([hidden]) .evidence[open]')) location.reload()
+    if (!document.hidden && !document.querySelector('dialog[open],#team:not([hidden]) details[open],.evolution[open],.timeline[open],#overview:not([hidden]) [data-period]:not([hidden]) .evidence[open]')) location.reload()
   }, 5000)
 }
 "#;
@@ -820,7 +833,25 @@ article~.empty,.request~.empty{display:none}
 @media(max-width:1350px){[data-period="30"] .bars{grid-template-columns:repeat(15,minmax(0,1fr))}}
 @media(max-width:820px){.series{grid-template-columns:1fr}}
 @media(max-width:440px){[data-period="30"] .bars{grid-template-columns:repeat(10,minmax(0,1fr))}}
-[role=tablist]{display:flex;gap:22px;border-bottom:1px solid #dce3df}
+#team>p{font-size:14px;color:#455f58}
+.roster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:16px 0 24px;align-items:start}
+[data-role]{background:white;padding:16px;border:1px solid #dce3df;border-radius:12px;overflow-wrap:anywhere;font-size:14px;color:#455f58}
+[data-role] strong{font-size:17px;color:#152f2b}
+[data-role] span,[data-role] time{display:block;font-size:13px}
+[data-role] strong+span{margin:2px 0 12px}
+[data-role] summary{cursor:pointer}
+[data-role] summary b{color:#075c47}
+[data-role] ul{list-style:none;padding:0;margin:0}
+[data-role] time{float:none}
+[data-role] li{padding-left:0;margin-bottom:0;border-top:1px solid #dce3df;margin-top:12px;padding-top:12px}
+[data-role] button{padding:7px 10px;background:#16342f;color:white;font-weight:600;text-align:left}
+[data-role] code{margin:7px 0}
+.durations{overflow-x:auto}
+.durations table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:12px 0}
+.durations th,.durations td{padding:9px 5px;text-align:right;border-bottom:1px solid #e3e7e5}
+.durations th:first-child{text-align:left}
+[id^=stage-]:focus{outline:2px solid #087156;outline-offset:3px}
+[role=tablist]{display:flex;flex-wrap:wrap;gap:0 clamp(5px,2vw,22px);border-bottom:1px solid #dce3df}
 [role=tab]{padding:15px 4px 12px;border:0;border-bottom:3px solid transparent;color:#536660;background:none;border-radius:0;font-weight:600}
 [role=tab][aria-selected=true]{border-bottom-color:#087156;color:#075c47}
 [role=tab] b{padding:2px 7px;background:#ffedd2;color:#854605;font-size:12px;border-radius:6px;margin-left:4px}

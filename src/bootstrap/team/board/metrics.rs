@@ -217,7 +217,7 @@ impl Summary {
     }
 }
 
-fn table(labels: &[&str], rows: &str) -> String {
+pub(super) fn table(labels: &[&str], rows: &str) -> String {
     let headers: String = labels.iter().map(|h| format!("<th>{h}</th>")).collect();
     format!("<div><table><thead><tr>{headers}</tr></thead><tbody>{rows}</tbody></table></div>")
 }

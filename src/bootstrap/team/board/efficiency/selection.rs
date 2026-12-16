@@ -33,6 +33,7 @@ pub(super) fn record(root: &Path, key: &str) -> io::Result<String> {
 #[derive(PartialEq)]
 pub(super) struct Assignment<'a> {
     pub role: &'a str,
+    pub name: &'a str,
     pub adapter: &'a str,
     pub model: &'a str,
     binding: &'a str,
@@ -71,6 +72,7 @@ fn assignment(line: &str) -> io::Result<Assignment<'_>> {
     let binding = line.rsplitn(3, '\t').last().unwrap();
     Ok(Assignment {
         role,
+        name,
         adapter,
         model,
         binding,

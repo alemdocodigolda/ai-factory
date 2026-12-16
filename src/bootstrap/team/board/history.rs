@@ -1,5 +1,6 @@
 mod events;
 mod route;
+mod team;
 pub(super) mod view;
 
 use super::super::{
@@ -29,6 +30,7 @@ struct Entry {
     phase: &'static str,
     record: Record,
     events: Events,
+    names: BTreeMap<String, String>,
     issue: Option<i32>,
     prepared: Option<route::Preparation>,
     approval: Option<(String, String)>,
@@ -54,6 +56,7 @@ impl Entry {
             "Tarefa diferente",
         )?;
         self.issue = issue;
+        self.run_names(text);
         if project_view
             && let Some(plan) = &self.record.plan
             && verify_plan(root, plan, text).is_ok()
@@ -99,6 +102,7 @@ impl Timeline {
             phase,
             record,
             events,
+            names: BTreeMap::new(),
             issue: None,
             prepared: None,
             approval: None,

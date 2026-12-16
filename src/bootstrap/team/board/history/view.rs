@@ -33,20 +33,31 @@ pub(super) fn stage(row: &Stage, t: Label) -> String {
     format!(r#"<b aria-hidden="true">{icon}</b> {name} · {status}{elapsed}"#)
 }
 
-pub(super) fn interval(stamps: &mut std::slice::Iter<'_, (u64, u64)>, row: &Stage) -> String {
-    let start = date(*stamps.next().unwrap());
-    if row.elapsed_ms.is_some() {
-        format!("{start} → {}", date(*stamps.next().unwrap()))
-    } else {
-        start
+impl Entry {
+    // Events::stages already checked every begin/end or skip against this trace.
+    pub(super) fn timed(&self) -> impl Iterator<Item = (&Stage, &[(u64, u64)])> {
+        let mut stamps = &self.events.stamps[1..];
+        self.record.rows.iter().map(move |row| {
+            let (dates, rest) = stamps.split_at(1 + usize::from(row.elapsed_ms.is_some()));
+            stamps = rest;
+            (row, dates)
+        })
     }
 }
 
+pub(super) fn interval(stamps: &[(u64, u64)]) -> String {
+    stamps
+        .iter()
+        .copied()
+        .map(date)
+        .collect::<Vec<_>>()
+        .join(" → ")
+}
+
 fn stages(entry: &Entry, t: Label) -> String {
-    let mut stamps = entry.events.stamps[1..].iter();
     let mut html = String::new();
-    for row in &entry.record.rows {
-        let dates = interval(&mut stamps, row);
+    for (row, stamps) in entry.timed() {
+        let dates = interval(stamps);
         html += &format!(
             r#"<p data-outcome="{}">{}<span>{dates}</span></p>"#,
             row.outcome,

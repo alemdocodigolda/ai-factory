@@ -40,13 +40,17 @@ pub(super) fn project_guidance(note: &str) -> io::Result<String> {
     Ok(format!("{PREFIX}{note}\n"))
 }
 
+pub(super) fn valid_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+}
+
 fn member(row: &str, role: &'static Role) -> io::Result<Member> {
     let (binding, guidance) = guidance(row)?;
     let parts: Vec<_> = binding.split_ascii_whitespace().collect();
     let [_, name, id] = parts.as_slice() else {
         return Err(Error::other("Membro inválido"));
     };
-    if !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+    if !valid_name(name) {
         return Err(Error::other("Nome inválido"));
     }
     let adapter = AGENTS

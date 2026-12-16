@@ -41,7 +41,7 @@ pub(super) fn parse(text: &str, role: &str, w: &Worker) -> Option<Usage> {
     Some(Usage { tokens, cost })
 }
 
-pub(super) fn middle(mut data: Vec<u64>) -> Option<u128> {
+pub(in crate::bootstrap::team) fn middle(mut data: Vec<u64>) -> Option<u128> {
     if data.is_empty() {
         return None;
     }

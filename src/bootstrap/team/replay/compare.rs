@@ -13,6 +13,7 @@ use std::{
 
 mod input;
 mod metrics;
+pub(in crate::bootstrap::team) use metrics::middle;
 pub(in crate::bootstrap::team) mod models;
 mod revisions;
 pub(super) use revisions::assess;
