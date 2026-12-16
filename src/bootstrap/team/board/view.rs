@@ -155,10 +155,40 @@ fn review_events(run: &Attempt, latest: bool, t: Label) -> String {
             date(ms)
         ));
     }
-    if !latest && let Some(delivery) = &review.delivery {
-        events.push_str(&delivery_event(delivery, t));
+    if !latest {
+        events.push_str(&milestones(review, t));
     }
     events
+}
+
+fn milestones(review: &super::decision::Review, t: Label) -> String {
+    let Some(merge) = &review.integration else {
+        return review
+            .delivery
+            .as_ref()
+            .map(|event| delivery_event(event, t))
+            .unwrap_or_default();
+    };
+    let pr = if let Some(Delivery::Draft { url, number, ms }) = &review.delivery {
+        draft_link(url, *number, *ms, t)
+    } else {
+        String::new()
+    };
+    format!(
+        r#"{pr}<span class="integrated">{} · {} · {}<code>{}</code></span>"#,
+        t("Integrado", "Integrated"),
+        merge.branch,
+        super::history::view::utc(merge.ms),
+        merge.sha
+    )
+}
+
+fn draft_link(url: &str, number: i32, ms: u64, t: Label) -> String {
+    format!(
+        r#"<span class="delivery"><a href="{url}" target="_blank" rel="noopener noreferrer">PR #{number}</a> {} {}</span>"#,
+        t("criado em", "created on"),
+        super::history::view::utc(ms)
+    )
 }
 
 fn delivery_event(delivery: &Delivery, t: Label) -> String {
@@ -171,9 +201,8 @@ fn delivery_event(delivery: &Delivery, t: Label) -> String {
             )
         ),
         Delivery::Draft { url, number, ms } => format!(
-            r#"<span class="delivery"><a href="{url}" target="_blank" rel="noopener noreferrer">PR #{number}</a> {} {} · {}</span>"#,
-            t("criado em", "created on"),
-            super::history::view::utc(*ms),
+            "{}<span>{}</span>",
+            draft_link(url, *number, *ms, t),
             t(
                 "Rascunho · Integração por confirmar",
                 "Draft · Merge unconfirmed"
@@ -336,6 +365,16 @@ fn delivery_hint(delivery: &Delivery, t: Label) -> (&'static str, &'static str) 
 
 pub(super) fn presentation(run: &Attempt, t: Label) -> (&'static str, &'static str, &'static str) {
     let (state, label, next) = description(run.state, t);
+    if run.review.as_ref().is_some_and(|r| r.integration.is_some()) {
+        return (
+            state,
+            t("Integrado", "Integrated"),
+            t(
+                "Alteração confirmada no histórico local do destino.",
+                "Change confirmed in the local target history.",
+            ),
+        );
+    }
     if let Some(delivery) = run
         .review
         .as_ref()
@@ -394,8 +433,7 @@ fn details(
     let delivery = run
         .review
         .as_ref()
-        .and_then(|r| r.delivery.as_ref())
-        .map(|event| delivery_event(event, t))
+        .map(|review| milestones(review, t))
         .unwrap_or_default();
     let labels = [
         (t("Testes na base", "Base tests"), tests(run.base)),
@@ -886,6 +924,7 @@ ol{list-style:none;padding:0}
 li{border-left:2px solid var(--c);padding-left:12px;margin:16px 0}
 li time{float:right;font-size:13px}
 code,li span{display:block;margin-top:3px}
+.integrated{display:block;margin:10px 0;color:#116044;overflow-wrap:anywhere;line-height:1.55}
 .delivery{display:block;color:#36564b;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
 .delivery a{font-weight:700;color:#075c47;text-underline-offset:3px}
 .delivery time{font-size:13px}

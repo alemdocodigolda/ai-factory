@@ -3,6 +3,7 @@ mod decision;
 pub(in crate::bootstrap) mod efficiency;
 mod history;
 mod inbox;
+mod integration;
 mod metrics;
 mod period;
 mod progress;

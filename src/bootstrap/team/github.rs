@@ -30,6 +30,10 @@ impl Issue {
     }
 }
 
+pub(super) fn valid_revision(value: &str) -> bool {
+    value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub(super) fn number(value: &str) -> Option<i32> {
     let n: i32 = value.parse().ok()?;
     (n > 0 && n.to_string() == value).then_some(n)
@@ -147,6 +151,20 @@ pub(super) fn read(root: &Path, number: i32) -> io::Result<Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_full_git_revisions_can_identify_a_reviewed_change() {
+        assert!(super::valid_revision(&"a".repeat(40)));
+        for value in [
+            "HEAD",
+            "123",
+            &"f".repeat(39),
+            &"f".repeat(41),
+            &"z".repeat(40),
+        ] {
+            assert!(!super::valid_revision(value));
+        }
+    }
 
     #[test]
     fn only_a_single_github_origin_identifies_the_repository() {
