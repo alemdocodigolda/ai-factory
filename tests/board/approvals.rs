@@ -4,11 +4,11 @@ use std::{fs, os::unix::fs::MetadataExt, time::SystemTime};
 const DAY: u64 = 86_400_000;
 const EN: &[&str] = &["--lang", "en"];
 
-fn today() -> u64 {
+pub(super) fn today() -> u64 {
     SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() / 86400 * DAY
 }
 
-fn decide(p: &Project, id: &str, text: &str, choice: &str, ms: Option<u64>) {
+pub(super) fn decide(p: &Project, id: &str, text: &str, choice: &str, ms: Option<u64>) {
     let path = write(p, id, "report.txt", text);
     let dir = path.parent().unwrap().metadata().unwrap();
     let proof = |action: &str| {
@@ -29,7 +29,7 @@ fn decide(p: &Project, id: &str, text: &str, choice: &str, ms: Option<u64>) {
     }
 }
 
-fn period(page: &str, days: usize) -> &str {
+pub(super) fn period(page: &str, days: usize) -> &str {
     page.split_once(&format!("<section data-period=\"{days}\""))
         .unwrap()
         .1
