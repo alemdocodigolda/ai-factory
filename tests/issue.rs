@@ -19,6 +19,7 @@ fn team_usage_explains_the_two_goal_sources() {
 #[test]
 fn rejects_missing_or_malformed_issue_instead_of_dispatching_a_text_goal() {
     for suffix in [
+        vec![" "],
         vec!["--issue"],
         vec!["--issue", "0"],
         vec!["--issue", "+1"],

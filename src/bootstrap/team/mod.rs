@@ -7,6 +7,7 @@ pub(super) mod eligibility;
 mod evidence;
 pub mod feedback;
 mod github;
+pub mod local_task;
 pub(super) mod plan;
 pub(super) mod preview;
 mod quality;
@@ -60,6 +61,8 @@ struct Request<'a> {
     goal: Goal<'a>,
 }
 
+const MAX_GOAL_BYTES: usize = 2000;
+
 enum Goal<'a> {
     Text(&'a str),
     Issue(i32),
@@ -86,7 +89,8 @@ fn goal<'a>(others: &'a [OsString], last: &'a OsString) -> Option<(&'a [OsString
         return Some((files, Goal::Issue(github::number(value)?)));
     }
     let text = value.trim();
-    (text != "--issue" && (1..=2000).contains(&text.len())).then_some((others, Goal::Text(text)))
+    (text != "--issue" && (1..=MAX_GOAL_BYTES).contains(&text.len()))
+        .then_some((others, Goal::Text(text)))
 }
 
 fn parse(args: &[OsString]) -> Option<Request<'_>> {

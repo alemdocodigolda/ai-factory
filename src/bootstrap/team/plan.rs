@@ -1,6 +1,6 @@
 pub(super) mod qa;
 
-use super::{Config, Files, Member, Profile, dispatch, github, project, scope, stops};
+use super::{Config, Files, Member, Profile, dispatch, github, local_task, project, scope, stops};
 use std::{
     ffi::OsString,
     fs,
@@ -10,6 +10,12 @@ use std::{
 };
 
 pub fn plan(cmd: &str, args: &[OsString]) -> ExitCode {
+    if cmd == "task" {
+        return local_task::check(args).unwrap_or_else(|| {
+            eprintln!("{}", local_task::USAGE);
+            ExitCode::from(2)
+        });
+    }
     if cmd == "qa" {
         return qa::start(args, qa::Step::Generate);
     }
@@ -34,14 +40,9 @@ pub(super) fn options(args: &[OsString]) -> Option<(&Path, Profile, Config<'_>, 
     {
         return None;
     }
-    let profile = match profile.to_str()? {
-        "rust" => Profile::Rust,
-        "node" => Profile::Node,
-        _ => return None,
-    };
     Some((
         Path::new(root),
-        profile,
+        Profile::parse(profile.to_str()?)?,
         Config::parse(flag, config)?,
         github::number(number.to_str()?)?,
     ))
