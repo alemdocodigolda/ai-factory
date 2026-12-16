@@ -1,6 +1,6 @@
-use super::{Evidence, Group, Groups, Note, Trace, field, header, require, sha256};
+use super::{Evidence, Group, Groups, Note, Trace, View, field, header, inspect, require, sha256};
 use crate::bootstrap::team::scope;
-use std::{cmp::Reverse, io, process::ExitCode};
+use std::{cmp::Reverse, io, path::Path, process::ExitCode, time::SystemTime};
 
 pub(super) fn screen(text: &str, trace: Option<&Trace>, notes: &mut Vec<Note>) -> io::Result<()> {
     require(
@@ -63,6 +63,57 @@ fn action(group: &Group) -> &'static str {
     }
 }
 
+pub(in crate::bootstrap::team) struct Suggestion {
+    pub profile: String,
+    pub stage: &'static str,
+    pub criterion: String,
+    pub action: &'static str,
+    pub tasks: usize,
+    pub attempts: usize,
+    pub instruction: &'static str,
+    pub instruction_pt: &'static str,
+}
+
+#[derive(Default)]
+pub(in crate::bootstrap::team) struct Suggestions {
+    groups: Groups,
+    unresolved: Vec<String>,
+}
+
+impl Suggestions {
+    pub(in crate::bootstrap::team) fn observe(
+        &mut self,
+        root: &Path,
+        run: &str,
+        text: &str,
+        modified: SystemTime,
+    ) {
+        if inspect(root, run, text, modified, &mut self.groups, View::Board).is_err() {
+            self.unresolved.push(format!("unresolved run={run}"));
+        }
+    }
+
+    pub(in crate::bootstrap::team) fn finish(mut self) -> (Vec<Suggestion>, usize) {
+        let items = ranked(self.groups, &mut self.unresolved)
+            .into_iter()
+            .map(|(group, evidence)| {
+                let (instruction, instruction_pt) = instruction(&group);
+                Suggestion {
+                    action: action(&group),
+                    profile: group.profile,
+                    stage: group.stage,
+                    criterion: group.criterion,
+                    tasks: evidence.tasks.len(),
+                    attempts: evidence.attempts.len(),
+                    instruction,
+                    instruction_pt,
+                }
+            })
+            .collect();
+        (items, self.unresolved.len())
+    }
+}
+
 fn ranked(groups: Groups, unresolved: &mut Vec<String>) -> Vec<(Group, Evidence)> {
     for (group, evidence) in &groups {
         if group.kind == "unresolved" {
@@ -110,4 +161,38 @@ pub(super) fn report(
     }
     rows.extend(unresolved);
     Ok((rows.join("\n"), code))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bootstrap::process::Temp;
+    use std::fs;
+
+    #[test]
+    fn board_counts_a_busy_log_once_and_recovers_on_refresh() {
+        let root = Temp::new().unwrap();
+        let run = "factory.Example123";
+        let dir = root.path.join(".factory").join(run);
+        fs::create_dir_all(&dir).unwrap();
+        let text = format!(
+            "profile=Node\nbase_sha256={}\nstate=review_required\n",
+            "a".repeat(64)
+        );
+        fs::write(dir.join("report.txt"), &text).unwrap();
+        let file = super::super::super::journal(&dir.join("feedback.tsv"), true).unwrap();
+        let refresh = || {
+            let mut suggestions = Suggestions::default();
+            for _ in 0..2 {
+                suggestions.observe(&root.path, run, &text, SystemTime::now());
+            }
+            let (items, unresolved) = suggestions.finish();
+            assert!(items.is_empty());
+            unresolved
+        };
+        file.lock().unwrap();
+        assert_eq!(refresh(), 1);
+        drop(file);
+        assert_eq!(refresh(), 0);
+    }
 }

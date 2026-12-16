@@ -67,7 +67,7 @@ Run the board from a terminal after the debug build above. Open the printed HTML
 ./target/debug/factory board --project . --watch
 ```
 
-The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command checks for changes every two seconds. The page refreshes every five seconds while visible and pauses when a card is open.
+The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card or the progress panel is open.
 
 Without `--watch`, the command prints a self-contained HTML snapshot. To select a single run, pass its directory name from the CLI output. Replace the illustrative ID below. Keep saved pages private.
 
@@ -87,6 +87,16 @@ The newest report by modification time represents each repository and issue pair
 The board reads regular reports, optional decisions, stage traces and usage records up to 64 KiB each in local run and plan directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
 
 For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
+
+### Follow Factory progress
+
+Expand **Evolução da Factory** or **Factory progress** above the project metrics. The panel appears when the project has run reports. It shows the last eight verified attempts, newest report first by modification time. Open a card for its full history. A single-run view shows only that attempt's verified outcome and omits the project panel.
+
+- Verified attempts and tasks use the same evidence as [automatic feedback](docs/teams.md#inspect-automatic-feedback). Extra attempts are the difference between these counts. They can indicate rework. A second attempt on the same issue in the same repository adds one extra attempt. A run without an issue is its own task.
+- Failed checks exclude generic failures. Change requests include reviewer requests and human requests. Refusals include scope and approval controls and human declines. A verified human decision takes precedence in the recent list. Missing or contradictory evidence remains unresolved and does not change the card's original state.
+- Improvement proposals follow [the CLI ranking](docs/teams.md#prioritise-recurring-problems). Each row shows the action, stage, scope and a suggested instruction. Use `factory feedback --project . --improve` to inspect the references. The board cannot approve or activate a change.
+
+The project view reads private feedback journals up to 1 MiB to compute proposals. It excludes free text from the page. A busy or invalid journal leaves that run pending for proposals. This count can differ from unresolved automatic outcomes. A refresh checks the evidence again. Large journals can take longer to verify.
 
 ### Read the metrics
 

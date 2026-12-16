@@ -38,6 +38,11 @@ fn automatic_keeps_controls_visible_without_opening_a_problem() {
     assert_eq!(text.matches("signal=refused ").count(), 2);
     assert_eq!(p.improve(), "improve=none candidates=0\n");
     assert!(p.recurring().trim().is_empty());
+    let html = p.board(&[]);
+    history::evolution(&html, &[("changes", 1), ("refusals", 2), ("proposals", 0)]);
+    assert!(html.contains("Revisor pediu alterações"));
+    assert!(html.contains("Recusa de controlo"));
+    assert!(html.contains("Sem problemas recorrentes"));
 }
 
 #[test]
@@ -775,4 +780,55 @@ fn follow_up_missing_or_simulated_evidence_is_inconclusive_and_private() {
         assert!(result.stderr.is_empty());
     }
     assert_eq!(fs::read(p.report()).unwrap(), before);
+}
+
+#[test]
+fn board_keeps_ranked_proposals_project_wide_and_marks_pending_evidence() {
+    let p = Project::new();
+    for (run, issue) in [(ID, 1), (B, 2), (C, 3)] {
+        p.attempt(run, issue, None);
+        p.note(
+            run,
+            &INPUT
+                .replace("role=qa", "role=reviewer")
+                .replace("CA-01", "CA-02"),
+        );
+        if run != C {
+            p.note(run, INPUT);
+        }
+    }
+    let proposals = p.improve();
+    assert!(proposals.contains("priority=1 action=manual_review"));
+    assert!(proposals.contains("priority=2 action=qa_guidance"));
+    let html = p.board(&["--lang", "en"]);
+    assert!(html.contains("Factory progress"));
+    assert!(html.contains("Improvement proposals"));
+    history::evolution(&html, &[("proposals", 2), ("pending", 0)]);
+    let (manual, qa) = html.split_once(r#"data-action="qa_guidance""#).unwrap();
+    assert!(manual.contains("Manual review"));
+    assert!(qa.contains("QA guidance"));
+    assert!(
+        manual
+            .split_once(r#"data-action="manual_review""#)
+            .unwrap()
+            .1
+            .contains("CA-02")
+    );
+    assert!(qa.contains("CA-01"));
+    assert!(qa.contains("Write a test that fails when the required behavior is missing and passes when it is present."));
+
+    let single = p.board(&["--run", ID]);
+    assert!(!single.contains("data-action="));
+    assert!(!single.contains("CA-02"));
+
+    p.note(C, &INPUT.replace("role=qa\n", ""));
+    assert!(
+        p.summary("--improve", 1)
+            .contains(&format!("unresolved run={C}"))
+    );
+    let html = p.board(&[]);
+    history::evolution(&html, &[("proposals", 2), ("pending", 1)]);
+    assert!(html.contains("Propostas · dados parciais"));
+    assert!(html.contains("Histórico de propostas incompleto"));
+    assert!(html.contains("Orientação de QA") && html.contains("Revisão manual"));
 }

@@ -564,3 +564,97 @@ fn automatic_rejects_an_incomplete_or_contradictory_team_trace() {
         assert!(p.summary("--automatic", 1).contains("attempts=0"));
     }
 }
+
+impl Project {
+    pub(super) fn board(&self, args: &[&str]) -> String {
+        let out = Command::new(env!("CARGO_BIN_EXE_factory"))
+            .current_dir(&self.0)
+            .env("PATH", &self.0)
+            .args(["board", "--project", "."])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert!(out.stderr.is_empty());
+        let html = String::from_utf8(out.stdout).unwrap();
+        for secret in [
+            "PRIVATE_NOTE",
+            "Deadline of two seconds",
+            "PRIVATE/project",
+            "private/project",
+        ] {
+            assert!(!html.contains(secret));
+        }
+        html
+    }
+}
+
+pub(super) fn evolution(html: &str, counts: &[(&str, usize)]) {
+    let class = r#"class="evolution""#;
+    assert_eq!(html.matches(class).count(), 1);
+    let tag = html.split('>').find(|tag| tag.contains(class)).unwrap();
+    for (name, count) in counts {
+        assert!(tag.contains(&format!(r#"data-{name}="{count}""#)), "{tag}");
+    }
+}
+
+#[test]
+fn board_counts_verified_retries_and_excludes_copied_decisions() {
+    let p = Project::new();
+    planned(&p, ID, "Rust");
+    planned(&p, SECOND, "Rust");
+    decision(&p, ID, "changes");
+    decision(&p, SECOND, "decline");
+    let dirs = [ID, SECOND, PLAN].map(|id| p.0.join(".factory").join(id));
+    let before = dirs.each_ref().map(|dir| snapshot(dir));
+    let html = p.board(&[]);
+    assert_eq!(dirs.each_ref().map(|dir| snapshot(dir)), before);
+    assert_eq!(fs::read_dir(p.0.join(".factory")).unwrap().count(), 3);
+    assert!(html.contains("Evolução da Factory"));
+    evolution(
+        &html,
+        &[
+            ("verified", 2),
+            ("tasks", 1),
+            ("extra", 1),
+            ("checks", 0),
+            ("changes", 1),
+            ("refusals", 1),
+            ("unresolved", 0),
+        ],
+    );
+    assert_eq!(html.matches(r#"data-signal="review_required""#).count(), 2);
+    for human in ["changes", "decline"] {
+        assert_eq!(html.matches(&format!(r#"data-human="{human}""#)).count(), 1);
+    }
+
+    let single = p.board(&["--run", ID, "--lang", "en"]);
+    assert!(single.contains(r#"data-signal="review_required""#));
+    assert!(single.contains(r#"data-human="changes""#));
+    assert!(!single.contains(r#"class="evolution""#));
+    assert!(!single.contains("data-action="));
+
+    fs::copy(dirs[0].join("decision.txt"), dirs[1].join("decision.txt")).unwrap();
+    assert!(
+        p.summary("--automatic", 1)
+            .contains(&format!("unresolved run={SECOND}"))
+    );
+    let html = p.board(&[]);
+    evolution(
+        &html,
+        &[
+            ("verified", 1),
+            ("extra", 0),
+            ("changes", 1),
+            ("refusals", 0),
+            ("unresolved", 1),
+        ],
+    );
+    assert_eq!(html.matches(r#"data-human="changes""#).count(), 1);
+    assert!(!html.contains(r#"data-human="decline""#));
+    decision(&p, SECOND, "approve");
+    let updated = p.board(&["--lang", "en"]);
+    assert!(updated.contains("Approved by operator"));
+    assert!(updated.contains("Operator requested changes"));
+    evolution(&updated, &[("verified", 2), ("extra", 1), ("refusals", 0)]);
+}

@@ -456,6 +456,15 @@ fn watch_publishes_changes_privately_and_stops_on_enter() {
     )
     .unwrap();
     wait_for("data-state=\"failed\"");
+    fs::write(
+        project.join(".factory").join(ID).join("report.txt"),
+        format!("task=factory version\nagent=codex\nprovider=OpenAI\nbase_sha256={}\nbase_passed=5\nbase_satisfied=true\nautomatic_feedback=already_satisfied\nstate=already_satisfied\n", "a".repeat(64)),
+    )
+    .unwrap();
+    wait_for("data-verified=\"1\"");
+    let updated = fs::read_to_string(&page).unwrap();
+    assert!(updated.contains("data-signal=\"already_satisfied\""));
+    assert!(updated.contains("Atualização em pausa"));
     fs::rename(&project, workspace.0.join("old")).unwrap();
     symlink(workspace.0.join("old"), &project).unwrap();
     wait_for("Sem registos disponíveis");

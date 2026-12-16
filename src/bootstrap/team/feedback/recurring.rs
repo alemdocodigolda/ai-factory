@@ -1,5 +1,8 @@
 mod automatic;
 mod improve;
+pub(in crate::bootstrap::team) use automatic::{Outcome, outcome};
+pub(in crate::bootstrap::team) use improve::{Suggestion, Suggestions};
+
 use super::super::{
     board,
     evidence::profile,
@@ -298,6 +301,35 @@ fn evidence(
 enum View {
     Recurring,
     Improve,
+    Board,
+}
+
+fn board_notes(root: &Path, run: &str, text: &str) -> io::Result<Vec<Note>> {
+    // A watch refresh needs no report or project hashes without a journal.
+    let Some(file) = open_notes(&super::run_dir(root, run)?)? else {
+        super::check_report(text)?;
+        return Ok(Vec::new());
+    };
+    super::require_private(&file)?;
+    let (_, scope, _) = select(root, run, &sha256(text.as_bytes())?)?;
+    file.try_lock_shared()?;
+    let log = super::locked_log(&file, &scope)?;
+    drop(file); // Let writers proceed while we verify the copied observations.
+    current(&log, &scope)
+}
+
+fn observations(
+    root: &Path,
+    run: &str,
+    text: &str,
+    view: View,
+) -> io::Result<(Option<String>, Vec<Note>)> {
+    if view == View::Board {
+        return Ok((None, board_notes(root, run, text)?));
+    }
+    let hash = sha256(text.as_bytes())?;
+    let (dir, scope, _) = select(root, run, &hash)?;
+    Ok((Some(hash), notes(&dir, &scope)?))
 }
 
 fn inspect(
@@ -308,11 +340,9 @@ fn inspect(
     groups: &mut Groups,
     view: View,
 ) -> io::Result<()> {
-    let hash = sha256(text.as_bytes())?;
-    let (dir, scope, _) = select(root, run, &hash)?;
-    let mut notes = notes(&dir, &scope)?;
+    let (hash, mut notes) = observations(root, run, text, view)?;
     let (profile, trace) = evidence(root, run, text, modified)?;
-    let attempt = Attempt::new(run, text, profile, Some(hash))?;
+    let attempt = Attempt::new(run, text, profile, hash)?;
     if view != View::Recurring {
         improve::screen(text, trace.as_ref(), &mut notes)?;
     }

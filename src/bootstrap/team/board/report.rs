@@ -1,6 +1,7 @@
 use super::super::{
     delivery,
     evidence::{field, profile, read_report, valid_digest, validate_id},
+    feedback::recurring::{self, Outcome},
     github, quality, roles,
 };
 use crate::bootstrap::{Task, agent_ids, pilot_test_count};
@@ -33,6 +34,7 @@ fn checks(text: &str, profile: &str) -> Quality {
 }
 
 pub(super) struct Attempt {
+    pub outcome: Option<Outcome>,
     pub quality: Quality,
     pub review: Option<super::decision::Review>,
     pub id: String,
@@ -45,7 +47,7 @@ pub(super) struct Attempt {
     pub candidate: Option<usize>,
     pub acceptance: Option<bool>,
     pub elapsed: Option<u64>,
-    modified: SystemTime,
+    pub modified: SystemTime,
 }
 
 fn has(text: &str, prefix: &str) -> bool {
@@ -246,8 +248,12 @@ pub(super) fn pending(root: &Path, id: &str) -> io::Result<String> {
 }
 
 fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (String, Attempt) {
-    let (text, modified) =
-        read_report(root, id).unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
+    let report = read_report(root, id);
+    let missing = matches!(&report, Err(e) if e.kind() == io::ErrorKind::NotFound);
+    let (text, modified) = report.unwrap_or_else(|_| (String::new(), SystemTime::UNIX_EPOCH));
+    if !missing && let Some(progress) = &mut metrics.progress {
+        progress.observe(root, id, &text, modified);
+    }
     let (key, issue) = task_key(&text, id);
     let roles = history(&text);
     let profile = known_profile(&text);
@@ -265,6 +271,7 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
         _ => None,
     };
     let item = Attempt {
+        outcome: recurring::outcome(root, id, &text, modified).ok(),
         quality: checks(&text, profile),
         review,
         id: id.into(),
@@ -308,7 +315,10 @@ pub(super) fn tasks(
     }
     let ids = match filter {
         Some(id) => vec![id.to_owned()],
-        None => ids(root).unwrap_or_default(),
+        None => {
+            metrics.progress = Some(Default::default());
+            ids(root).unwrap_or_default()
+        }
     };
     let mut groups = BTreeMap::<String, Vec<Attempt>>::new();
     for id in ids {
