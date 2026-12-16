@@ -21,7 +21,7 @@ pub(super) struct Trace {
     clock: Option<clock::Clock>,
 }
 
-fn id(dir: &Path) -> io::Result<&str> {
+pub(super) fn id(dir: &Path) -> io::Result<&str> {
     let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or_default();
     validate_id(name)?;
     Ok(name)

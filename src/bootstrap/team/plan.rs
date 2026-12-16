@@ -133,6 +133,14 @@ impl Inputs {
         }
     }
 
+    fn plan_header(&self, dir: &Path) -> io::Result<String> {
+        let mut header = self.header()?;
+        if matches!(self.task, Task::Local { .. }) {
+            header.push_str(&format!("plan_id={}\n", super::stages::id(dir)?));
+        }
+        Ok(header)
+    }
+
     pub(super) fn verify(&self, root: &Path) -> io::Result<()> {
         let current = match &self.task {
             Task::Issue(issue) => Self::read(root, self.profile, issue.number)?.header()?,
@@ -244,7 +252,7 @@ fn save(
 ) -> io::Result<String> {
     let files = proposed_files(&inputs.base, answer)?;
     inputs.verify(root)?;
-    let mut plan = format!("{}criterion={criterion}\n", inputs.header()?);
+    let mut plan = format!("{}criterion={criterion}\n", inputs.plan_header(dir)?);
     for name in files {
         plan.push_str(&format!("file={name}\n"));
     }

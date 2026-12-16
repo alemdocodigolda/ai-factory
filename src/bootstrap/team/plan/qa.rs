@@ -100,7 +100,7 @@ impl Record {
         let task = field(&self.text, "local_task")?
             .strip_prefix("local:")
             .ok_or_else(|| stops::INVALID.error())?;
-        // The mandatory stage record binds the plan to its original directory.
+        // The reviewed attempt ID binds the plan to this directory. The trace proves both roles ran.
         let (text, _) = read_local(root, id, "stages-v1.tsv")?;
         let stages = reader::parse(&text, "plan", id)?;
         require(
@@ -148,9 +148,10 @@ impl Record {
     }
 
     pub(in crate::bootstrap::team) fn bind(&self, inputs: Inputs) -> io::Result<Plan> {
+        let dir = self.path.parent().ok_or_else(|| stops::INVALID.error())?;
         let body = self
             .text
-            .strip_prefix(&inputs.header()?)
+            .strip_prefix(&inputs.plan_header(dir)?)
             .ok_or(Error::other("A issue ou a base do plano mudou"))?;
         Plan::parse(inputs, body, self.digest.clone())
     }

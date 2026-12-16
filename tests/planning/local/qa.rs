@@ -304,3 +304,31 @@ fn changing_the_plan_during_the_qa_call_discards_the_response() {
     assert!(!dir.join("review.txt").exists() && !dir.join(TEST).exists());
     no_follow_up(&p, AFTER);
 }
+
+#[test]
+fn a_plan_copied_over_another_completed_attempt_cannot_authorise_qa() {
+    let (p, dir, approval) = plan("node", "src/a.mjs");
+    result(
+        p.cli()
+            .arg("plan")
+            .args(PLAN)
+            .env("CLAUDE", "APPROVE\nsrc/b.mjs"),
+        0,
+    );
+    let other = p
+        .plans()
+        .into_iter()
+        .find(|f| f.parent() != Some(&dir))
+        .unwrap();
+    let target = other.parent().unwrap();
+    fs::copy(dir.join("plan.txt"), &other).unwrap();
+    result(p.cli().arg("preview").args(options(target, &approval)), 1);
+    result(
+        p.stage("qa", FULL, target)
+            .args(["--approve", &approval])
+            .env("CODEX", format!("ACCEPTANCE\n{CASE}")),
+        1,
+    );
+    assert!(!target.join(TEST).exists() && !target.join("review.txt").exists());
+    no_follow_up(&p, &BEFORE.repeat(2));
+}
