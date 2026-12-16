@@ -90,7 +90,7 @@ Expand **Histórico do projeto** or **Project history** to follow a plan through
 
 The board reads regular reports, optional decisions, stage traces, dated history and usage records up to 64 KiB each in local run and plan directories. To verify a plan link it also checks the local plan, review and acceptance file under the same limit. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
 
-For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
+For a team proposal from a local task or a GitHub issue, the review card shows the revision and the local files to compare. For example, `Local · 81 · e0032d7bc394` identifies local task 81 and the first 12 characters of its task digest. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
 
 ### Follow Factory progress
 

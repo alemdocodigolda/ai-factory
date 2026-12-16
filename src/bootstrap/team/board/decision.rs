@@ -1,7 +1,8 @@
 use super::super::{
     delivery,
-    evidence::{field, read_local, require, run_dir},
+    evidence::{digest, field, read_local, require, run_dir},
     local_task, project,
+    stages::clock::project_id,
 };
 use super::{project_dir, report};
 use std::{
@@ -31,6 +32,12 @@ pub(super) enum Response {
 
 // A copied directory can have the same ID and report. Bind this local run as well.
 fn proof(root: &Path, id: &str, choice: &str, text: &str) -> io::Result<String> {
+    if local_task::marked(text) {
+        require(
+            field(text, "project_sha256")? == project_id(root)?,
+            "Projeto diferente",
+        )?;
+    }
     let dir = run_dir(root, id)?.symlink_metadata()?;
     let binding = format!("{} {} {id} review {choice}\n{text}", dir.dev(), dir.ino());
     project::sha256(binding.as_bytes())
@@ -92,17 +99,19 @@ pub(in super::super) fn issue_revision(text: &str) -> Option<&str> {
 }
 
 pub(in super::super) fn reviewed_revision(text: &str) -> Option<&str> {
-    let complete = [
-        "goal_sha256",
-        "base_sha256",
-        "candidate_sha256",
-        "patch_sha256",
-    ]
-    .iter()
-    .all(|key| report::digest(text, key))
+    let revision = if local_task::marked(text) {
+        local_task::identity(text)?;
+        field(text, "revision").ok()?
+    } else {
+        digest(text, "goal_sha256").ok()?;
+        issue_revision(text)?
+    };
+    let complete = ["base_sha256", "candidate_sha256", "patch_sha256"]
+        .iter()
+        .all(|key| report::digest(text, key))
         && text.lines().any(|line| line.starts_with("file=src/"))
         && !text.lines().any(|line| line.starts_with("task="));
-    issue_revision(text).filter(|_| complete)
+    complete.then_some(revision)
 }
 
 pub(super) fn review(root: &Path, id: &str, text: &str) -> Option<Review> {
