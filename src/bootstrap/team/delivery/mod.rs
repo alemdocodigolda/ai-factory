@@ -1,3 +1,5 @@
+mod local;
+
 use super::super::{Files, process::Temp};
 use super::{
     Profile,
@@ -13,37 +15,27 @@ use std::{
 };
 
 pub fn deliver(args: &[OsString]) -> ExitCode {
-    let [
-        project,
-        root,
-        run,
-        name,
-        approve,
-        digest,
-        commit,
-        push,
-        draft,
-    ] = args
-    else {
+    let [project, root, run, name, approve, digest, permissions @ ..] = args else {
         return ExitCode::from(2);
     };
-    if [project, run, approve, commit, push, draft].map(|s| s.to_str().unwrap_or_default())
-        != [
-            "--project",
-            "--run",
-            "--approve",
-            "--commit",
-            "--push",
-            "--draft-pr",
-        ]
+    if [project, run, approve].map(|s| s.to_str().unwrap_or_default())
+        != ["--project", "--run", "--approve"]
     {
         return ExitCode::from(2);
     }
+    let root = Path::new(root).components().as_path();
     let id = name.to_str().unwrap_or_default();
     let approval = digest.to_str().unwrap_or_default();
-    match publish(Path::new(root), id, approval) {
-        Ok(url) => {
-            println!("{url}");
+    let result = if permissions == ["--local-branch", "--commit"] {
+        local::save(root, id, approval)
+    } else if permissions == ["--commit", "--push", "--draft-pr"] {
+        publish(root, id, approval)
+    } else {
+        return ExitCode::from(2);
+    };
+    match result {
+        Ok(result) => {
+            println!("{result}");
             ExitCode::SUCCESS
         }
         Err(err) => {
@@ -261,19 +253,23 @@ fn destination(root: &Path, report: &str) -> io::Result<Issue> {
     Ok(issue)
 }
 
-fn commit(root: &Path, issue: &Issue, proposal: &Proposal) -> io::Result<String> {
+fn commit(
+    revision: &str,
+    message: &str,
+    proposal: &Proposal,
+    git: impl Fn() -> Command,
+) -> io::Result<String> {
     // Use a private index. Neither the user's staging area nor their branch moves.
     let temp = Temp::new()?;
     let index = |args: &[&str], input: &[u8]| {
         invoke(
-            Command::new("git")
-                .current_dir(root)
+            git()
                 .env("GIT_INDEX_FILE", temp.path.join("index"))
                 .args(args),
             input,
         )
     };
-    index(&["read-tree", &issue.revision], b"")?;
+    index(&["read-tree", revision], b"")?;
     index(
         &["apply", "--cached", "--whitespace=nowarn", "-"],
         proposal.patch.as_bytes(),
@@ -289,10 +285,7 @@ fn commit(root: &Path, issue: &Issue, proposal: &Proposal) -> io::Result<String>
         )?;
     }
     let tree = index(&["write-tree"], b"")?;
-    index(
-        &["commit-tree", &tree, "-p", &issue.revision],
-        format!("feat: apply reviewed proposal for #{}\n", issue.number).as_bytes(),
-    )
+    index(&["commit-tree", &tree, "-p", revision], message.as_bytes())
 }
 
 fn send(root: &Path, issue: &Issue, branch: &str, sha: &str) -> io::Result<()> {
@@ -381,7 +374,16 @@ fn publish(root: &Path, id: &str, approval: &str) -> io::Result<String> {
     let proposal = proposal(root, &dir, &report)?;
     let issue = destination(root, &report)?;
     let branch = format!("feat/{}-factory-{}", issue.number, &approval[..12]);
-    let sha = commit(root, &issue, &proposal)?;
+    let sha = commit(
+        &issue.revision,
+        &format!("feat: apply reviewed proposal for #{}\n", issue.number),
+        &proposal,
+        || {
+            let mut git = Command::new("git");
+            git.current_dir(root);
+            git
+        },
+    )?;
     send(root, &issue, &branch, &sha)?;
     draft(root, &issue, &branch, &report)
 }
