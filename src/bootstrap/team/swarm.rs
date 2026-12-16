@@ -1,4 +1,5 @@
 //! Explicit three-call exception. The coordinator alone schedules clients.
+mod reflect;
 mod request;
 
 use super::{
@@ -109,23 +110,29 @@ fn schedule(parallel: bool, send: impl Fn(usize, &str) -> Outcome + Sync) -> [Ou
     [a, b, synthesis]
 }
 
+fn current(root: &Path, record: &Path, same: bool) -> Result<(), &'static str> {
+    if !same
+        || !root
+            .join(".factory")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir())
+        || private_record(record).is_err()
+    {
+        return Err("ineligible");
+    }
+    match record.with_extension("cancel").symlink_metadata() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        _ => Err("cancelled"),
+    }
+}
+
 impl Swarm {
     fn current(&self, args: &[OsString], record: &Path) -> Result<(), &'static str> {
-        let fresh = request::prepare(args).map_err(|_| "ineligible")?;
-        if fresh.hash != self.hash
-            || !self
-                .root
-                .join(".factory")
-                .symlink_metadata()
-                .is_ok_and(|m| m.is_dir())
-            || private_record(record).is_err()
-        {
-            return Err("ineligible");
-        }
-        match record.with_extension("cancel").symlink_metadata() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            _ => Err("cancelled"),
-        }
+        current(
+            &self.root,
+            record,
+            request::prepare(args).is_ok_and(|fresh| fresh.hash == self.hash),
+        )
     }
 
     fn run(&self, args: &[OsString], hash: &str) -> io::Result<()> {
@@ -188,7 +195,16 @@ impl Swarm {
     }
 }
 
-pub(super) fn start(args: &[OsString], approval: Option<&str>) -> ExitCode {
+pub(super) fn optional(args: &[OsString], approval: Option<&str>) -> Option<ExitCode> {
+    let (stage, rest) = args.split_first()?;
+    match stage.to_str()? {
+        "reflect" => Some(reflect::start(rest, approval)),
+        "swarm" => Some(start(rest, approval)),
+        _ => None,
+    }
+}
+
+fn start(args: &[OsString], approval: Option<&str>) -> ExitCode {
     let Ok(swarm) = request::prepare(args) else {
         eprintln!("status=incomplete reason=invalid_swarm");
         return ExitCode::FAILURE;

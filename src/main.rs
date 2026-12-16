@@ -2,7 +2,7 @@ mod bootstrap;
 mod doctor;
 use std::{env, process::ExitCode};
 
-const SKILL_HELP: &str = "factory skills evidence --project <dir> (--attempt <id> [--plan <id>] | --selection <sha256>)\npreview / select [--skill <role=id>]... before --\n(factory preview | factory select --approve <sha256>) swarm --max-calls 3 --slots <1|2> --allow <routes> --limit <routes> [--attempt <id>] --share-notes <route> --project <dir> (--preset <default|full> | --team <file>) --read <path> <goal> --read <path> <goal>";
+const SKILL_HELP: &str = "factory skills evidence --project <dir> (--attempt <id> [--plan <id>] | --selection <sha256>)\npreview / select [--skill <role=id>]... before --\n(factory preview | factory select --approve <sha256>) swarm --max-calls 3 --slots <1|2> --allow <routes> --limit <routes> [--attempt <id>] --share-notes <route> --project <dir> (--preset <default|full> | --team <file>) --read <path> <goal> --read <path> <goal>\nfactory preview reflect --project <dir> --role <role> --skill <id> --case <case> --evidence <tsv> [--left <manifest> --right <manifest>]\n(factory preview | factory select --approve <sha256>) reflect --project <dir> --role <role> --skill <id> --case <case> --evidence <tsv> --max-calls 3 --slots 1 --allow <routes> --limit <routes> --share-proposal <review-route>";
 
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1).collect::<Vec<_>>().into_iter();

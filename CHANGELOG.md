@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory preview reflect` for one proposed skill revision from two reviewed tasks. It supports matched comparisons and an optional three-reviewer selection without changing active instructions.
+
 - Added `--skill <id>` to supervised model trials and matched comparisons. Factory reconstructs the approved inputs, identifies the changed adaptation and leaves incomplete comparisons inconclusive. Previous trials remain readable.
 
 - Added local project history to the Kanban. Team plans, QA retries and runs keep their recorded order after file timestamps change. The board identifies a uniquely verified QA attempt and labels missing dates or ambiguous links. Stage icons accompany the status labels, and narrow screens show one card per attempt.

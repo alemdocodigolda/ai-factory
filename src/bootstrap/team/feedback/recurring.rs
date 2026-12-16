@@ -1,5 +1,6 @@
 mod automatic;
 mod improve;
+pub(in crate::bootstrap::team) mod reflect;
 pub(in crate::bootstrap::team) use automatic::{Outcome, outcome};
 pub(in crate::bootstrap::team) use improve::{Suggestion, Suggestions};
 

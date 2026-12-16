@@ -394,6 +394,61 @@ review_factory_feedback --draft null --accept '<input-sha256>' '<review-sha256>'
 
 The input digest follows the catalogue format. The review digest also binds the exact bytes of both files to the feedback ID. Even a newline change requires a fresh review. Keep both files unchanged with the decision. Verify their current digests against the decision before any separate offline check. The decision stays outside the reusable files. It grants no execution or publication permission. These commands neither run the examples nor change the shared catalogue.
 
+## Propose a skill revision with Reflect
+
+Reflect is off by default. It proposes one addition to a portable instruction and leaves adoption to a human. It never searches the project for lessons, reads private chat histories, installs or enables instructions, or starts a comparison trial.
+
+### Select the observations
+
+Use [recurring feedback](teams.md#prioritise-recurring-problems) to identify a repeated problem. Check the [skill evidence](skills.md#check-a-team-attempt) for the role on each run. Keep only the observations you have reviewed and [linked to the same catalogue case](#review-an-observation) with `feedback --review … --link …`. A declined link, a superseded note, a draft case or missing evidence cannot stand in for that decision.
+
+Select at least two distinct tasks with a verifiable repository and issue number. Each must have a current report, the same profile, affected role and same recorded problem under the recurring feedback rules. The recorded expected and observed behaviours must differ. Retries count as further attempts of the same task. The local skill record must show that the named worker received the selected version and effective text on each run. This establishes dispatch and a proposed target for inspection. It cannot prove the instruction caused the problem.
+
+Create one private UTF-8 manifest for the selected observations. Give it mode `0600` and keep it outside version control. Use one tab-separated line per observation with the run ID, report SHA-256 and feedback ID. End it with a newline and keep it within 64 KiB. Omit instructions, comments, source, paths and feedback text. For example, from the Factory checkout, using the values you have reviewed and an unused filename:
+
+```sh
+project=/path/to/project
+evidence="$project/.factory/reflect-input.tsv"
+(
+  umask 077
+  set -C
+  printf '%s\t%s\t%s\n' "$run_a" "$report_a" "$note_a" "$run_b" "$report_b" "$note_b" > "$evidence"
+)
+set -- reflect --project "$project" --role reviewer --skill ponytail \
+  --case review-a --evidence "$evidence"
+./target/release/factory preview "$@"
+```
+
+This example needs two reviewed Rust observations for the reviewer linked to `review-a`. No client starts and no file is created by the preview. Check the target against `factory skills list`, `old_sha256`, the reason, the regression example and the single `addition`. The new text is the effective instruction, one newline and the addition, without a final newline. The catalogue version stays fixed. The proposed digest identifies the revised bytes. The proposal hash binds the target, reason, case, exact change and evidence digest. The evidence digest covers sorted, distinct lines with LF endings. Reordering or duplicating a row cannot revive a withdrawn proposal.
+
+### Compare without activation
+
+Use [matched trials for one skill](#compare-one-built-in-skill) from two separately reviewed builds. Keep the current build and role defaults fixed for inspection. The second experimental build must contain exactly the proposed effective instruction under the same catalogue format version. No Reflect command loads a new instruction for dispatch. Each trial has its own authorisation and resource limits.
+
+```sh
+./target/release/factory preview "$@" --left current.tsv --right proposed.tsv
+```
+
+The existing comparison checks the same worker, verified model, role, environment, case versions, repetitions and other inputs. Both sets must cover the proposed regression example. Include an independent check where possible. Inspect case results and process violations even when the command succeeds. Success means the evidence matches. A simulated gain cannot establish improvement in normal use. Missing, stale, swapped or unrelated evidence gives an inconclusive result. Keep the comparison and proposal for separate human review. Nothing is activated or published.
+
+### Ask three reviewers only with separate consent
+
+In the same shell, preview the optional review. Set the two permission lists independently. The default team uses Claude on Anthropic for all three sessions. This gives independent inputs, without claiming different models. Confirm the named recipient for the proposal before sharing it.
+
+```sh
+set -- "$@" --max-calls 3 --slots 1 --allow claude@Anthropic \
+  --limit claude@Anthropic --share-proposal claude@Anthropic
+./target/release/factory preview "$@"
+```
+
+Only `factory select --approve "$selection_sha256" "$@"` with that review selection can start clients. The local proposal digest alone cannot. Each session gets the public addition, role, version, instruction digests, reason with counts, regression case description and its own question. It receives neither raw notes, conversation history, task references, project source nor prior findings. Review the displayed fields before consenting. The three checks cover scope, regression evidence and privacy. They run in separate temporary directories in sequence. Use trusted executable clients. Each can consume quota and has the usual 180-second timeout. Cost is unknown.
+
+A refusal, invalid note, cancellation or loss of eligibility stops pending calls. Inspect the private `.factory/reflect-<selection_sha256>.tsv` in the project for each started call and final coverage. Only complete coverage produces three findings in the corresponding `.txt`. Verify its `summary_sha256` and read each note as untrusted advice. Keep the reservation to prevent reuse.
+
+To decline a proposal, leave it unselected. To withdraw it, create `.factory/reflect-<proposal_sha256>.withdrawn` in the project and keep it in place. The marker blocks subsequent previews, comparisons and pending reviews for that exact proposal. To cancel only a review, create the corresponding `.factory/reflect-<selection_sha256>.cancel`. An already running client may finish. Prior records and active instructions remain unchanged. As elsewhere, local hashes check consistency in a trusted project. They cannot authenticate the author of a replaced set of records.
+
+Run `cargo test --frozen --test replay reflect_` for the disposable workflows. These use only simulated clients.
+
 ## Qualify one reviewed regression case
 
 Use a trusted macOS checkout with the same prerequisites as [offline replay](#replay-one-case-offline). A link or accepted draft only authorises inspection. Execution requires its own approval. The tests and references run as code in isolated copies. Review the exact files first, including imports and assertions, and use only synthetic data. The local hashes detect changes but cannot authenticate a person or protect against someone who can replace all the records.

@@ -17,6 +17,7 @@ pub(in crate::bootstrap::team) mod models;
 mod revisions;
 mod skills;
 pub(super) use revisions::assess;
+pub(in crate::bootstrap::team) use skills::reflect;
 
 type Result<T> = std::result::Result<T, &'static str>;
 
