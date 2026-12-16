@@ -161,6 +161,10 @@ fn review_events(run: &Attempt, latest: bool, t: Label) -> String {
     events
 }
 
+pub(super) fn draft_link(url: &str, number: i32) -> String {
+    format!(r#"<a href="{url}" target="_blank" rel="noopener noreferrer">PR #{number}</a>"#)
+}
+
 fn delivery_event(delivery: &Delivery, t: Label) -> String {
     match delivery {
         Delivery::Pushed => format!(
@@ -171,7 +175,8 @@ fn delivery_event(delivery: &Delivery, t: Label) -> String {
             )
         ),
         Delivery::Draft { url, number, ms } => format!(
-            r#"<span class="delivery"><a href="{url}" target="_blank" rel="noopener noreferrer">PR #{number}</a> {} {} · {}</span>"#,
+            r#"<span class="delivery">{} {} {} · {}</span>"#,
+            draft_link(url, *number),
             t("criado em", "created on"),
             super::history::view::utc(*ms),
             t(
@@ -701,6 +706,7 @@ const periods = document.querySelectorAll('.period select')
 function applyView() {
   const days = location.hash.includes('-30-') ? '30' : '7'
   for (const select of periods) select.value = days
+  for (const panel of document.querySelectorAll('[data-role-result]')) panel.hidden = panel.dataset.days !== days
   for (const panel of document.querySelectorAll('[data-period]')) panel.hidden = panel.dataset.period !== days
   const current = tabs.find(tab => location.hash.startsWith('#' + tab.getAttribute('aria-controls'))) ?? tabs[0]
   const active = location.hash.endsWith('focus-only')
@@ -846,6 +852,9 @@ article~.empty,.request~.empty{display:none}
 [data-role] li{padding-left:0;margin-bottom:0;border-top:1px solid #dce3df;margin-top:12px;padding-top:12px}
 [data-role] button{padding:7px 10px;background:#16342f;color:white;font-weight:600;text-align:left}
 [data-role] code{margin:7px 0}
+[data-role-result]{background:#edf5f1;color:#16342f;padding:12px;border-radius:10px;margin:12px 0;font-size:14px}
+[data-role-result] time{display:inline}
+[data-role-result] p{margin:6px 0 0}
 .durations{overflow-x:auto}
 .durations table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:12px 0}
 .durations th,.durations td{padding:9px 5px;text-align:right;border-bottom:1px solid #e3e7e5}

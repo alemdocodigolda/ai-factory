@@ -20,7 +20,7 @@ fn number(value: f64, t: Label) -> String {
         .replace('.', t(",", "."))
 }
 
-fn ratio(approved: usize, total: usize, t: Label) -> (Option<f64>, String) {
+pub(super) fn ratio(approved: usize, total: usize, t: Label) -> (Option<f64>, String) {
     if total == 0 {
         return (None, t("Sem decisões", "No decisions").into());
     }
@@ -62,12 +62,37 @@ impl<'a> FirstProposals<'a> {
         Ok(())
     }
 
+    fn approvals(entries: &[(&Attempt, &str)]) -> usize {
+        entries.iter().filter(|(_, c)| *c == "approve").count()
+    }
+
+    pub(super) fn summary(&self, period: Period, t: Label) -> String {
+        let mut total = 0;
+        let mut approved = 0;
+        for (_, entries) in self.by_day.range(period.range()) {
+            total += entries.len();
+            approved += Self::approvals(entries);
+        }
+        let value = ratio(approved, total, t).1;
+        format!(
+            "<b>{value}</b><p>{} · {} · {} · {}</p><p>{}</p>",
+            t("Sem decisão", "Without a decision"),
+            self.unanswered,
+            t("Histórico por verificar", "Unverified history"),
+            self.gaps,
+            t(
+                "Exclusões do projeto. Consulta as decisões na Visão geral.",
+                "Project exclusions. Inspect decisions in Overview."
+            )
+        )
+    }
+
     fn series(&self, period: Period, title: &str, t: Label) -> (Option<f64>, String) {
         let mut daily = String::new();
         let (mut approved, mut total) = (0, 0);
         for day in period.range() {
             let entries = self.by_day.get(&day).map_or(&[][..], Vec::as_slice);
-            let accepted = entries.iter().filter(|(_, c)| *c == "approve").count();
+            let accepted = Self::approvals(entries);
             approved += accepted;
             total += entries.len();
             daily += &format!(

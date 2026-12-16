@@ -88,7 +88,7 @@ Select **Visão geral** or **Overview** to [review pending decisions](docs/teams
 
 In **Overview**, select 7 or 30 complete UTC days to [compare human-approved tasks](docs/teams.md#compare-human-approved-tasks). Each task counts once on its first recorded approval. Expand **View decisions** to inspect the contributing attempts. The inbox always shows current requests.
 
-Open **Equipa** or **Team** to [inspect activity by role](docs/teams.md#inspect-activity-by-role). Select a role, open a recorded stage in Production and press Escape to return. The 7 or 30 complete UTC days apply only to the duration table. Local records cannot confirm whether a worker is still running. The saved page can contain worker names and adapters.
+Open **Equipa** or **Team** to [inspect activity by role](docs/teams.md#inspect-activity-by-role). Select a role, open a recorded stage in Production and press Escape to return. The 7 or 30 complete UTC days apply to durations and [outcomes by role](docs/teams.md#review-project-outcomes-by-role). Missing observations remain visible. Local records cannot confirm whether a worker is still running. The saved page can contain worker names and adapters.
 
 [First-proposal approval](docs/teams.md#check-first-proposal-approval) shows what share of initial proposals with a human decision were approved. Expand **Daily values and decisions** to see how each human decision affected the result.
 

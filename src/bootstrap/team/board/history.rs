@@ -1,4 +1,5 @@
 mod events;
+mod outcomes;
 mod route;
 mod team;
 pub(super) mod view;
@@ -21,6 +22,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct Timeline {
     project: OnceCell<String>,
+    outcomes: outcomes::Evidence,
     entries: Vec<Entry>,
     gaps: BTreeSet<String>,
 }

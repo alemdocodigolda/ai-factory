@@ -382,6 +382,9 @@ pub(super) fn tasks(
     metrics.history.add_plans(&mut queue);
     let mut board = assemble(groups, &starts, queue, filter.is_none());
     metrics.history.pending(root, &mut board);
+    if filter.is_none() {
+        metrics.history.outcomes(root, &board);
+    }
     board
 }
 

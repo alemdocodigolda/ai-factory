@@ -170,6 +170,7 @@ fn durations(rows: &[Observation<'_>], period: Period, t: Label) -> String {
 
 fn card(
     r: &Role,
+    results: &str,
     rows: &[Observation<'_>],
     links: &BTreeMap<String, Option<i32>>,
     waiting: &BTreeSet<&str>,
@@ -197,11 +198,11 @@ fn card(
         r.default_name(),
         r.adapter
     );
-    if items.is_empty() {
+    if items.is_empty() && results.is_empty() {
         format!(r#"<div data-role="{id}">{header}</div>"#)
     } else {
         format!(
-            r#"<details data-role="{id}"><summary>{header}</summary><ul>{items}</ul></details>"#
+            r#"<details data-role="{id}"><summary>{header}</summary>{results}<ul>{items}</ul></details>"#
         )
     }
 }
@@ -239,9 +240,17 @@ impl Timeline {
         }
         rows.sort_unstable_by_key(|r| std::cmp::Reverse(r.start.0));
         let waiting = board.gates.values().map(|g| g.id.as_str()).collect();
+        let clock = period::clock(now);
+        let first = clock.map(|ms| super::super::first::FirstProposals::collect(board, ms));
         let cards: String = ROLES
             .iter()
-            .map(|r| card(r, &rows, links, &waiting, t))
+            .map(|r| {
+                let result = clock
+                    .zip(first.as_ref())
+                    .map(|(ms, first)| self.outcomes.panels(r.id, ms, first, t))
+                    .unwrap_or_default();
+                card(r, &result, &rows, links, &waiting, t)
+            })
             .collect();
         let warning = if self.gaps.is_empty() {
             ""
@@ -251,7 +260,19 @@ impl Timeline {
                 "<p>Some records have no verified date.</p>",
             )
         };
-        let stats = match period::clock(now) {
+        let incomplete = if self.outcomes.unverified > 0 {
+            format!(
+                "<p>{} · {}</p>",
+                t(
+                    "Registos de resultados por verificar no projeto",
+                    "Outcome records to verify in this project"
+                ),
+                self.outcomes.unverified
+            )
+        } else {
+            String::new()
+        };
+        let stats = match clock {
             Some(now) => period::windows(
                 t,
                 now,
@@ -262,19 +283,19 @@ impl Timeline {
                     "Counts stage starts in the period. Skipped stages are excluded. Only recorded durations enter the median.",
                 ),
                 t(
-                    "O período só altera as durações. As médias continuam nas métricas de Produção.",
-                    "The period only changes durations. Production metrics still show means.",
+                    "O período altera os resultados por papel e as durações. As médias continuam nas métricas de Produção.",
+                    "The period changes role outcomes and durations. Production metrics still show means.",
                 ),
                 |p| durations(&rows, p, t),
             ),
             None => t("Período indisponível", "Period unavailable").into(),
         };
         format!(
-            r#"<div id="team" role="tabpanel" aria-labelledby="team-tab" hidden><h2 class="production">{}</h2><p>{}</p>{warning}<div class="roster">{cards}</div>{stats}</div>"#,
+            r#"<div id="team" role="tabpanel" aria-labelledby="team-tab" hidden><h2 class="production">{}</h2><p>{}</p>{warning}{incomplete}<div class="roster">{cards}</div>{stats}</div>"#,
             t("Última atividade registada", "Last recorded activity"),
             t(
-                "Abre um papel para ver as etapas por ordem de início. O registo local não confirma atividade em tempo real.",
-                "Expand a role to see stages by start order. Local records cannot confirm live activity."
+                "Abre um papel para ver os resultados do projeto e as etapas por ordem de início. O registo local não confirma atividade em tempo real.",
+                "Expand a role to see project outcomes and stages by start order. Local records cannot confirm live activity."
             )
         )
     }

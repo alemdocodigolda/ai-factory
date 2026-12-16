@@ -257,3 +257,28 @@ fn first_proposal_keeps_a_verified_first_result_after_a_later_rejection() {
     assert!(week.contains("Without a proposal · 0"));
     assert!(week.contains("Unverified history · 0"));
 }
+
+#[test]
+fn role_outcomes_use_the_same_first_decision_even_after_retries() {
+    let f = Fixture::new();
+    for (n, choice) in ["approve", "approve", "approve", "decline", "changes"]
+        .iter()
+        .enumerate()
+    {
+        let i = n as u64 + 1;
+        f.proposal(i, i, 1, choice);
+    }
+    f.proposal(5, 6, 1, "approve");
+    f.proposal(6, 7, 1, "pending");
+    let page = f.project.render(EN, 0);
+    assert!(results(&page, 7).contains("3/5 · 60%"));
+    let role = page
+        .split_once(r#"data-role-result="engineer" data-days="7""#)
+        .unwrap()
+        .1
+        .split_once("</div>")
+        .unwrap()
+        .0;
+    assert!(role.contains("3/5 · 60%"));
+    assert!(role.contains("Without a decision · 1"));
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show seven project outcomes in Team with sample sizes, evidence gaps and links to confirmed draft PRs.
+
 - Added Team to the project board. Expand a role to inspect recorded workers and open their exact stages in Production. Compare median durations and coverage over 7 or 30 complete UTC days.
 
 - Added first-proposal approval rates to Overview. Compare the daily figures and inspect each initial decision. Later approvals leave the initial result unchanged.

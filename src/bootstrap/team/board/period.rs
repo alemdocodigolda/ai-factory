@@ -2,7 +2,7 @@ use super::{approvals::Approvals, first::FirstProposals, report::Board, view::La
 use std::ops::Range;
 
 pub(super) const DAY: u64 = 86_400_000;
-const LENGTHS: [u64; 2] = [7, 30];
+pub(super) const LENGTHS: [u64; 2] = [7, 30];
 
 // UTC days since the epoch. The end of each range is exclusive.
 #[derive(Clone, Copy)]
@@ -12,7 +12,7 @@ pub(super) struct Period {
 }
 
 impl Period {
-    fn new(days: u64, now: u64) -> Self {
+    pub(super) fn new(days: u64, now: u64) -> Self {
         Self {
             days,
             end: now / DAY,
