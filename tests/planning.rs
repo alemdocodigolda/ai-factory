@@ -111,6 +111,18 @@ esac"#);
             .collect()
     }
 
+    fn only_attempt(&self) -> PathBuf {
+        let mut entries = fs::read_dir(self.0.join(".factory"))
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .filter(|entry| {
+                entry.file_name() != "history-sequence-v1" || !entry.file_type().unwrap().is_file()
+            });
+        let dir = entries.next().unwrap().path();
+        assert!(dir.is_dir() && entries.next().is_none());
+        dir
+    }
+
     fn prepare(&self, profile: &str, file: &str) -> (PathBuf, String) {
         fs::write(self.0.join(file), "SELECTED_SOURCE").unwrap();
         let out = self
@@ -292,7 +304,7 @@ fn qa_needs_fresh_scope_approval_and_never_sends_unselected_files() {
     fs::write(test, "changed").unwrap();
     blocked(run().args(["--approve", &approval]));
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
-    assert_eq!(fs::read_dir(p.0.join(".factory")).unwrap().count(), 1);
+    assert_eq!(p.only_attempt(), dir);
     assert!(!dir.join("report.txt").exists());
 }
 
@@ -386,6 +398,94 @@ fn separate_stage_evidence_preserves_plan_approvals_and_qa_retries() {
     assert_eq!(plan, digest(&dir.join("plan.txt")));
     assert_eq!(read(path), evidence);
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\ncodex\n");
+}
+
+#[test]
+fn history_links_the_run_to_the_accepted_qa_retry_in_recorded_order() {
+    let p = Project::new();
+    // Linking a plan requires the full Git revision from both local and remote evidence.
+    for client in ["git", "gh"] {
+        let path = p.0.join("bin").join(client);
+        fs::write(&path, read(&path).replace("abc", &"a".repeat(40))).unwrap();
+    }
+    let (dir, plan) = p.prepare("node", "src/a.mjs");
+    let id = dir.file_name().unwrap().to_str().unwrap();
+    let qa = |reply, code, status: &str| {
+        selection::result(
+            p.stage("qa", FULL, &dir)
+                .args(["--approve", &plan])
+                .env("CODEX", reply),
+            code,
+        );
+        fs::read_dir(&dir)
+            .unwrap()
+            .find_map(|file| {
+                let path = file.unwrap().path();
+                let attempt = path.file_stem()?.to_str()?.strip_prefix("qa-")?;
+                read(&path).contains(status).then(|| attempt.to_owned())
+            })
+            .unwrap()
+    };
+    let refused = qa("REQUEST_CHANGES", 1, "end\tfailed\t");
+    let accepted = qa(
+        "ACCEPTANCE\nimport test from 'node:test'; test('PRIVATE',()=>{});",
+        0,
+        "end\tok\t",
+    );
+    let review = digest(&dir.join("review.txt"));
+    // The isolated PATH has no Node, so the approved run stops at the baseline.
+    blocked(p.stage("run", DEFAULT, &dir).args(["--approve", &review]));
+    let run = fs::read_dir(p.0.join(".factory"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.join("report.txt").is_file())
+        .unwrap();
+    let run_id = run.file_name().unwrap().to_str().unwrap();
+    assert!(read(run.join("stages-v1.tsv")).contains("begin\tbase\t"));
+    for path in [
+        run.join("report.txt"),
+        run.join(format!("history-{run_id}.tsv")),
+    ] {
+        fs::File::open(path)
+            .unwrap()
+            .set_modified(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap();
+    }
+    let page = selection::result(p.cli().args(["board", "--project", ".", "--lang", "en"]), 0);
+    let attempts = page
+        .split("data-history=\"")
+        .skip(1)
+        .map(|part| part.split_once('"').unwrap().0)
+        .collect::<Vec<_>>();
+    assert_eq!(attempts, [id, &refused, &accepted, run_id]);
+    assert!(page.split('<').any(|entry| {
+        entry.contains(&format!("data-history=\"{run_id}\""))
+            && entry.contains(&format!("data-selected-qa=\"{accepted}\""))
+    }));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\ncodex\n");
+}
+
+#[test]
+fn unavailable_history_preserves_approval_checks_and_dispatch_count() {
+    let p = Project::new();
+    let counter = p.0.join(".factory/history-sequence-v1");
+    fs::create_dir_all(&counter).unwrap();
+    let (dir, plan) = p.prepare("node", "src/a.mjs");
+    blocked(
+        p.stage("qa", FULL, &dir)
+            .args(["--approve", &"0".repeat(64)]),
+    );
+    selection::result(
+        p.stage("qa", FULL, &dir)
+            .args(["--approve", &plan])
+            .env("CODEX", "ACCEPTANCE\n// PRIVATE"),
+        0,
+    );
+    assert!(read(dir.join("review.txt")).contains(&format!("plan_sha256={plan}")));
+    let page = selection::result(p.cli().args(["board", "--project", ".", "--lang", "en"]), 0);
+    assert!(!page.contains("data-history="));
+    assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
+    assert!(counter.is_dir());
 }
 
 #[test]
@@ -725,12 +825,7 @@ fn structured_usage_does_not_retry_or_disclose_the_payload_of_a_failed_client() 
     assert_eq!(output.status.code(), Some(1));
     assert!(!String::from_utf8_lossy(&output.stderr).contains("PRIVATE"));
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
-    let dir = fs::read_dir(p.0.join(".factory"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
+    let dir = p.only_attempt();
     let id = dir.file_name().unwrap().to_str().unwrap();
     assert_eq!(
         read(dir.join(format!("usage-{id}.tsv"))),

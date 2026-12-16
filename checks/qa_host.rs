@@ -36,13 +36,7 @@ fn manual_node(p: &Project, test: &str) {
         .output()
         .unwrap();
     assert!(run.status.success(), "{run:?}");
-    let report = fs::read_dir(p.0.join(".factory"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path()
-        .join("report.txt");
+    let report = p.only_attempt().join("report.txt");
     assert!(read(&report).contains("base_passed=2\nbase_satisfied=true"));
     assert!(read(&report).ends_with("state=already_satisfied\n"));
     assert!(!p.0.join("calls").exists());

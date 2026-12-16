@@ -103,7 +103,8 @@ fn history(runs: &[Attempt], t: Label) -> String {
         let duration = time(run);
         let id = &run.id;
         let feedback = progress::history(run, t);
-        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{steps}</span>{feedback}</li>"#)
+        let date = run.start.map(super::history::view::date).unwrap_or_else(|| t("Data indisponível","Date unavailable").into());
+        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{date}</span><span>{steps}</span>{feedback}</li>"#)
     }).collect()
 }
 
@@ -372,6 +373,11 @@ pub(super) fn render(
         )
     };
     let insights = metrics.html(tasks.len(), t);
+    let history = if metrics.progress.is_some() {
+        metrics.history.html(t)
+    } else {
+        String::new()
+    };
     let progress = metrics
         .progress
         .map(|p| p.html(&tasks, t, watch))
@@ -383,7 +389,7 @@ pub(super) fn render(
 <title>{title} · AI Factory</title><style>{STYLE}{}</style></head>
 <body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
 <main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p></div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
-{progress}{insights}<div class="lanes">{}</div><footer>{}</footer></main>
+{progress}{insights}{history}<div class="lanes">{}</div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         progress::STYLE,
         t("Só o que precisa de mim", "Only what needs me"),
@@ -396,6 +402,10 @@ pub(super) fn render(
 }
 
 const SCRIPT: &str = r#"
+for (const time of document.querySelectorAll('time[data-utc]')) {
+  time.dateTime = new Date(Number(time.dataset.utc)).toISOString()
+  time.textContent = time.dateTime.replace('T',' ').replace('Z',' UTC')
+}
 for (const item of document.querySelectorAll('article')) {
   item.querySelector('.card').onclick = () => item.querySelector('dialog').showModal()
 }
@@ -410,7 +420,7 @@ window.onhashchange = applyFocus
 applyFocus()
 if (document.body.dataset.watch === 'true') {
   setInterval(() => {
-    if (!document.hidden && !document.querySelector('dialog[open],.evolution[open]')) location.reload()
+    if (!document.hidden && !document.querySelector('dialog[open],.evolution[open],.timeline[open]')) location.reload()
   }, 5000)
 }
 "#;
@@ -471,6 +481,12 @@ small{padding:3px 8px;border-radius:6px;letter-spacing:.3px}
 .insights table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;white-space:nowrap}
 .insights th,.insights td{border-bottom:1px solid #e3e7e5;padding:8px;text-align:right}
 .insights th:first-child{text-align:left;padding-left:0}
+.timeline :is(td,th){text-align:left;vertical-align:top}
+.timeline p{margin:0 0 7px}
+.timeline span{display:block;color:#536660;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}
+.timeline code{margin:2px 0 5px}
+.timeline td:last-child{white-space:normal;min-width:228px}
+li time[data-utc]{float:none}
 footer{padding:20px 0 32px}
 dialog{border:none;margin:0 0 0 auto;max-height:100%;height:100%;width:min(480px,100%);max-width:100%;padding:32px;color:inherit;background:white}
 dialog::backdrop{background:#0b211f61}

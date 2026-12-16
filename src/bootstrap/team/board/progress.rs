@@ -54,7 +54,7 @@ fn recent(runs: &mut [Verified<'_>], t: Label) -> String {
     if runs.is_empty() {
         return t("Sem tentativas verificadas", "No verified attempts").into();
     }
-    runs.sort_unstable_by_key(|(r, _)| Reverse((r.modified, &r.id)));
+    runs.sort_unstable_by_key(|(r, _)| Reverse(r.order()));
     let entries: String = runs
         .iter()
         .take(8)

@@ -1,6 +1,7 @@
+pub(super) mod clock;
 pub(super) mod reader;
 pub(super) mod usage;
-use super::{Member, evidence::validate_id, selection::Approval};
+use super::{Member, evidence::validate_id, github::Issue, selection::Approval};
 use crate::bootstrap::process::Temp;
 use std::{
     fs::File,
@@ -17,6 +18,7 @@ pub(super) struct Trace {
     evaluation: bool,
     header: String,
     selection: Option<Approval>,
+    clock: Option<clock::Clock>,
 }
 
 fn id(dir: &Path) -> io::Result<&str> {
@@ -26,16 +28,18 @@ fn id(dir: &Path) -> io::Result<&str> {
 }
 
 impl Trace {
-    pub(super) fn plan(dir: &Path) -> io::Result<Self> {
+    pub(super) fn plan(root: &Path, dir: &Path, issue: &Issue) -> io::Result<Self> {
         let attempt = id(dir)?;
-        Self::open(dir, "stages-v1.tsv", "plan", attempt, attempt)
+        let trace = Self::open(dir, "stages-v1.tsv", "plan", attempt, attempt)?;
+        Ok(trace.for_issue(root, issue))
     }
 
-    pub(super) fn qa(path: &Path) -> io::Result<Self> {
+    pub(super) fn qa(root: &Path, path: &Path, issue: &Issue) -> io::Result<Self> {
         let dir = path.parent().ok_or(Error::other("Plano inválido"))?;
         let temp = Temp::new()?;
         let attempt = id(&temp.path)?;
-        Self::open(dir, &format!("qa-{attempt}.tsv"), "qa", attempt, id(dir)?)
+        let trace = Self::open(dir, &format!("qa-{attempt}.tsv"), "qa", attempt, id(dir)?)?;
+        Ok(trace.for_issue(root, issue))
     }
 
     pub(super) fn run(dir: &Path, plan: Option<&str>) -> io::Result<Self> {
@@ -69,7 +73,22 @@ impl Trace {
             usage: create(&format!("usage-{attempt}.tsv"))?,
             header,
             selection: None,
+            clock: None,
         })
+    }
+
+    fn for_issue(self, root: &Path, issue: &Issue) -> Self {
+        let key = format!("repository={}\nissue={}\n", issue.repo, issue.number);
+        self.dated(root, &key)
+    }
+
+    pub(super) fn dated(mut self, root: &Path, evidence: &str) -> Self {
+        self.clock = clock::Clock::new(root, &self.header, evidence).ok();
+        self
+    }
+
+    pub(super) fn output(&mut self, digest: &str) {
+        clock::record(&mut self.clock, "output", digest)
     }
 
     pub(super) fn selected(mut self, mut selection: Option<Approval>) -> io::Result<Self> {
@@ -81,7 +100,11 @@ impl Trace {
     }
 
     pub(super) fn satisfied(&mut self) -> io::Result<()> {
-        self.file.write_all(b"skip\tworkers\nskip\tcandidate\n")
+        self.file.write_all(b"skip\tworkers\nskip\tcandidate\n")?;
+        for label in ["workers", "candidate"] {
+            clock::record(&mut self.clock, "skip", label);
+        }
+        Ok(())
     }
 
     pub(super) fn worker<T>(
@@ -97,6 +120,7 @@ impl Trace {
         };
         Self::measure(
             &mut self.file,
+            &mut self.clock,
             "worker",
             member.role.id,
             member.adapter.id,
@@ -110,11 +134,20 @@ impl Trace {
         name: &'static str,
         work: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
-        Self::measure(&mut self.file, name, "-", "-", Instant::now, work)
+        Self::measure(
+            &mut self.file,
+            &mut self.clock,
+            name,
+            "-",
+            "-",
+            Instant::now,
+            work,
+        )
     }
 
     fn measure<T>(
         file: &mut File,
+        clock: &mut Option<clock::Clock>,
         stage: &'static str,
         role: &'static str,
         adapter: &str,
@@ -122,12 +155,14 @@ impl Trace {
         work: impl FnOnce() -> io::Result<T>,
     ) -> io::Result<T> {
         writeln!(file, "begin\t{stage}\t{role}\t{adapter}")?;
+        let label = if role == "-" { stage } else { role };
+        clock::record(clock, "begin", label);
         let start = now();
         let result = work();
         let ms = now().duration_since(start).as_millis();
         let outcome = if result.is_ok() { "ok" } else { "failed" };
         writeln!(file, "end\t{outcome}\t{ms}")?;
-        let label = if role == "-" { stage } else { role };
+        clock::record(clock, "end", label);
         result.map_err(|error| super::stops::finish(file, label, error))
     }
 }
@@ -140,12 +175,14 @@ mod tests {
     #[test]
     fn stage_clock_excludes_waits_and_interruption_keeps_an_unfinished_record() {
         let tmp = Temp::new().unwrap();
-        let mut trace = Trace::run(&tmp.path, None).unwrap();
+        let dir = super::super::project::create_run(&tmp.path).unwrap();
+        let mut trace = Trace::run(&dir, None).unwrap().dated(&tmp.path, "");
         let now = Instant::now();
         let mut times = [0, 0, 60000, 60007].into_iter();
         for name in ["base", "candidate"] {
             Trace::measure(
                 &mut trace.file,
+                &mut trace.clock,
                 name,
                 "-",
                 "-",
@@ -158,12 +195,18 @@ mod tests {
             trace.checks::<()>("base", || panic!("interrupted"))
         }));
         assert!(interrupted.is_err());
-        let file = tmp.path.join("stages-v1.tsv");
+        let file = dir.join("stages-v1.tsv");
         let text = fs::read_to_string(&file).unwrap();
         assert!(text.ends_with(
             "begin\tbase\t-\t-\nend\tok\t0\nbegin\tcandidate\t-\t-\nend\tok\t7\nbegin\tbase\t-\t-\n"
         ));
-        assert!(Trace::run(&tmp.path, None).is_err());
+        let history = dir.join(format!("history-{}.tsv", id(&dir).unwrap()));
+        assert!(
+            fs::read_to_string(history)
+                .unwrap()
+                .ends_with("\tbegin\tbase\n")
+        );
+        assert!(Trace::run(&dir, None).is_err());
         assert_eq!(fs::read_to_string(file).unwrap(), text);
     }
 }

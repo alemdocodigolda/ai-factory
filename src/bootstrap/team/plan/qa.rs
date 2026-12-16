@@ -187,14 +187,16 @@ impl Plan {
         selection: Option<super::super::selection::Approval>,
     ) -> io::Result<()> {
         Self::vacant(path)?;
-        super::super::Trace::qa(path)?
-            .selected(selection)?
-            .worker(qa, |call| {
-                let answer = self.request_test(call)?;
-                let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
-                self.inputs.verify(root)?;
-                self.save(path, test)
-            })
+        let mut trace =
+            super::super::Trace::qa(root, path, &self.inputs.issue)?.selected(selection)?;
+        let digest = trace.worker(qa, |call| {
+            let answer = self.request_test(call)?;
+            let test = case(&answer).map_err(|_| stops::refusal(&answer, "qa"))?;
+            self.inputs.verify(root)?;
+            self.save(path, test)
+        })?;
+        trace.output(&digest);
+        Ok(())
     }
 
     fn request_test(&self, qa: super::super::Call<'_>) -> io::Result<String> {
@@ -206,21 +208,25 @@ impl Plan {
         )
     }
 
-    fn save(&self, path: &Path, test: &str) -> io::Result<()> {
+    fn check_plan(&self, path: &Path) -> io::Result<()> {
         let plan = project::regular(&path.with_file_name("plan.txt"))?;
         require(
             project::sha256(plan.as_bytes())? == self.digest,
             "O plano mudou",
-        )?;
+        )
+    }
+
+    fn save(&self, path: &Path, test: &str) -> io::Result<String> {
+        self.check_plan(path)?;
         let evidence = manifest(&self.digest, test)?;
         fs::File::create_new(path)?.write_all(test.as_bytes())?;
         fs::File::create_new(path.with_file_name("review.txt"))?.write_all(evidence.as_bytes())?;
+        let digest = project::sha256(evidence.as_bytes())?;
         println!(
-            "Reveja o teste antes de o executar: {}\nreview_sha256={}",
-            path.display(),
-            project::sha256(evidence.as_bytes())?
+            "Reveja o teste antes de o executar: {}\nreview_sha256={digest}",
+            path.display()
         );
-        Ok(())
+        Ok(digest)
     }
 
     pub(in crate::bootstrap::team) fn execution<'a>(
@@ -403,6 +409,7 @@ mod tests {
         let dirs: Vec<_> = fs::read_dir(root.join(".factory"))
             .unwrap()
             .map(|d| d.unwrap().path())
+            .filter(|path| !path.ends_with("history-sequence-v1"))
             .collect();
         assert_eq!(dirs.len(), 2);
         for attempt in &dirs {

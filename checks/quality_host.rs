@@ -94,10 +94,9 @@ impl Fixture {
         assert!(output.status.success(), "{output:?}");
         let dir = fs::read_dir(self.0.join(".factory"))
             .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.is_dir())
+            .unwrap();
         let report = fs::read_to_string(dir.join("report.txt")).unwrap();
         assert_eq!(
             fs::read_to_string(self.0.join(".metrics/crap.edn")).unwrap(),

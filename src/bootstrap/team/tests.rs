@@ -175,7 +175,7 @@ fn exercise_team(
     assert_eq!(Profile::Node.snapshot(&root).unwrap(), original);
     let dir = fs::read_dir(root.join(".factory"))
         .unwrap()
-        .next()
+        .find(|f| f.as_ref().unwrap().file_name() != "history-sequence-v1")
         .unwrap()
         .unwrap()
         .path();
@@ -507,6 +507,24 @@ fn assert_usage(path: &Path, stages: &str, report: &str) {
 }
 
 #[test]
+fn history_counter_failure_preserves_calls_and_review() {
+    let tmp = Temp::new().unwrap();
+    let root = tmp.path.join("root");
+    let args = fixture(&root);
+    let parent = project::factory_dir(&root).unwrap();
+    let path = parent.join("history-sequence-v1");
+    std::os::unix::fs::symlink(&args[3], &path).unwrap();
+    run(parse(&args).unwrap(), false, Some(ask), assess).unwrap();
+    assert_eq!(fs::read_to_string(path).unwrap(), TEAM);
+    let ids = board::ids(&root).unwrap();
+    assert_eq!(ids.len(), 1);
+    let (report, _) = evidence::read_report(&root, &ids[0]).unwrap();
+    assert_eq!(calls(&report), ["engineer", "reviewer"]);
+    assert!(report.contains("review=approved\n"));
+    assert_eq!(delivery::gates(&report).unwrap(), Profile::Node);
+}
+
+#[test]
 fn stage_records_are_private_ordered_and_separate_from_delivery() {
     let tmp = Temp::new().unwrap();
     let root = tmp.path.join("root");
@@ -534,6 +552,7 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
     .unwrap_err();
     let dirs = fs::read_dir(root.join(".factory"))
         .unwrap()
+        .filter(|f| f.as_ref().unwrap().file_name() != "history-sequence-v1")
         .collect::<io::Result<Vec<_>>>()
         .unwrap();
     assert_eq!(dirs.len(), 3);
@@ -541,6 +560,19 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
         let text = project::regular(&dir.path().join("stages-v1.tsv")).unwrap();
         let report = project::regular(&dir.path().join("report.txt")).unwrap();
         let id = dir.file_name();
+        let history = dir
+            .path()
+            .join(format!("history-{}.tsv", id.to_str().unwrap()));
+        let dated = project::regular(&history).unwrap();
+        assert!(
+            dated
+                .lines()
+                .next()
+                .unwrap()
+                .ends_with(&format!("\trun\t{}\t-", id.to_str().unwrap()))
+        );
+        assert_eq!(dated.matches("\tstart\t-\n").count(), 1);
+        assert!(!dated.contains("PRIVATE") && !dated.contains("free goal"));
         let usage = dir
             .path()
             .join(format!("usage-{}.tsv", id.to_str().unwrap()));
@@ -554,12 +586,16 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
         assert!(!events.contains("PRIVATE") && !events.contains("old") && !events.contains("new"));
         let stages: Vec<_> = text.lines().filter(|s| s.starts_with("begin")).collect();
         if report.contains("state=already_satisfied") {
+            assert!(dated.contains("\tskip\tworkers\n"));
+            assert!(dated.ends_with("\tskip\tcandidate\n"));
             assert_eq!(stages.len(), 1);
             assert!(text.ends_with("skip\tworkers\nskip\tcandidate\n"));
         } else if report.contains("state=failed") {
+            assert!(dated.ends_with("\tend\tengineer\n"));
             assert_eq!(stages.len(), 2);
             assert!(text.contains("end\tfailed\t"));
         } else {
+            assert!(dated.ends_with("\tend\treviewer\n"));
             assert_eq!(
                 stages,
                 [

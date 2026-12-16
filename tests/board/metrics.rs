@@ -1,10 +1,10 @@
 use super::*;
 
-const SECOND: &str = "factory.Example124";
-const PLAN: &str = "factory.PlanRun001";
-const QA: &str = "factory.TestRun001";
+pub(super) const SECOND: &str = "factory.Example124";
+pub(super) const PLAN: &str = "factory.PlanRun001";
+pub(super) const QA: &str = "factory.TestRun001";
 
-fn write(p: &Project, id: &str, name: &str, text: &str) -> PathBuf {
+pub(super) fn write(p: &Project, id: &str, name: &str, text: &str) -> PathBuf {
     let dir = p.0.join(".factory").join(id);
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);

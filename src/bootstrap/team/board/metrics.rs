@@ -8,7 +8,11 @@ use super::{
     report::State,
     view::{self, Label},
 };
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+};
 
 #[derive(Default)]
 struct Sample {
@@ -39,6 +43,7 @@ impl Sample {
 
 #[derive(Default)]
 pub(super) struct Summary {
+    pub(super) history: super::history::Timeline,
     pub(super) progress: Option<super::progress::Progress>,
     states: Vec<State>,
     traces: usize,
@@ -48,22 +53,25 @@ pub(super) struct Summary {
     partial: bool,
 }
 
-fn qa_ids(dir: &Path) -> Option<Vec<String>> {
-    let mut ids = Vec::new();
+// A surviving history file can reveal a missing QA trace. Count each pair once.
+fn qa_id<'a>(name: &'a str, plan: &str) -> Option<&'a str> {
+    let stem = name.strip_suffix(".tsv")?;
+    stem.strip_prefix("qa-")
+        .or_else(|| stem.strip_prefix("history-").filter(|id| *id != plan))
+}
+
+fn qa_ids(dir: &Path, plan: &str) -> Option<BTreeSet<String>> {
+    let mut ids = BTreeSet::new();
     for entry in fs::read_dir(dir).ok()? {
         let name = entry.ok()?.file_name();
-        let Some(id) = name
-            .to_str()?
-            .strip_prefix("qa-")
-            .and_then(|n| n.strip_suffix(".tsv"))
-        else {
+        let Some(id) = qa_id(name.to_str()?, plan) else {
             continue;
         };
         validate_id(id).ok()?;
-        if ids.len() == 128 {
+        ids.insert(id.to_owned());
+        if ids.len() > 128 {
             return None;
         }
-        ids.push(id.to_owned());
     }
     Some(ids)
 }
@@ -76,7 +84,9 @@ impl Summary {
         }
         if let Ok(record) = reader::read(root, id) {
             self.traces += 1;
-            self.collect(root, "run", id, id, record);
+            self.collect(root, "run", id, id, record, Some(text));
+        } else {
+            self.history.gap(id);
         }
     }
 
@@ -94,8 +104,9 @@ impl Summary {
         let Ok(record) = reader::parse(&text, "plan", id) else {
             return false;
         };
-        self.collect(root, "plan", id, id, record);
-        let Some(ids) = qa_ids(&dir) else {
+        self.collect(root, "plan", id, id, record, None);
+        let Some(ids) = qa_ids(&dir, id) else {
+            self.history.gap(id);
             self.partial = true;
             return true;
         };
@@ -104,34 +115,43 @@ impl Summary {
                 .and_then(|(text, _)| reader::parse(&text, "qa", &qa));
             match trace {
                 Ok(record) if record.plan.as_deref() == Some(id) => {
-                    self.collect(root, "qa", id, &qa, record)
+                    self.collect(root, "qa", id, &qa, record, None);
                 }
-                _ => self.partial = true,
+                _ => {
+                    self.partial = true;
+                    self.history.gap(id);
+                }
             }
         }
         true
     }
 
-    fn collect(&mut self, root: &Path, phase: &'static str, dir: &str, id: &str, record: Record) {
+    fn collect(
+        &mut self,
+        root: &Path,
+        phase: &'static str,
+        dir: &str,
+        id: &str,
+        record: Record,
+        report: Option<&str>,
+    ) {
         if phase != "run"
             && let Some(stop) = record.stop
         {
             self.stops.push(stop);
         }
         self.usage.collect(root, phase, dir, id, &record);
-        for row in record.rows {
+        for row in &record.rows {
             if row.outcome == "skipped" {
                 continue;
             }
-            let label = if row.name == "worker" {
-                row.role
-            } else {
-                row.name
-            };
+            let label = row.label();
             let (time, started) = self.timings.entry((phase, label)).or_default();
             *started += 1;
             time.add(row.elapsed_ms);
         }
+        let run = report.map(|text| (text, self.progress.is_some()));
+        self.history.observe(root, phase, dir, id, record, run);
     }
 
     fn stages(&self, t: Label) -> String {
@@ -220,6 +240,22 @@ fn summary(items: impl Iterator<Item = &'static str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn count_history_and_stages_once_at_the_qa_limit() {
+        let project = crate::bootstrap::process::Temp::new().unwrap();
+        let dir = &project.path;
+        let plan = "factory.PlanRun001";
+        fs::write(dir.join(format!("history-{plan}.tsv")), "").unwrap();
+        for n in 0..128 {
+            for prefix in ["history", "qa"] {
+                fs::write(dir.join(format!("{prefix}-factory.{n:010}.tsv")), "").unwrap();
+            }
+        }
+        assert_eq!(qa_ids(dir, plan).unwrap().len(), 128);
+        fs::write(dir.join("history-factory.0000000128.tsv"), "").unwrap();
+        assert!(qa_ids(dir, plan).is_none());
+    }
+
     #[test]
     fn unavailable_directory_is_never_a_plan() {
         let project = crate::bootstrap::process::Temp::new().unwrap();

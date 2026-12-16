@@ -570,3 +570,6 @@ mod metrics;
 
 #[path = "board/efficiency.rs"]
 mod efficiency;
+
+#[path = "board/history.rs"]
+mod history;

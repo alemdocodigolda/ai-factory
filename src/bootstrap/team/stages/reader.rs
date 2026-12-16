@@ -22,6 +22,16 @@ pub struct Stage {
     pub elapsed_ms: Option<u64>,
 }
 
+impl Stage {
+    pub fn label(&self) -> &'static str {
+        if self.name == "worker" {
+            self.role
+        } else {
+            self.name
+        }
+    }
+}
+
 fn header(line: &str, phase: &str, attempt: &str) -> io::Result<Option<String>> {
     validate_id(attempt)?;
     require(matches!(phase, "run" | "plan" | "qa"), "Fase inválida")?;
