@@ -42,3 +42,28 @@ For a bundled adaptation, `sha256` covers the UTF-8 instruction line and any fol
 | `pstack/<name>` | [pstack-codex 0.1.0](https://github.com/solimancifuentes/pstack-codex/tree/9d2841a9c318bf78ebc25b1eb1e78ac0b6c5c2bd/plugins/pstack-codex) provides 54 `skills/<name>/SKILL.md` entries. Check its `LICENSE`, `NOTICE` and `provenance.json` for the [original pstack 0.15.25](https://github.com/cursor/plugins/tree/850d7f2e9f5e55dff7eb00a0a479337fe79eb22f/pstack). |
 
 The catalogue digest covers the complete listing, including metadata, sources and notices. It detects unintended drift against the reviewed bytes. It cannot authenticate a replacement executable. Changes to the text and the expected digest need review together.
+
+## Check a team attempt
+
+After a supervised stage, use the selection digest printed by `select`. Use the directory ID under `.factory/` for a direct plan or team run. For QA, take the attempt ID from `qa-<attempt>.tsv` inside the plan directory. A retry has its own ID.
+
+```sh
+factory skills evidence --project . --selection "$selection_sha256"
+factory skills evidence --project . --attempt "$attempt"
+factory skills evidence --project . --attempt "$qa_attempt" --plan "$plan"
+```
+
+Compare the stage, role, destination, skill ID, adaptation version, SHA-256 and reason with [the preview](preview.md#send-reviewed-skills-to-one-worker). An explicit choice has `reason=explicit`. Direct stages without skills show `skill=-`. Each line counts one role exactly once, even with multiple skills. Reading it again neither dispatches work nor changes the count.
+
+| Status | Calls | What happened |
+| --- | --- | --- |
+| `planned,skipped` | 0 | The baseline passed, a prior step stopped, or a reserved selection failed its preflight. |
+| `planned,failed` | 0 | The worker step failed before the client could start. |
+| `planned,sent,failed` | 1 | The client started with the request on standard input. A timeout, refusal or other worker failure followed. |
+| `planned,sent,verified` | 1 | The client started and the existing local worker checks passed. |
+
+A started process proves dispatch to the local client. Remote consumption and improvements in behaviour need separate evidence. A verified step grants no approval for the rest of the stage or delivery.
+
+The private `skills-<attempt>.tsv` sits beside the stage and usage files. A separate `.factory/skills-<selection-sha256>.tsv` binds a completed selection receipt and stores skipped rows only if the stage never opened. Preview and rejected, unreserved approvals leave no attempt. The evidence files contain identifiers, hashes and the fields above. They omit instructions, prompts, replies, secrets and project paths.
+
+The reader checks private files, attempt links, the catalogue and SHA-256 digests locally. Digests detect inconsistent files. Anyone able to replace all files can also recompute them. Missing, old, partial or inconsistent evidence returns `skills=unknown` with exit code 1. Invalid syntax returns 2. A recording failure leaves the original stage result and approvals unchanged.

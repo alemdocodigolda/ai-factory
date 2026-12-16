@@ -32,7 +32,7 @@ fn one_simulated_recipient_gets_only_the_reviewed_note() {
     let prompt = qa.prompt("Goal", "format", "selected");
     assert_eq!(
         qa.adapter
-            .team_reply(client.clone(), &prompt, None, false)
+            .team_reply(client.clone(), &prompt, None, false, &mut false)
             .unwrap()
             .answer
             .unwrap(),

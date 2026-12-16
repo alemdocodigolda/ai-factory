@@ -46,8 +46,10 @@ fn launch(s: Selection<'_>, hash: &str) -> io::Result<()> {
         limit: s.max_calls,
         used: 0,
     };
+    let pending = super::stages::skills::planned(s.job.members());
     let outcome = execute(s.root, s.job, approval);
     record::finish(&mut file, s.root, &outcome)?;
+    let _ = super::stages::skills::finish(s.root, hash, pending);
     if let Some(approval) = s.guidance {
         approval.record(s.root, hash, &mut file)?;
     }

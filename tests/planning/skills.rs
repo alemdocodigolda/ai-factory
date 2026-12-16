@@ -211,6 +211,16 @@ echo '# pass 1'; echo '# fail 0'"#,
     let output = result(p.cli().arg("preview").args(&args), 0);
     let hash = value(&output, "selection_sha256=");
     result(&mut command(&p, hash, &args), 0);
+    let report = evidence::observed(&p, hash, None);
+    assert_eq!(
+        report
+            .matches("status=planned,sent,verified calls=1")
+            .count(),
+        2
+    );
+    assert_eq!(report.matches("skill=ponytail ").count(), 1);
+    assert!(report.contains("skill=ub-mode ") && report.contains("skill=pstack/blast-radius "));
+    assert!(!report.contains(&note));
     let dev = read(p.0.join("codex"));
     let rev = read(p.0.join("claude"));
     let start = dev.find("Use these skills").unwrap();
@@ -243,3 +253,6 @@ echo '# pass 1'; echo '# fail 0'"#,
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
     assert_eq!(read(p.0.join("src/a.mjs")), "export const count = 1;");
 }
+
+#[path = "skills/evidence.rs"]
+mod evidence;

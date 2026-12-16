@@ -29,6 +29,7 @@ pub use team::discover::discover;
 pub use team::eligibility::{eligible, recommend};
 pub use team::feedback;
 pub use team::plan::plan;
+pub use team::skill_evidence;
 use team::stops;
 pub use team::stops::explain;
 use validate::ResultSet;

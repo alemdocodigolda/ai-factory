@@ -1,13 +1,15 @@
 pub(super) mod clock;
 pub(super) mod reader;
+pub mod skills;
 pub(super) mod usage;
 use super::{Member, evidence::validate_id, github::Issue, selection::Approval};
 use crate::bootstrap::process::Temp;
 use std::{
+    collections::BTreeMap,
     fs::File,
     io::{self, Error, Write},
     os::unix::fs::OpenOptionsExt,
-    path::Path,
+    path::{Path, PathBuf},
     time::Instant,
 };
 pub(super) use usage::Call;
@@ -17,6 +19,8 @@ pub(super) struct Trace {
     usage: File,
     evaluation: bool,
     header: String,
+    directory: PathBuf,
+    calls: BTreeMap<&'static str, bool>,
     selection: Option<Approval>,
     clock: Option<clock::Clock>,
 }
@@ -72,6 +76,8 @@ impl Trace {
             file: create(name)?,
             usage: create(&format!("usage-{attempt}.tsv"))?,
             header,
+            directory: dir.to_owned(),
+            calls: BTreeMap::new(),
             selection: None,
             clock: None,
         })
@@ -91,12 +97,20 @@ impl Trace {
         clock::record(&mut self.clock, "output", digest)
     }
 
-    pub(super) fn selected(mut self, mut selection: Option<Approval>) -> io::Result<Self> {
+    pub(super) fn observed<'a, T>(
+        mut self,
+        mut selection: Option<Approval>,
+        members: impl IntoIterator<Item = &'a Member>,
+        work: impl FnOnce(&mut Self) -> io::Result<T>,
+    ) -> io::Result<T> {
         if let Some(approval) = &mut selection {
             writeln!(approval.record, "trace={}", self.header)?;
         }
         self.selection = selection;
-        Ok(self)
+        let result = work(&mut self);
+        // Missing optional evidence must not change an approval or a stage outcome.
+        let _ = skills::save(&self, members);
+        result
     }
 
     pub(super) fn satisfied(&mut self) -> io::Result<()> {
@@ -114,6 +128,7 @@ impl Trace {
     ) -> io::Result<T> {
         let call = Call {
             member,
+            started: self.calls.entry(member.role.id).or_default(),
             selection: self.selection.as_mut(),
             // Simulated collaborators have stages but never incur adapter usage.
             file: (!self.evaluation || member.permit.is_some()).then_some(&mut self.usage),

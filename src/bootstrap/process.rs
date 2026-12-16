@@ -36,6 +36,15 @@ pub fn capture(
     input: &[u8],
     limit: Duration,
 ) -> io::Result<(ExitStatus, String)> {
+    capture_started(command, input, limit, &mut false)
+}
+
+pub(super) fn capture_started(
+    command: &mut Command,
+    input: &[u8],
+    limit: Duration,
+    started: &mut bool,
+) -> io::Result<(ExitStatus, String)> {
     let temp = Temp::new()?;
     let output = temp.path.join("output");
     let request = temp.path.join("stdin");
@@ -48,6 +57,7 @@ pub fn capture(
         .stdout(fs::File::create_new(&output)?)
         .stderr(Stdio::null())
         .spawn()?;
+    *started = true;
     let status = wait(child, limit)?;
     Ok((status, fs::read_to_string(output)?))
 }
