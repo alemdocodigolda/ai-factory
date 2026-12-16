@@ -5,6 +5,7 @@ pub(in crate::bootstrap) mod guidance;
 mod outcome;
 pub(in super::super) mod process;
 pub(super) mod qualify;
+mod skill;
 mod suite;
 pub(in crate::bootstrap) mod trial;
 pub(in super::super) use outcome::evaluate_attempt;

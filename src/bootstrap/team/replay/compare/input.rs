@@ -60,12 +60,13 @@ fn elapsed(a: &Attempt, adapter: &str) -> Option<u64> {
     found.flatten()
 }
 
-fn usage(e: &Entry<'_>, role: &str, w: &Worker) -> Result<metrics::Usage> {
+fn usage(e: &Entry<'_>, role: &str, w: &Worker, skill: bool) -> Result<metrics::Usage> {
     let id = e.id;
     let path = Path::new("target/replays")
         .join(id)
         .join(format!("usage-{id}.tsv"));
-    if e.usage == "-"
+    if !skill
+        && e.usage == "-"
         && path
             .symlink_metadata()
             .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
@@ -78,6 +79,16 @@ fn usage(e: &Entry<'_>, role: &str, w: &Worker) -> Result<metrics::Usage> {
     }
     let header = format!("v1\trun\t{id}\t-\n");
     let values = data.strip_prefix(&header).ok_or("stale_usage")?;
+    readings(values, role, w, skill)
+}
+
+fn readings(values: &str, role: &str, w: &Worker, skill: bool) -> Result<metrics::Usage> {
+    if skill {
+        let model = w.model.ok_or("unverified_model")?;
+        if values.split('\t').nth(4) != Some(model) {
+            return Err("unverified_usage");
+        }
+    }
     if values.is_empty() {
         return Ok(metrics::Usage::default());
     }
@@ -104,6 +115,22 @@ fn quality(
     Ok(outcome)
 }
 
+// Restore the full approved prompt first. Only the declared instruction
+// may differ. Even an optional test retention choice must remain fixed.
+fn comparable_input(report: &str, skill: bool, guided: bool) -> Result<Option<String>> {
+    if skill {
+        return Ok(field(report, "retained_test").ok().map(str::to_owned));
+    }
+    if guided {
+        return Ok(None);
+    }
+    Ok(Some(
+        field(report, "input_sha256")
+            .map_err(|_| "stale_evidence")?
+            .into(),
+    ))
+}
+
 fn observe(
     e: &Entry<'_>,
     a: &Attempt,
@@ -116,17 +143,10 @@ fn observe(
         process::Verdict::Violation(..) => "violation",
         process::Verdict::Inconclusive => "inconclusive",
     };
+    let skill = field(&a.report, "skill").ok();
     Ok(Trial {
-        // Only a guidance comparison deliberately varies the input.
-        input: if version.is_some() {
-            None
-        } else {
-            Some(
-                field(&a.report, "input_sha256")
-                    .map_err(|_| "stale_evidence")?
-                    .into(),
-            )
-        },
+        skill: skill.map(str::to_owned),
+        input: comparable_input(&a.report, skill.is_some(), version.is_some())?,
         reason,
         started: field(&a.report, "started_unix")
             .ok()
@@ -138,7 +158,7 @@ fn observe(
         timeout: field(&a.report, "client_status").ok() == Some("timeout")
             || a.stages.ends_with("stop\ttimeout\n"),
         elapsed: elapsed(a, &w.adapter),
-        usage: usage(e, a.case.role, w)?,
+        usage: usage(e, a.case.role, w, skill.is_some())?,
     })
 }
 
@@ -198,6 +218,9 @@ pub(super) fn table(
             println!("manifest={side} line={}", index + 1);
         }
         v?;
+    }
+    if side.is_none() && rows.values().any(|trial| trial.skill.is_some()) {
+        return Err("undeclared_skill");
     }
     let (worker, source) = config.ok_or("no_trials")?;
     Ok((rows, worker, source))

@@ -137,7 +137,7 @@ Before and after changing the Factory, run [`./target/release/factory replay --a
 
 Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#replay-one-case-offline) for one private attempt with fixed responses. Inspect the result with [`factory evaluate outcome --attempt <id>`](docs/reference-cases.md#evaluate-a-recorded-outcome). To review one proposed external invocation without sending it, [preview a supervised trial](docs/reference-cases.md#preview-a-supervised-trial). For an explicit model, [request a supported ID](docs/providers.md#model-specific-trials) in the preview and review the reported identity after the trial.
 
-Use [`factory compare`](docs/reference-cases.md#compare-matched-trials) to inspect gains, regressions, timings and cost coverage across two sets of recorded trials for the same role.
+Use [`factory compare`](docs/reference-cases.md#compare-matched-trials) to inspect gains, regressions, timings and cost coverage across two sets of recorded trials for the same role. To test a single instruction with the worker fixed, [compare one built-in skill](docs/reference-cases.md#compare-one-built-in-skill) with `--skill <id>`.
 
 Run [`factory feedback --project . --automatic`](docs/teams.md#inspect-automatic-feedback) to see check failures, requests for changes, refusals, human decisions and repeated attempts. Each completed run records its outcome locally, even without a manual note.
 

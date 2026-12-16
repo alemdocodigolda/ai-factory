@@ -206,6 +206,7 @@ struct Trial<'a> {
     keep_test: bool,
     adapter: &'static Adapter,
     model: Option<&'static str>,
+    skill: Option<skill::Skill<'a>>,
     guidance: Option<(&'a str, &'a str)>,
     approval: Option<(&'a str, &'a str)>,
 }
@@ -244,22 +245,21 @@ fn selection<'a>(
     model: Option<&'static str>,
     rest: &[&'a str],
 ) -> Option<Trial<'a>> {
-    let (guidance, keep_test, rest) = match rest {
+    let (guidance, skill, rest) = match rest {
         [
             "--guidance",
             path,
             side @ ("current" | "proposed"),
-            remaining @ ..,
-        ] if case.role == "qa" && model.is_some() => (Some((*path, *side)), false, remaining),
-        ["--keep-test", remaining @ ..] if case.role == "qa" => (None, true, remaining),
-        _ => (None, false, rest),
+            tail @ ..,
+        ] if case.role == "qa" && model.is_some() => (Some((*path, *side)), None, tail),
+        ["--skill", id, tail @ ..] if model.is_some() => {
+            (None, Some(skill::Skill::current(case.role, id).ok()?), tail)
+        }
+        _ => (None, None, rest),
     };
-    let approval = match rest {
-        [] => None,
-        ["--attempt", id, "--approve", hash] => Some((*id, *hash)),
-        _ => return None,
-    };
+    let (keep_test, approval) = consent(rest, case.role == "qa" && guidance.is_none())?;
     Some(Trial {
+        skill,
         keep_test,
         guidance,
         model,
@@ -267,6 +267,18 @@ fn selection<'a>(
         adapter,
         approval,
     })
+}
+
+fn consent<'a>(rest: &[&'a str], can_keep: bool) -> Option<(bool, Option<(&'a str, &'a str)>)> {
+    let (keep, rest) = match rest {
+        ["--keep-test", tail @ ..] if can_keep => (true, tail),
+        _ => (false, rest),
+    };
+    match rest {
+        [] => Some((keep, None)),
+        ["--attempt", id, "--approve", hash] => Some((keep, Some((id, hash)))),
+        _ => None,
+    }
 }
 
 pub(super) fn now() -> io::Result<u64> {
@@ -303,6 +315,9 @@ impl Trial<'_> {
     }
 
     fn bind(&self, run: &mut Run<'_>) -> io::Result<()> {
+        if let Some(item) = &self.skill {
+            item.apply(run, self.case.role)?;
+        }
         let pos = run
             .members
             .iter()
@@ -341,14 +356,22 @@ impl Trial<'_> {
             self.case.id,self.case.version,self.case.role,self.case.scope,
             project::sha256(permit.input.as_bytes())?,self.adapter.id,self.adapter.provider,permit.worker
         ).into_bytes();
+        self.disclose(&mut data)?;
+        run.describe(&mut data)?;
+        Ok(data)
+    }
+
+    fn disclose(&self, data: &mut Vec<u8>) -> io::Result<()> {
         if let Some(model) = self.model {
             writeln!(data, "requested_model={model}")?;
+        }
+        if let Some(item) = &self.skill {
+            writeln!(data, "skill={}", item.key())?;
         }
         if self.keep_test {
             writeln!(data, "retained_test={}", verify::TEST)?;
         }
-        run.describe(&mut data)?;
-        Ok(data)
+        Ok(())
     }
 
     fn run(&self) -> io::Result<()> {
@@ -381,6 +404,9 @@ impl Trial<'_> {
     }
 
     fn submit(&self, run: &Run<'_>, dir: &Path, task: &Task, data: &[u8]) -> io::Result<()> {
+        if let Some(item) = &self.skill {
+            item.snapshot(dir, self.approval.is_some())?;
+        }
         let hash = project::sha256(data)?;
         if let Some((_, approval)) = self.approval {
             let mut report = confirm(dir, data, &hash, approval)?;
