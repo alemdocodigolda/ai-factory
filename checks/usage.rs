@@ -43,12 +43,7 @@ fn same_engineering_proposal_and_review_with_both_transports() {
         assert!(out.status.success(), "{out:?}");
         assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
         assert_eq!(read(p.0.join("src/a.mjs")), "export const value = 0;\n");
-        let dir = fs::read_dir(p.0.join(".factory"))
-            .unwrap()
-            .next()
-            .unwrap()
-            .unwrap()
-            .path();
+        let dir = p.only_attempt();
         let id = dir.file_name().unwrap().to_str().unwrap();
         let usage = read(dir.join(format!("usage-{id}.tsv")));
         assert!(usage.starts_with(&format!("v1\trun\t{id}\t-\n")));

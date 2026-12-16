@@ -6,7 +6,7 @@ const REVIEW: &str = "reviewer\tjudge\tclaude\tAnthropic\t-";
 const BUILD: &str = "engineer\tdev\tcodex\tOpenAI\t-";
 const QA: &str = "qa\tchecker\tcodex\tOpenAI\t-";
 
-fn write(path: &std::path::Path, value: &str) -> String {
+pub(super) fn write(path: &std::path::Path, value: &str) -> String {
     fs::write(path, value).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     let out = Command::new("/usr/bin/shasum")

@@ -67,7 +67,7 @@ Run the board from a terminal after the debug build above. Open the printed HTML
 ./target/debug/factory board --project . --watch
 ```
 
-The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card or the progress panel is open.
+The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card, Factory progress or Project history is open.
 
 Without `--watch`, the command prints a self-contained HTML snapshot. To select a single run, pass its directory name from the CLI output. Replace the illustrative ID below. Keep saved pages private.
 
@@ -82,17 +82,19 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 | Needs you | A proposal needs human review, a run stopped or evidence is incomplete. |
 | Done | The original code already met the acceptance test. |
 
-The newest report by modification time represents each repository and issue pair. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
+The latest dated attempt represents each repository and issue pair. Undated attempts follow in file modification order for compatibility. Their event date stays unknown. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
 
 Open a card to see which version the acceptance test checked. A failed baseline test means the original code still needs work. The task can stay in **To do** until an agent starts. Once the proposal has test results, the card shows its acceptance result. Missing or unverified results appear as **No result**.
 
-The board reads regular reports, optional decisions, stage traces and usage records up to 64 KiB each in local run and plan directories. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
+Expand **Histórico do projeto** or **Project history** to follow a plan through QA retries and runs in recorded order. Compare UTC times and sequence numbers, including after a file copy. **Selected test** identifies the QA attempt only when its output uniquely matches the reviewed evidence. An unknown link calls for inspection. See [dated history](docs/teams.md#inspect-dated-history) for a reproducible offline check.
+
+The board reads regular reports, optional decisions, stage traces, dated history and usage records up to 64 KiB each in local run and plan directories. To verify a plan link it also checks the local plan, review and acceptance file under the same limit. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
 
 For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
 
 ### Follow Factory progress
 
-Expand **Evolução da Factory** or **Factory progress** above the project metrics. The panel appears when the project has run reports. It shows the last eight verified attempts, newest report first by modification time. Open a card for its full history. A single-run view shows only that attempt's verified outcome and omits the project panel.
+Expand **Evolução da Factory** or **Factory progress** above the project metrics. The panel appears when the project has run reports. It shows the last eight verified attempts, in the same order used by the cards. Open a card for its full history. A single-run view shows only that attempt's verified outcome and omits the project panel.
 
 - Verified attempts and tasks use the same evidence as [automatic feedback](docs/teams.md#inspect-automatic-feedback). Extra attempts are the difference between these counts. They can indicate rework. A second attempt on the same issue in the same repository adds one extra attempt. A run without an issue is its own task.
 - Failed checks exclude generic failures. Change requests include reviewer requests and human requests. Refusals include scope and approval controls and human declines. A verified human decision takes precedence in the recent list. Missing or contradictory evidence remains unresolved and does not change the card's original state.
@@ -104,7 +106,7 @@ The project view reads private feedback journals up to 1 MiB to compute proposal
 
 Expand **Metrics** on the board. The counts cover all attempts in the selected project, including failed retries. Card columns still show only the latest state of each task. A single-run filter limits metrics to that attempt. A refresh recomputes them from the current files. No totals are saved.
 
-- Each valid run trace contributes one sample per recorded stage and role. A project view counts each recorded plan and its separate QA attempts once, even when two runs use the same plan. A filtered run omits shared preparation. The QA manifest does not prove which retry belongs to one run.
+- Each valid run trace contributes one sample per recorded stage and role. A project view counts each recorded plan and its separate QA attempts once, even when two runs use the same plan. A filtered run omits shared preparation. Project history checks each QA output against the reviewed manifest before identifying a retry.
 - Run trace coverage compares readable traces with attempts. Legacy reports still count towards outcomes. Skipped operations have no duration. An interrupted operation increases the number started without adding a measurement. Durations use whole milliseconds. Means use measured values only and round to the nearest millisecond, with halves rounded up.
 - A failed run contributes its recorded stop reason or an unknown cause. Plan and QA stops come from their own terminal records. Unreadable QA records mark the summary partial. A plan with malformed QA filenames or more than 128 QA attempts omits that QA history and also marks the summary partial.
 - Provider totals show known values with the fraction of recorded worker stages carrying that measurement. A dash means no sample. A reported zero remains zero. Codex input includes cached reads. Claude input excludes cache reads and creation. No totals combine these different conventions. Costs stay separate by three-letter currency and accept at most six fractional digits. The [optional structured mode](docs/providers.md#per-invocation-usage) records reported token counts. Neither client supplies verified charges. Do not infer price, savings, human approval or a merge.

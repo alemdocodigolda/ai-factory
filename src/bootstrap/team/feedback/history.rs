@@ -153,7 +153,7 @@ fn plan_matches(text: &str, plan: &str, review: &str) -> io::Result<()> {
     same_fields(text, review, &["plan_sha256", "acceptance_sha256"])
 }
 
-fn verify_plan(root: &Path, id: &str, text: &str) -> io::Result<()> {
+pub(in crate::bootstrap::team) fn verify_plan(root: &Path, id: &str, text: &str) -> io::Result<()> {
     let plan = linked(root, id, text, "plan.txt", "plan_sha256")?;
     let review = linked(root, id, text, "review.txt", "review_sha256")?;
     let test = match profile(text)? {

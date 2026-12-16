@@ -271,7 +271,7 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 Open a Human review card for a team proposal from a GitHub issue. For one specific attempt, use `factory board --project . --run factory.Example123 --lang en` with its real run ID. The card gives the recorded Git revision and SHA-256 digests of the candidate and patch. The reviewer’s recommendation comes from an agent. The decision belongs to the operator.
 
 1. In a trusted local project, open `.factory/<run>/report.txt` as plain text with execution disabled. Check the repository, issue, target branch, revision, selected files and tests. Verify the independent test against its recorded digest.
-2. Read `change.patch` as text, compare `base/` and `candidate/` in a trusted viewer and check the patch digest with `shasum -a 256 .factory/<run>/change.patch`. Do not execute files to inspect them. The board reads only reports. Actual copies and patch are verified when you confirm.
+2. Read `change.patch` as text, compare `base/` and `candidate/` in a trusted viewer and check the patch digest with `shasum -a 256 .factory/<run>/change.patch`. Do not execute files to inspect them. The board does not inspect the patch or project snapshots. The confirmation checks both.
 3. Expand **Approve**, **Decline** or **Request changes**. Inspect the displayed command and run exactly one from that project’s root with your trusted Factory executable. The following illustrates its form.
 
 ```sh
@@ -525,6 +525,27 @@ The first row contains four tab-separated fields, the literal v1, the phase (pla
 - Each operation has its own timer. Human approval waits, argument validation and time between commands are excluded. Recording failures stop the operation. Only stages actually entered have a begin row.
 
 The workflow bounds the number of rows by the fixed role list and two check stages. There are no free-text fields, sources, prompts or raw replies. Treat older runs without this file and malformed records as missing evidence. Timings are never read as approval, delivery instructions or test results. Deleting these private metrics does not change the report or plan digests.
+
+## Inspect dated history
+
+Run `factory board --project .` and expand **Histórico do projeto**. Use `--lang en` for **Project history**. Read top to bottom by start sequence. A shared plan and its QA attempts appear once, even across several runs. Each stage shows its start, end if recorded, and the original monotonic duration. A stop includes the recorded reason when available. A skipped stage and a stage still running or interrupted have no invented completion time. The ordinary card keeps the execution result. A single-run filter reads only that run and omits the project table.
+
+On narrow screens each attempt appears as a vertical card with its origin and stages. The same labels and icons appear in the wider table. A green check means completed, a red cross means stopped, a grey dash means skipped and amber dots mean interrupted or still in progress.
+
+For example, suppose a plan is followed by a QA timeout, a second QA attempt that writes a review, and two runs. Both runs can name that second QA attempt. The board verifies the report against the plan, selected paths, review and acceptance file. It requires the same task and parent, a matching plan output and exactly one matching QA output completed between plan and run. If that chain is missing, ambiguous or stale, **Selected test** stays **Unknown**. A later retry cannot establish an earlier choice.
+
+New team traces have a separate private `history-<attempt>.tsv` beside their stage file. A QA file lives with its plan. Each tab-separated header records `v1`, the SHA-256 digest of the canonical project path, the SHA-256 digest of the task key, phase, attempt ID and plan ID or `-`. The task key is the lowercase repository slug plus `#` and issue number, or the individual run ID for unlinked work. Each event records a project sequence, UTC milliseconds since the Unix epoch, an operation and a reference.
+
+| Operation | Reference |
+|---|---|
+| `start` | `-` |
+| `begin`, `end` | The role or check in the matching stage trace |
+| `skip` | `workers` or `candidate` |
+| `output` | SHA-256 of the saved plan or QA review, after the corresponding stages succeed |
+
+The sequence resolves equal or reversed wall clocks. Keep the private `.factory/history-sequence-v1` counter with the project. Its lock protects the next number. The counter and new files are created with mode 0600. A busy or invalid counter or a failed history write can leave a gap. It never grants approval, retries or changes worker dispatch. The board rejects linked, oversized, truncated, conflicting or foreign evidence. It does not repair files or backfill legacy dates. Copying files within the same project preserves valid dates. Moving to a different project path invalidates the binding. The preflight before team tracing, single-agent pilot and reference trials do not create this history.
+
+To reproduce the fixed-clock, changed timestamp, invalid evidence and simulated QA retry checks offline, run `cargo test --frozen --test board --test planning history`. The planning fixture uses simulated clients and deliberately stops at the baseline check. Neither the board nor these tests call a paid provider.
 
 ## Inspect provider usage
 

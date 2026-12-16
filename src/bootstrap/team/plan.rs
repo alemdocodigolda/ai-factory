@@ -128,7 +128,7 @@ fn architecture(
     names: &str,
     root: &Path,
     dir: &Path,
-) -> io::Result<()> {
+) -> io::Result<String> {
     let answer = propose(
         architect,
         &inputs.issue.goal,
@@ -155,14 +155,22 @@ pub(super) fn execute(
 ) -> io::Result<()> {
     let names = scope::inventory(&inputs.base)?;
     let dir = project::create_run(root)?;
-    let mut trace = super::Trace::plan(&dir)?.selected(selection)?;
+    let mut trace = super::Trace::plan(root, &dir, &inputs.issue)?.selected(selection)?;
     let criterion = trace.worker(product, |call| acceptance(call, &inputs.issue.goal))?;
-    trace.worker(architect, |call| {
+    let digest = trace.worker(architect, |call| {
         architecture(call, inputs, &criterion, &names, root, &dir)
-    })
+    })?;
+    trace.output(&digest);
+    Ok(())
 }
 
-fn save(root: &Path, dir: &Path, inputs: &Inputs, criterion: &str, answer: &str) -> io::Result<()> {
+fn save(
+    root: &Path,
+    dir: &Path,
+    inputs: &Inputs,
+    criterion: &str,
+    answer: &str,
+) -> io::Result<String> {
     let files = proposed_files(&inputs.base, answer)?;
     inputs.verify(root)?;
     let mut plan = format!("{}criterion={criterion}\n", inputs.header()?);
@@ -173,7 +181,7 @@ fn save(root: &Path, dir: &Path, inputs: &Inputs, criterion: &str, answer: &str)
     let path = dir.join("plan.txt");
     fs::File::create_new(&path)?.write_all(plan.as_bytes())?;
     println!("Plano: {}\nplan_sha256={digest}", path.display());
-    Ok(())
+    Ok(digest)
 }
 
 #[cfg(test)]

@@ -53,7 +53,14 @@ pub(super) struct Attempt {
     pub candidate: Option<usize>,
     pub acceptance: Option<Acceptance>,
     pub elapsed: Option<u64>,
-    pub modified: SystemTime,
+    pub start: Option<(u64, u64)>,
+    modified: SystemTime,
+}
+
+impl Attempt {
+    pub(super) fn order(&self) -> (Option<(u64, u64)>, SystemTime, &str) {
+        (self.start, self.modified, &self.id)
+    }
 }
 
 fn has(text: &str, prefix: &str) -> bool {
@@ -285,6 +292,7 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
         review,
         id: id.into(),
         issue,
+        start: None,
         modified,
         state,
         profile,
@@ -337,10 +345,14 @@ pub(super) fn tasks(
         let (key, run) = attempt(root, &id, metrics);
         groups.entry(key).or_default().push(run);
     }
+    let starts = metrics.history.order();
     let mut tasks: Vec<_> = groups.into_values().collect();
     for runs in &mut tasks {
-        runs.sort_by(|a, b| b.modified.cmp(&a.modified).then(b.id.cmp(&a.id)));
+        for run in runs.iter_mut() {
+            run.start = starts.get(&run.id).copied();
+        }
+        runs.sort_by(|a, b| b.order().cmp(&a.order()));
     }
-    tasks.sort_by(|a, b| b[0].modified.cmp(&a[0].modified));
+    tasks.sort_by(|a, b| b[0].order().cmp(&a[0].order()));
     tasks
 }

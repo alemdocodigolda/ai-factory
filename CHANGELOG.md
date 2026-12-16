@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added local project history to the Kanban. Team plans, QA retries and runs keep their recorded order after file timestamps change. The board identifies a uniquely verified QA attempt and labels missing dates or ambiguous links. Stage icons accompany the status labels, and narrow screens show one card per attempt.
+
+- Fixed the English Kanban summary when exactly one task needs attention.
+
 - Fixed the Kanban card so it identifies whether the baseline or the proposal passed or failed the acceptance test. A pending task with a failed baseline now explains that work has yet to start.
 
 - Added Factory progress to the local project board in Portuguese and English. It shows verified outcomes, extra attempts, requests for changes, refusals and ranked improvement proposals. Single-run views keep project totals private.

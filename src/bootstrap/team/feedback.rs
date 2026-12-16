@@ -1,5 +1,6 @@
 mod cases;
 mod history;
+pub(super) use history::verify_plan;
 pub(super) mod recurring;
 pub(super) use cases::qualified;
 

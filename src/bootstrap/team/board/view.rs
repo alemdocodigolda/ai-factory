@@ -103,7 +103,8 @@ fn history(runs: &[Attempt], t: Label) -> String {
         let duration = time(run);
         let id = &run.id;
         let feedback = progress::history(run, t);
-        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{steps}</span>{feedback}</li>"#)
+        let date = run.start.map(super::history::view::date).unwrap_or_else(|| t("Data indisponível","Date unavailable").into());
+        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{date}</span><span>{steps}</span>{feedback}</li>"#)
     }).collect()
 }
 
@@ -368,10 +369,22 @@ pub(super) fn render(
             tasks.len(),
             t("no quadro", "on the board"),
             attention,
-            t("a pedir atenção", "need attention")
+            t(
+                "a pedir atenção",
+                if attention == 1 {
+                    "needs attention"
+                } else {
+                    "need attention"
+                }
+            )
         )
     };
     let insights = metrics.html(tasks.len(), t);
+    let history = if metrics.progress.is_some() {
+        metrics.history.html(t)
+    } else {
+        String::new()
+    };
     let progress = metrics
         .progress
         .map(|p| p.html(&tasks, t, watch))
@@ -383,7 +396,7 @@ pub(super) fn render(
 <title>{title} · AI Factory</title><style>{STYLE}{}</style></head>
 <body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
 <main class="wrap"><div class="top"><div><h1>{title}</h1><p>{summary}</p></div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
-{progress}{insights}<div class="lanes">{}</div><footer>{}</footer></main>
+{progress}{insights}{history}<div class="lanes">{}</div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         progress::STYLE,
         t("Só o que precisa de mim", "Only what needs me"),
@@ -396,6 +409,10 @@ pub(super) fn render(
 }
 
 const SCRIPT: &str = r#"
+for (const time of document.querySelectorAll('time[data-utc]')) {
+  time.dateTime = new Date(Number(time.dataset.utc)).toISOString()
+  time.textContent = time.dateTime.replace('T',' ').replace('Z',' UTC')
+}
 for (const item of document.querySelectorAll('article')) {
   item.querySelector('.card').onclick = () => item.querySelector('dialog').showModal()
 }
@@ -410,7 +427,7 @@ window.onhashchange = applyFocus
 applyFocus()
 if (document.body.dataset.watch === 'true') {
   setInterval(() => {
-    if (!document.hidden && !document.querySelector('dialog[open],.evolution[open]')) location.reload()
+    if (!document.hidden && !document.querySelector('dialog[open],.evolution[open],.timeline[open]')) location.reload()
   }, 5000)
 }
 "#;
@@ -471,6 +488,19 @@ small{padding:3px 8px;border-radius:6px;letter-spacing:.3px}
 .insights table{font-variant-numeric:tabular-nums;width:100%;border-collapse:collapse;white-space:nowrap}
 .insights th,.insights td{border-bottom:1px solid #e3e7e5;padding:8px;text-align:right}
 .insights th:first-child{text-align:left;padding-left:0}
+.timeline :is(td,th){text-align:left;vertical-align:top}
+.timeline p{margin:0 0 7px}
+.timeline span{display:block;color:#536660;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums;text-wrap:balance}
+.timeline time{display:inline-block}
+.timeline code{margin:2px 0 5px}
+.timeline td:last-child{white-space:normal;min-width:228px}
+.timeline [data-outcome]{position:relative;padding-left:25px;font-weight:600;color:#52665e;--bg:#edf0ed;text-wrap:balance}
+.timeline [data-outcome=ok]{color:#08664c;--bg:#d6f2e7}
+.timeline [data-outcome=failed]{color:#a13028;--bg:#ffebe8}
+.timeline [data-outcome=incomplete]{color:#925000;--bg:#ffedd2}
+.timeline [data-outcome] b{position:absolute;left:0;top:1px;width:18px;line-height:18px;text-align:center;border-radius:50%;background:var(--bg)}
+.timeline td p:last-child{margin-bottom:0}
+li time[data-utc]{float:none}
 footer{padding:20px 0 32px}
 dialog{border:none;margin:0 0 0 auto;max-height:100%;height:100%;width:min(480px,100%);max-width:100%;padding:32px;color:inherit;background:white}
 dialog::backdrop{background:#0b211f61}
@@ -489,5 +519,17 @@ code,li span{display:block;margin-top:3px}
 .decision details{padding:10px;border:1px solid #dfe5e1;border-radius:8px;margin:6px 0}
 .decision summary{font-weight:600;cursor:pointer}
 @media(max-width:1000px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}section{min-height:0}}
+@media(max-width:760px){
+.timeline{padding:14px}
+.timeline thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.timeline table,.timeline tbody,.timeline tr,.timeline :is(th,td){display:block;white-space:normal;overflow-wrap:anywhere}
+.timeline tbody tr{margin-top:12px;border:1px solid #dce5df;border-radius:10px}
+.timeline th:first-child{padding:10px 12px;background:#f4f7f5;border-radius:10px 10px 0 0;font-size:15px}
+.timeline td,.timeline td:last-child{min-width:0;padding:10px 12px}
+.timeline td:last-child{border:0}
+.timeline td:empty{display:none}
+.timeline td code:last-child{margin-bottom:0}
+}
+@media(max-width:360px){.timeline [data-outcome] span{margin:3px 0 0 -25px}}
 @media(max-width:580px){.lanes{grid-template-columns:1fr}.wrap{width:91%}.top{margin:24px 0 18px}.top button{margin-top:10px}header b{font-size:16px}header span{font-size:12px}dialog{padding:22px}}
 "#;

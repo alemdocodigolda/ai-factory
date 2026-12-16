@@ -140,7 +140,12 @@ fn issue_preflight_blocks_drift_and_binds_an_open_issue_before_baseline_checks()
     let out = root.run("DIRTY", "");
     assert_eq!(out.status.code(), Some(1));
     let runs = root.0.join(".factory");
-    let run = fs::read_dir(runs).unwrap().next().unwrap().unwrap().path();
+    let mut dirs = fs::read_dir(runs)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir());
+    let run = dirs.next().unwrap();
+    assert!(dirs.next().is_none());
     let report = fs::read_to_string(run.join("report.txt")).unwrap();
     assert!(
         report

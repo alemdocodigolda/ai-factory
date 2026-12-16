@@ -218,12 +218,14 @@ impl Run<'_> {
         let mut report = fs::File::create_new(dir.join("report.txt"))?;
         let started = Instant::now();
         self.describe(&mut report)?;
+        let task = self.evidence.as_deref().unwrap_or_default();
         let result = self
             .check_security(protected, &mut report)
             .and_then(|ready| {
                 evidence::require(ready, "A equipa não inclui a revisão de segurança exigida")
             })
             .and_then(|_| Trace::run(&dir, plan))
+            .map(|trace| trace.dated(self.root, task))
             .and_then(|trace| trace.selected(selection))
             .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected));
         if let Err(error) = &result {
