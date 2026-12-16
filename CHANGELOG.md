@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add opt-in generic macOS notifications for new decisions and verified stops in a project watch.
+
 - Added separate local decisions for a plan and its generated test in interactive board sessions. Confirmation rechecks local evidence and keeps dispatch and execution approvals in the terminal.
 
 - Added two-step answers to explicit requirement questions in an interactive board. The local answer stays with the exact plan and grants no dispatch or scope approval.

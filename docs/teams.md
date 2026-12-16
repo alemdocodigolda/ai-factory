@@ -322,6 +322,16 @@ One private `decision-plan.txt` and a separate `decision-qa-<attempt>.txt` for e
 
 Run `cargo test --frozen --test delivery -- decision::interactive::preparation` and `node --test checks/board-review.test.cjs` to verify the two review points, cancellation, stale evidence and the terminal boundary without provider calls.
 
+### Receive private watch notifications on macOS
+
+Use `factory board --project . --watch --notify` for one project. For English, insert `--lang en` before `--watch`. Notifications are off by default. Snapshots, a single run and interactive sessions cannot enable them. The browser never asks for permission. Press Enter in the terminal to stop watching and discard the session's in-memory record.
+
+The first refresh includes outstanding decisions. A new plan review, generated test, proposal or explicit question triggers one request per attempt, version and kind. A changed question text is a new request. An active decision takes priority over an older stop. Without a pending decision, only the newest attempt of a task can alert on a verified stop or a required security worker recorded as missing. Routine progress, unknown failures and saved decisions stay quiet. Refreshing the page and reopening a card cause no notifications. A new session can announce pending items again.
+
+The local adapter passes only a fixed message to macOS via `/usr/bin/osascript`. Even a locked screen might show **AI Factory** and **Check the board.** Open the board yourself. There is no link, action, project name, file path, question or task ID in the notification. A reported failure or timeout prints one generic warning. The watch continues without retrying that event. A successful request cannot prove that macOS displayed it. The system can suppress notifications silently.
+
+Run `cargo test --frozen --bin factory -- board::alerts` for simulations and `cargo test --frozen --test board -- watch_publishes_changes_privately_and_stops_on_enter` for the read-only watch lifecycle. Confirm actual presentation only with explicit permission before release.
+
 ## Deliver an approved issue run
 
 Only an issue run ending in `review_required` is eligible. A role's approval does not grant Git or GitHub permissions. Keep `.factory/` private. Use a trusted local machine, repository, Git configuration, hooks and executables. The checks detect drift in reviewed data. A local user who can forge artifacts and supply a new approval can bypass that trust boundary.

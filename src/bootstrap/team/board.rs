@@ -1,3 +1,4 @@
+mod alerts;
 mod answer;
 mod decision;
 pub(in crate::bootstrap) mod efficiency;
@@ -29,8 +30,24 @@ struct Options<'a> {
     root: &'a Path,
     run: Option<&'a str>,
     english: bool,
-    watch: bool,
-    interactive: bool,
+    mode: Mode,
+}
+
+enum Mode {
+    Snapshot,
+    Watch { notify: bool },
+    Interactive,
+}
+
+fn mode(args: &[OsString], project: bool) -> (&[OsString], Mode) {
+    match args {
+        [rest @ .., w, n] if project && w == "--watch" && n == "--notify" => {
+            (rest, Mode::Watch { notify: true })
+        }
+        [rest @ .., flag] if flag == "--watch" => (rest, Mode::Watch { notify: false }),
+        [rest @ .., flag] if project && flag == "--interactive" => (rest, Mode::Interactive),
+        _ => (args, Mode::Snapshot),
+    }
 }
 
 fn selection(args: &[OsString]) -> Option<(Option<&str>, &[OsString])> {
@@ -89,29 +106,23 @@ fn options(args: &[OsString]) -> Option<Options<'_>> {
         return None;
     }
     let (run, tail) = selection(tail)?;
-    let (tail, watch, interactive) = match tail {
-        [rest @ .., flag] if flag == "--watch" => (rest, true, false),
-        [rest @ .., flag] if flag == "--interactive" && run.is_none() => (rest, false, true),
-        _ => (tail, false, false),
-    };
-    let english = language(tail)?;
+    let (tail, mode) = mode(tail, run.is_none());
     Some(Options {
         root,
         run,
-        english,
-        watch,
-        interactive,
+        english: language(tail)?,
+        mode,
     })
 }
 
 pub fn board(args: &[OsString]) -> ExitCode {
     let Some(opts) = options(args) else {
         eprintln!(
-            "factory board --project <dir> [--run <id>] [--lang pt|en] [--watch | --interactive]"
+            "factory board --project <dir> [--run <id>] [--lang pt|en] [--watch [--notify] | --interactive]"
         );
         return ExitCode::from(2);
     };
-    let page = |host: Option<&str>| {
+    let page = |host: Option<&str>, alerts: Option<&mut alerts::Session>| {
         let mut metrics = metrics::Summary::default();
         let mut tasks = report::tasks(opts.root, opts.run, &mut metrics);
         if opts.run.is_none() {
@@ -119,14 +130,24 @@ pub fn board(args: &[OsString]) -> ExitCode {
                 .history
                 .reviews(opts.root, &mut tasks, host.is_some());
         }
-        view::render(tasks, opts.english, opts.watch, metrics, host)
+        if let Some(session) = alerts {
+            session.observe(&tasks, opts.english, alerts::send);
+        }
+        view::render(
+            tasks,
+            opts.english,
+            matches!(opts.mode, Mode::Watch { .. }),
+            metrics,
+            host,
+        )
     };
-    let result = if opts.interactive {
-        interactive::serve(opts.root, |host| page(Some(host)))
-    } else if opts.watch {
-        watch(|| page(None))
-    } else {
-        io::stdout().write_all(page(None).as_bytes())
+    let result = match opts.mode {
+        Mode::Interactive => interactive::serve(opts.root, |host| page(Some(host), None)),
+        Mode::Watch { notify } => {
+            let mut session = notify.then(alerts::Session::default);
+            watch(|| page(None, session.as_mut()))
+        }
+        Mode::Snapshot => io::stdout().write_all(page(None, None).as_bytes()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -150,7 +171,7 @@ fn replace_page(path: &Path, contents: &str) -> io::Result<()> {
     fs::rename(temp, path)
 }
 
-fn watch(page: impl Fn() -> String) -> io::Result<()> {
+fn watch(mut page: impl FnMut() -> String) -> io::Result<()> {
     let dir = Temp::new()?;
     let path = dir.path.join("board.html");
     let input = stop_on_enter();

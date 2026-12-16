@@ -108,7 +108,7 @@ pub(in crate::bootstrap::team) struct Outcome {
     pub human: &'static str,
     task: String,
     profile: &'static str,
-    stop: Option<Stop>,
+    pub(in crate::bootstrap::team) stop: Option<Stop>,
 }
 
 pub(in crate::bootstrap::team) fn outcome(

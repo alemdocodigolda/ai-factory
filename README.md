@@ -69,6 +69,8 @@ Run the board from a terminal after the debug build above. Open the printed HTML
 
 The default board and watch mode are read-only and use Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card, Factory progress or Project history is open.
 
+On macOS, append `--notify` to a full-project `--watch` for [optional generic notifications](docs/teams.md#receive-private-watch-notifications-on-macos) about new decisions and confirmed blockers. The same item can be announced again after restarting.
+
 Without a live mode, the command prints a self-contained HTML snapshot. To select a single run, pass its directory name from the CLI output. Replace the illustrative ID below. Keep saved pages private.
 
 ```sh
