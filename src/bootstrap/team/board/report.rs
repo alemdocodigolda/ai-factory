@@ -1,6 +1,6 @@
 use super::super::{
     delivery,
-    evidence::{field, profile, read_report, valid_digest, validate_id},
+    evidence::{field, profile, read_report, require, valid_digest, validate_id},
     feedback::recurring::{self, Outcome},
     github, local_task, quality, roles,
 };
@@ -112,7 +112,8 @@ fn adapter(text: &str, role: &str) -> Option<&'static str> {
 
 pub(in super::super) fn task_key(text: &str, id: &str) -> (String, Option<i32>) {
     if local_task::marked(text) {
-        return (id.into(), None);
+        let task = local_task::identity(text).map(|local| format!("local:{local}"));
+        return (task.unwrap_or_else(|| id.into()), None);
     }
     if let (Ok(repo), Ok(number)) = (field(text, "repository"), field(text, "issue"))
         && let Some(n) = github::number(number)
@@ -121,6 +122,17 @@ pub(in super::super) fn task_key(text: &str, id: &str) -> (String, Option<i32>) 
         return (format!("{}#{n}", repo.to_ascii_lowercase()), Some(n));
     }
     (id.into(), None)
+}
+
+// The event clock stores the project separately. Counts also include it in the key.
+pub(in super::super) fn group_key(text: &str, id: &str) -> io::Result<(String, Option<i32>)> {
+    let (key, issue) = task_key(text, id);
+    if local_task::marked(text) {
+        require(key != id, "Identidade local incompleta")?;
+        let project = field(text, "project_sha256")?;
+        return Ok((format!("{project}:{key}"), None));
+    }
+    Ok((key, issue))
 }
 
 pub(super) fn digest(text: &str, key: &str) -> bool {
@@ -274,7 +286,7 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
     if !missing && let Some(progress) = &mut metrics.progress {
         progress.observe(root, id, &text, modified);
     }
-    let (key, issue) = task_key(&text, id);
+    let (key, issue) = group_key(&text, id).unwrap_or_else(|_| (id.into(), None));
     let roles = history(&text);
     let profile = known_profile(&text);
     let state = status(&text, modified, profile, roles.as_deref());

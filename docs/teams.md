@@ -472,6 +472,7 @@ The command prints a read-only summary. A different project, changed report, sup
 | Output | How to interpret it |
 |---|---|
 | `issue`, `repository_sha256`, `revision` | The recorded issue number, SHA-256 of the lowercase repository slug and recorded commit. Manual runs can lack these fields. |
+| `local_task`, `task_version` | A verified local reference such as `local:81` and the first 12 characters of its task digest. The revision is the recorded Git commit. |
 | `scope_sha256`, `candidate_sha256`, `patch_sha256` | A digest of the selected paths in sorted order, joined by one NUL byte, and the proposal and patch references from the report. The selected scope can include unchanged files. The lookup never opens the patch or project sources. |
 | `plan=verified`, `plan_id` | The run stage header identifies a plan whose plan, review and test digests match the report. Identity fields and selected paths must agree. Two runs may share this plan. The manifest does not identify a QA generation attempt, so the lookup associates no QA retry by time. |
 | `phase`, `attempt`, `stage`, `outcome`, `elapsed_ms` | A validated plan or run stage. Skipped and interrupted stages have no duration. A measured zero is distinct from missing evidence. Read the separate base and candidate test counts and acceptance flags for check results. |
@@ -495,9 +496,12 @@ The command reads local evidence without calling a provider, changing reports or
 | `signal=checks_failed` | The base or candidate failed verification. Inspect the stage and reproduce the check. A passing base suite with an unmet acceptance criterion normally starts work. |
 | `signal=changes_requested` or `refused` | The reviewer requested changes or a scope or approval check stopped the run. These controls alone never open an improvement proposal. |
 | `signal=failed` | Another failure. Inspect `stage` and `reason` if known. A dash means no typed stop is available. |
+| `local_task`, `task_version` | Local attempts include the stable ID and the 12-character prefix shown on the board. The opaque `task` key also includes the recorded project identity. |
 | `human` | The latest verified local decision for this exact report and run directory, one of `approve`, `changes` or `decline`. A missing decision stays `missing`, even when a worker approved. |
 
-Two attempts on the same repository and issue yield `attempts=2 tasks=1 extra_attempts=1`. The two rows share an opaque task key. An extra attempt can indicate rework. It says nothing about the cause. The same issue number in another repository is a separate task. Runs without an issue each count as one task.
+Two attempts on the same repository and issue yield `attempts=2 tasks=1 extra_attempts=1`. The two rows share an opaque task key. An extra attempt can indicate rework. It says nothing about the cause. The same issue number in another repository is a separate task. Manual attempts without a linked task or issue count separately.
+
+Two attempts at local task 81 and one at task 82 in the same project give `attempts=3 tasks=2 extra_attempts=1`. Reusing ID 81 after editing its criteria keeps both attempts on one card. Open **Attempt history** to compare versions, or use `factory board --project . --run <id>` to inspect one attempt. A decision stays attached to its original attempt and exact report. The same number in another project or on GitHub stays separate. Incomplete, invalid or mixed local identities have separate cards and remain unresolved in automatic totals.
 
 The command can reconstruct outcomes from older reports with sufficient evidence. For teams it checks the recorded sequence of stages against the report. An incomplete run, a contradictory label, missing team stages or a stale decision leaves the run out of the totals and prints `unresolved run=…`. A complete summary exits 0. An incomplete summary or an unreadable project history exits 1. Invalid arguments exit 2.
 
@@ -511,7 +515,7 @@ Use the real project directory to compare its local attempts. A single observati
 ./target/debug/factory feedback --project . --recurring
 ```
 
-Each group reports distinct attempts and tasks. A task is the same case-insensitive repository and issue number used by the board. A manual run without that pair counts as its own task. Two runs on issue 17 and one on issue 22 give three attempts and two tasks in the same group. The result is recomputed from local evidence. It ignores identical retries and removes superseded observations. Different groups can include the same attempt, so do not sum their counts as a project total.
+Each group reports distinct attempts and tasks. The board and feedback use the same pairs of recorded project and local task ID, or case-insensitive repository and issue number. Unlinked manual runs count separately. Two runs on issue 17 and one on issue 22 give three attempts and two tasks in the same group. The result is recomputed from local evidence. It ignores identical retries and removes superseded observations. Different groups can include the same attempt, so do not sum their counts as a project total.
 
 | Group | Meaning |
 |---|---|
@@ -563,7 +567,7 @@ On narrow screens each attempt appears as a vertical card with its origin and st
 
 For example, suppose a plan is followed by a QA timeout, a second QA attempt that writes a review, and two runs. Both runs can name that second QA attempt. The board verifies the report against the plan, selected paths, review and acceptance file. It requires the same task and parent, a matching plan output and exactly one matching QA output completed between plan and run. If that chain is missing, ambiguous or stale, **Selected test** stays **Unknown**. A later retry cannot establish an earlier choice.
 
-New team traces have a separate private `history-<attempt>.tsv` beside their stage file. A QA file lives with its plan. Each tab-separated header records `v1`, the SHA-256 digest of the canonical project path, the SHA-256 digest of the task key, phase, attempt ID and plan ID or `-`. The task key is the lowercase repository slug plus `#` and issue number, or the individual run ID for unlinked work. Each event records a project sequence, UTC milliseconds since the Unix epoch, an operation and a reference.
+New team traces have a separate private `history-<attempt>.tsv` beside their stage file. A QA file lives with its plan. Each tab-separated header records `v1`, the SHA-256 digest of the canonical project path, the SHA-256 digest of the task key, phase, attempt ID and plan ID or `-`. The task key is `local:<id>` for a local task, the lowercase repository slug plus `#` and issue number for GitHub, or the individual run ID for unlinked work. Older direct local attempts retain dates recorded against their own run ID when the project and local identity are valid. No historical file is rewritten. Each event records a project sequence, UTC milliseconds since the Unix epoch, an operation and a reference.
 
 | Operation | Reference |
 |---|---|

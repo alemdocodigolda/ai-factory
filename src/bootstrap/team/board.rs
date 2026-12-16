@@ -9,7 +9,7 @@ mod view;
 use super::{super::process::Temp, evidence::validate_id};
 pub(in super::super) use decision::decide;
 pub(super) use decision::{allows_delivery, issue_revision, recorded, reviewed_revision};
-pub(super) use report::{completed_profile, ids, pilot_check_failed, task_key};
+pub(super) use report::{completed_profile, group_key, ids, pilot_check_failed, task_key};
 use std::{
     ffi::OsString,
     fs,

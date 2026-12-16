@@ -219,10 +219,15 @@ pub(super) fn identity(text: &str) -> Option<&str> {
         .then_some(id)
 }
 
-pub(super) fn reference(text: &str) -> Option<String> {
+pub(super) fn version(text: &str) -> Option<(&str, &str)> {
     let id = identity(text)?;
     let hash = digest(text, "task_sha256").ok()?;
-    Some(format!("Local · {id} · {}", &hash[..12]))
+    Some((id, &hash[..12]))
+}
+
+pub(super) fn reference(text: &str) -> Option<String> {
+    let (id, version) = version(text)?;
+    Some(format!("Local · {id} · {version}"))
 }
 
 // The run already records its profile and base. Keep the task review distinct from a QA approval.

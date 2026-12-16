@@ -5,6 +5,7 @@ use super::super::{
     board::task_key,
     evidence::{field, require},
     feedback::verify_plan,
+    local_task,
     stages::{clock, reader::Record},
 };
 use events::Events;
@@ -44,12 +45,30 @@ impl Entry {
         self.phase == phase && self.events.output.as_deref() == Some(digest)
     }
 
-    fn bind(&mut self, root: &Path, text: &str, project_view: bool) -> io::Result<()> {
+    fn check_task(&self, project: &str, text: &str, key: &str) -> io::Result<()> {
+        let mut same = clock::task_id(key)? == self.events.task;
+        if local_task::marked(text) {
+            require(
+                key != self.id && field(text, "project_sha256")? == project,
+                "Tarefa local diferente",
+            )?;
+            // Older direct local runs recorded their attempt ID as the clock key.
+            if !same && self.record.plan.is_none() {
+                same = clock::task_id(&self.id)? == self.events.task;
+            }
+        }
+        require(same, "Tarefa diferente")
+    }
+
+    fn bind(
+        &mut self,
+        root: &Path,
+        project: &str,
+        text: &str,
+        project_view: bool,
+    ) -> io::Result<()> {
         let (key, issue) = task_key(text, &self.id);
-        require(
-            clock::task_id(&key)? == self.events.task,
-            "Tarefa diferente",
-        )?;
+        self.check_task(project, text, &key)?;
         self.issue = issue;
         if project_view
             && let Some(plan) = &self.record.plan
@@ -85,12 +104,6 @@ impl Timeline {
             self.gap(dir);
             return;
         };
-        if phase != "run"
-            && events.output.is_none()
-            && record.rows.iter().all(|row| row.outcome == "ok")
-        {
-            self.gap(dir);
-        }
         let mut entry = Entry {
             id: id.into(),
             phase,
@@ -100,10 +113,16 @@ impl Timeline {
             approval: None,
         };
         if let Some((text, project_view)) = run
-            && entry.bind(root, text, project_view).is_err()
+            && entry.bind(root, project, text, project_view).is_err()
         {
             self.gap(id);
             return;
+        }
+        if phase != "run"
+            && entry.events.output.is_none()
+            && entry.record.rows.iter().all(|row| row.outcome == "ok")
+        {
+            self.gap(dir);
         }
         self.entries.push(entry);
     }
