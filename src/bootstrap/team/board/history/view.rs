@@ -13,17 +13,20 @@ fn stage(row: &Stage, t: Label) -> String {
         "workers" => t("Agentes", "Workers"),
         _ => role(row.role, t),
     };
-    let status = match row.outcome {
-        "ok" => t("Concluída", "Completed"),
-        "failed" => t("Parou", "Stopped"),
-        "skipped" => t("Ignorada", "Skipped"),
-        _ => t("Interrompida ou em curso", "Interrupted or in progress"),
+    let (icon, status) = match row.outcome {
+        "ok" => ('✓', t("Concluída", "Completed")),
+        "failed" => ('×', t("Parou", "Stopped")),
+        "skipped" => ('−', t("Ignorada", "Skipped")),
+        _ => (
+            '…',
+            t("Interrompida ou em curso", "Interrupted or in progress"),
+        ),
     };
     let elapsed = row
         .elapsed_ms
         .map(|ms| format!(" · {ms} ms"))
         .unwrap_or_default();
-    format!("{name} · {status}{elapsed}")
+    format!(r#"<b aria-hidden="true">{icon}</b> {name} · {status}{elapsed}"#)
 }
 
 fn stages(entry: &Entry, t: Label) -> String {
@@ -36,7 +39,11 @@ fn stages(entry: &Entry, t: Label) -> String {
         } else {
             String::new()
         };
-        html += &format!("<p>{}<span>{begin}{end}</span></p>", stage(row, t));
+        html += &format!(
+            r#"<p data-outcome="{}">{}<span>{begin}{end}</span></p>"#,
+            row.outcome,
+            stage(row, t)
+        );
     }
     if let Some(stop) = entry.record.stop {
         html += &format!("<p>{}</p>", stop.label(t));

@@ -179,6 +179,9 @@ fn dated_attempts_survive_refresh_copy_and_equal_clocks() {
         2
     );
     for marker in [
+        r#"<p data-outcome="ok"><b aria-hidden="true">✓</b> QA · Completed · 7 ms<span>"#,
+        r#"<p data-outcome="failed"><b aria-hidden="true">×</b> QA · Stopped · 9 ms<span>"#,
+        r#"<p data-outcome="skipped"><b aria-hidden="true">−</b> Workers · Skipped<span>"#,
         "Time limit reached.",
         "Skipped",
         "7 ms",
@@ -275,6 +278,9 @@ fn unfinished_stage_is_distinct_from_a_stop_or_skip() {
     f.events("qa", QA, 7, &["begin\tqa"]);
     let html = f.p.render(&["--lang", "en"], 0);
     assert!(html.contains("Interrupted") && html.contains("Skipped"));
+    assert!(html.contains(
+        r#"<p data-outcome="incomplete"><b aria-hidden="true">…</b> QA · Interrupted or in progress<span>"#
+    ));
     assert!(!html.contains("Time limit reached."));
 }
 
