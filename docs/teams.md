@@ -473,6 +473,22 @@ To identify a worker stop, write the exact saved code, for example `observed=tim
 
 The lines under a group identify each run, opaque task key, report digest, feedback ID and stop code where known. Use [the history command](#trace-one-observation) for a feedback ID or `factory explain` for a stop. The summary omits raw notes, private comparison digests, repository names, paths, prompts, code and replies. It creates no evidence files and grants no approval or publication permission.
 
+## Prioritise recurring problems
+
+Run this read-only check after collecting feedback or correcting an observation.
+
+```sh
+./target/release/factory feedback --project . --improve
+```
+
+The Factory uses the [same task identity and grouping rules](#compare-recurring-observations). It lists problems affecting at least two distinct tasks, ordered by task count, then by attempt count, both descending. Equal counts keep the stable group order. A retry alone cannot open a proposal. A note with identical expected and observed behaviour cannot establish a defect. A separately confirmed stop still counts. Positive observations and objections to expected refusals do not become proposals.
+
+- `improve=ready` lists candidates. `improve=none` means no group met the threshold. Both exit 0.
+- `improve=incomplete` exits 1. Check the listed unresolved runs, including failed attempts with missing or inconsistent stage records. Known candidates remain visible. Missing or unreadable project history also exits 1.
+- Each entry includes a priority, counts, evidence references, one proposed instruction and its SHA-256. The text comes from fixed templates using the category, stage, stop code and validated criterion. It never includes the original note. Different problems can suggest the same instruction. Keep the report and feedback references to distinguish them.
+
+For `action=manual_review`, investigate the stop or role before changing the workflow. For `action=qa_guidance`, review the linked feedback and [qualify a target and an independent reserve](reference-cases.md#compare-a-change-to-qa-guidance). Copy the approved draft into the plan's `proposed=` line. The suggestion creates no plan, trial, approval or scheduled job.
+
 ## Inspect stage timings
 
 Inspect the private directory of a team plan or run. Each has a separate `stages-v1.tsv` file. Each QA generation attempt that starts a worker creates its own `qa-<attempt>.tsv` beside the plan. These local files have mode 0600. A failed planning attempt can now leave a directory with stage evidence but no approved plan. There is no change to the single-agent pilot.

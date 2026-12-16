@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory feedback --project <dir> --improve` to rank recurring problems and suggest changes.
+
 - Added `factory replay --all` to check the full offline catalogue, report worker and control results separately and identify the first case to investigate when a change fails verification.
 
 - Added `factory align` to review and save project decisions locally. Supervised previews and selections can opt in with `--alignment` to constrain destinations and security review and include approved guidance.

@@ -125,6 +125,8 @@ Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#repla
 
 Use [`factory compare`](docs/reference-cases.md#compare-matched-trials) to inspect gains, regressions, timings and cost coverage across two sets of recorded trials for the same role.
 
+Run [`factory feedback --project . --improve`](docs/teams.md#prioritise-recurring-problems) to rank problems across distinct tasks and draft instructions locally.
+
 [Preview a stage](docs/preview.md) with `factory preview` before deciding which roles, models and call limits to approve.
 
 [`factory recommend model`](docs/reference-cases.md#recommend-a-model-for-one-workload) checks two matched sets against the requested role, stage, workload and team. Simulations show hypothetical choices only.

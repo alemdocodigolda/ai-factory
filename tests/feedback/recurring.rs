@@ -4,7 +4,7 @@ const B: &str = "factory.Example124";
 const C: &str = "factory.Example125";
 
 impl Project {
-    fn attempt(&self, run: &str, issue: u32, reason: Option<&str>) -> PathBuf {
+    pub(super) fn attempt(&self, run: &str, issue: u32, reason: Option<&str>) -> PathBuf {
         let dir = self.0.join(".factory").join(run);
         fs::create_dir_all(&dir).unwrap();
         let base = format!(
@@ -28,7 +28,7 @@ impl Project {
         dir
     }
 
-    fn note(&self, run: &str, text: &str) -> String {
+    pub(super) fn note(&self, run: &str, text: &str) -> String {
         let path = self.0.join(".factory").join(run).join("note.txt");
         fs::write(&path, text).unwrap();
         let out = self
@@ -45,13 +45,21 @@ impl Project {
     }
 
     fn recurring(&self) -> String {
+        self.summary("--recurring", 0)
+    }
+
+    pub(super) fn improve(&self) -> String {
+        self.summary("--improve", 0)
+    }
+
+    pub(super) fn summary(&self, action: &str, code: i32) -> String {
         let out = Command::new(env!("CARGO_BIN_EXE_factory"))
             .current_dir(&self.0)
             .env("PATH", &self.0)
-            .args(["feedback", "--project", ".", "--recurring"])
+            .args(["feedback", "--project", ".", action])
             .output()
             .unwrap();
-        assert!(out.status.success(), "exit {:?}", out.status.code());
+        assert_eq!(out.status.code(), Some(code));
         assert!(out.stderr.is_empty());
         let text = String::from_utf8(out.stdout).unwrap();
         for secret in [
@@ -67,6 +75,173 @@ impl Project {
         }
         text
     }
+}
+
+#[test]
+fn improve_uses_current_evidence_across_tasks_and_never_activates_a_suggestion() {
+    let p = Project::new();
+    p.attempt(ID, 17, None);
+    p.attempt(B, 17, None);
+    let first = p.note(ID, INPUT);
+    let retry = p.note(B, INPUT);
+    assert_eq!(p.improve(), "improve=none candidates=0\n");
+    p.attempt(C, 22, None);
+    let other = p.note(C, INPUT);
+    let before = fs::read(p.log()).unwrap();
+    let history = p.recurring();
+    let text = p.improve();
+    assert_eq!(p.improve(), text);
+    assert!(text.starts_with(concat!(
+        "improve=ready candidates=1\n",
+        "priority=1 action=qa_guidance group=problem profile=Node stage=qa category=missed_requirement criterion=CA-01 reason=- attempts=3 tasks=2\n",
+        "proposed=For CA-01, write a test that fails when the required behavior is missing and passes when it is present.\n",
+        "proposed_sha256=9f30ef3f153937f0c57f282d90b17e3b91af7b27918ee25ee74a60a5cdfe63ce\n",
+    )), "{text}");
+    for id in [first, retry, other.clone()] {
+        assert_eq!(text.matches(&id).count(), 1);
+    }
+    assert_eq!(before, fs::read(p.log()).unwrap());
+    assert_eq!(p.recurring(), history);
+    assert_eq!(fs::read_dir(p.0.join(".factory")).unwrap().count(), 3);
+    let corrected = INPUT.replace("missed_requirement", "useful_result");
+    p.note(C, &format!("{corrected}supersedes={other}\n"));
+    assert_eq!(p.improve(), "improve=none candidates=0\n");
+}
+
+#[test]
+fn improve_orders_by_tasks_then_attempts_then_group_and_separates_manual_review() {
+    let p = Project::new();
+    let d = "factory.Example126";
+    for (run, issue) in [(ID, 1), (B, 2), (C, 2), (d, 3)] {
+        p.attempt(run, issue, None);
+    }
+    for run in [ID, B, C] {
+        p.note(
+            run,
+            &INPUT.replace("missed_requirement", "unnecessary_step"),
+        );
+    }
+    for run in [ID, B, d] {
+        p.note(run, &INPUT.replace("role=qa", "role=reviewer"));
+    }
+    for run in [ID, B] {
+        p.note(run, INPUT);
+        p.note(run, &INPUT.replace("CA-01", "CA-02"));
+        p.note(run, &INPUT.replace("missed_requirement", "useful_result"));
+    }
+    let text = p.improve();
+    assert!(text.starts_with("improve=ready candidates=4\n"));
+    let rows: Vec<_> = text
+        .lines()
+        .filter(|s| s.starts_with("priority="))
+        .collect();
+    assert!(
+        rows[0].starts_with(
+            "priority=1 action=manual_review group=problem profile=Node stage=reviewer"
+        )
+    );
+    assert!(rows[0].ends_with("attempts=3 tasks=3"));
+    assert!(rows[1].contains("category=unnecessary_step"));
+    assert!(rows[1].ends_with("attempts=3 tasks=2"));
+    assert!(text.contains("proposed=For CA-01, identify which requirement each step verifies"));
+    assert!(text.contains("proposed=For CA-01, trace the required behavior"));
+    assert!(rows[2].contains("priority=3 action=qa_guidance"));
+    assert!(rows[2].contains("criterion=CA-01"));
+    assert!(rows[3].contains("criterion=CA-02"));
+    assert!(text.contains("proposed=For CA-02, write a test"));
+    assert_eq!(text.matches("proposed_sha256=").count(), 4);
+    assert!(!text.contains("useful_result"));
+}
+
+#[test]
+fn improve_keeps_technical_stops_manual_even_when_a_qa_note_matches() {
+    for (reason, advice) in [
+        ("invalid_response", "compare the response"),
+        ("provider_unavailable", "check that the configured client"),
+        ("checks_failed", "reproduce the first failing check"),
+    ] {
+        let p = Project::new();
+        for (run, issue) in [(ID, 1), (B, 2)] {
+            p.attempt(run, issue, Some(reason));
+            p.note(run, &INPUT.replace("PRIVATE_NOTE", reason));
+        }
+        let text = p.improve();
+        assert!(text.starts_with("improve=ready candidates=1\npriority=1 action=manual_review "));
+        assert!(text.contains(&format!("proposed=For CA-01, {advice}")));
+    }
+}
+
+#[test]
+fn improve_requires_a_difference_for_a_missed_requirement_but_keeps_confirmed_stops() {
+    let p = Project::new();
+    for (run, issue) in [(ID, 1), (B, 2)] {
+        p.attempt(run, issue, None);
+        let same = INPUT.replace("PRIVATE_NOTE", "Deadline of two seconds");
+        p.note(run, &same);
+        p.note(run, &same.replace("missed_requirement", "unnecessary_step"));
+    }
+    let history = p.recurring();
+    assert!(history.contains("criterion=CA-01 reason=- attempts=2 tasks=2"));
+    assert_eq!(p.improve(), "improve=none candidates=0\n");
+    assert_eq!(p.recurring(), history);
+    for (run, issue) in [(C, 3), ("factory.Example126", 4)] {
+        p.attempt(run, issue, Some("timeout"));
+        p.note(
+            run,
+            &INPUT
+                .replace("Deadline of two seconds", "timeout")
+                .replace("PRIVATE_NOTE", "timeout"),
+        );
+    }
+    let text = p.improve();
+    assert!(text.starts_with("improve=ready candidates=1\npriority=1 action=manual_review "));
+    assert!(
+        text.contains(
+            "category=missed_requirement criterion=CA-01 reason=timeout attempts=2 tasks=2"
+        )
+    );
+}
+
+#[test]
+fn improve_reports_failed_runs_even_without_notes_when_stages_are_missing_or_conflict() {
+    let p = Project::new();
+    let stages = p.attempt(ID, 1, Some("timeout")).join("stages-v1.tsv");
+    let original = fs::read_to_string(&stages).unwrap();
+    fs::remove_file(&stages).unwrap();
+    assert!(p.recurring().trim().is_empty());
+    assert_eq!(
+        p.summary("--improve", 1),
+        format!("improve=incomplete candidates=0\nunresolved run={ID}\n")
+    );
+    fs::write(stages, original.replace("timeout", "invalid_response")).unwrap();
+    for (run, issue) in [(B, 2), (C, 3)] {
+        p.attempt(run, issue, None);
+        p.note(run, INPUT);
+    }
+    assert!(!p.recurring().contains(ID));
+    let text = p.summary("--improve", 1);
+    assert!(text.starts_with("improve=incomplete candidates=1\npriority=1 action=qa_guidance "));
+    assert!(text.ends_with(&format!("unresolved run={ID}\n")));
+}
+
+#[test]
+fn improve_reports_incomplete_history_and_preserves_known_problems() {
+    let p = Project::new();
+    p.attempt(ID, 1, None);
+    p.note(ID, &INPUT.replace("criterion=CA-01\n", ""));
+    p.note(ID, &INPUT.replace("role=qa\n", ""));
+    assert_eq!(
+        p.summary("--improve", 1),
+        format!("improve=incomplete candidates=0\nunresolved run={ID}\n")
+    );
+    fs::write(p.log(), "PRIVATE_NOTE").unwrap();
+    p.attempt(B, 2, Some("timeout"));
+    p.attempt(C, 3, Some("timeout"));
+    let text = p.summary("--improve", 1);
+    assert!(text.starts_with("improve=incomplete candidates=1\npriority=1 action=manual_review "));
+    assert!(text.contains("category=stop criterion=- reason=timeout"));
+    assert!(text.contains("proposed=Check the duration"));
+    assert_eq!(text.matches("feedback_id=- stop=timeout").count(), 2);
 }
 
 #[test]
@@ -343,6 +518,7 @@ fn requires_an_explicit_project_and_respects_the_local_root() {
     let p = Project::new();
     for args in [
         ["feedback", "--wrong", ".", "--recurring"],
+        ["feedback", "--wrong", ".", "--improve"],
         ["feedback", "--project", ".", "--wrong"],
     ] {
         refused(
