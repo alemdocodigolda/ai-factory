@@ -99,8 +99,10 @@ fn fixture() -> Workspace {
     w
 }
 
-#[test]
-fn compare_reports_the_gain_and_regression_even_when_four_reviews_tie() {
+#[path = "compare/board.rs"]
+mod board;
+
+fn matched_reviews() -> Workspace {
     let w = fixture();
     let mut left = String::new();
     let mut right = String::new();
@@ -119,6 +121,12 @@ fn compare_reports_the_gain_and_regression_even_when_four_reviews_tie() {
     left.push_str(&entry(&w, &field(&control, "attempt")));
     manifest(&w, "a.tsv", &left);
     manifest(&w, "b.tsv", &right);
+    w
+}
+
+#[test]
+fn compare_reports_the_gain_and_regression_even_when_four_reviews_tie() {
+    let w = matched_reviews();
     let summary = w.invoke(&ARGS, 0);
     assert!(!summary.contains("unmatched="));
     assert_eq!(summary.matches("model=unverified").count(), 2);

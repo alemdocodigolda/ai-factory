@@ -13,9 +13,11 @@ use std::{
 
 mod input;
 mod metrics;
+pub(in crate::bootstrap::team) mod panel;
 pub(in crate::bootstrap::team) use metrics::middle;
 pub(in crate::bootstrap::team) mod models;
 mod revisions;
+use revisions::Pair;
 pub(super) use revisions::assess;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -78,17 +80,28 @@ fn compare(role: &str, left: &Path, right: &Path) -> Result<bool> {
     let mut ids = BTreeSet::new();
     let (a, wa, source) = input::read(left, "left", role, &mut ids)?;
     let (b, wb, other) = input::read(right, "right", role, &mut ids)?;
+    compatible(&wa, &wb, &source, &other)?;
+    println!("role={role}\norigin={source}_declared\nhuman_acceptance=not_assessed");
+    let pairs = paired(&a, &b, unmatched)?;
+    metrics::summary(&wa, &wb, &pairs);
+    Ok(pairs.len() == a.len() && pairs.len() == b.len())
+}
+
+fn compatible(wa: &Worker, wb: &Worker, source: &str, other: &str) -> Result<()> {
     if source != other {
         return Err("mixed_origin");
     }
     if wa.digest == wb.digest {
         return Err("same_worker");
     }
-    println!("role={role}\norigin={source}_declared\nhuman_acceptance=not_assessed");
-    paired(&a, &b, &wa, &wb)
+    Ok(())
 }
 
-fn paired(a: &Rows, b: &Rows, wa: &Worker, wb: &Worker) -> Result<bool> {
+fn paired<'a>(
+    a: &'a Rows,
+    b: &'a Rows,
+    mut unmatched: impl FnMut(&str, &Key, &Trial),
+) -> Result<Vec<Pair<'a>>> {
     let mut pairs = Vec::new();
     for (key, t) in a {
         if let Some(other) = t.counterpart(key, b) {
@@ -105,8 +118,7 @@ fn paired(a: &Rows, b: &Rows, wa: &Worker, wb: &Worker) -> Result<bool> {
     if pairs.is_empty() {
         return Err("unmatched");
     }
-    metrics::summary(wa, wb, &pairs);
-    Ok(pairs.len() == a.len() && pairs.len() == b.len())
+    Ok(pairs)
 }
 
 fn unmatched(side: &str, key: &Key, trial: &Trial) {
@@ -117,6 +129,10 @@ fn unmatched(side: &str, key: &Key, trial: &Trial) {
         key.repetition,
         trial.detail()
     );
+}
+
+fn supported(role: &str) -> bool {
+    matches!(role, "reviewer" | "engineer" | "qa")
 }
 
 pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
@@ -134,7 +150,7 @@ pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
         (Some("--guidance"), _, [track]) if track == "--track" => {
             return revisions::start(Path::new(role), left, right, true);
         }
-        (Some("--role"), Some(name @ ("reviewer" | "engineer" | "qa")), []) => name,
+        (Some("--role"), Some(name), []) if supported(name) => name,
         _ => return ExitCode::from(2),
     };
     match compare(role, left, right) {

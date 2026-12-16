@@ -812,6 +812,8 @@ h2 span{margin-left:auto}
 .empty{text-align:center;border:1px dashed #bdc9c4;border-radius:12px;padding:26px 8px}
 article~.empty,.request~.empty{display:none}
 .period{background:white;border:1px solid #dce3df;border-radius:12px;padding:18px;font-size:14px}
+.trials{margin-top:20px;overflow-wrap:anywhere}
+.trials .durations{overflow-wrap:normal}
 .period .row{flex-wrap:wrap}
 .period h2{font-size:20px;margin:0}
 .period h3{margin:18px 0 0;font-size:17px}

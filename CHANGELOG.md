@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added a read-only comparison of selected trials in Team. It shows verified successes, gains, regressions, observed medians and cost coverage separately from project activity.
+
 - Added Team to the project board. Expand a role to inspect recorded workers and open their exact stages in Production. Compare median durations and coverage over 7 or 30 complete UTC days.
 
 - Added 7-day and 30-day comparisons of distinct human-approved tasks to Overview. Daily counts link to their decisions. Gaps in the local record suppress the change.
