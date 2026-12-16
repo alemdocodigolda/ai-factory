@@ -313,3 +313,6 @@ fn inbox_a_gap_in_the_qa_history_blocks_the_test_in_both_views() {
     assert!(!page.contains("data-gate=\"test\""));
     assert!(!page.contains("Rever o teste gerado"));
 }
+
+#[path = "inbox/answers.rs"]
+mod answers;

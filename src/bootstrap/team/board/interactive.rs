@@ -59,11 +59,14 @@ fn confirm(root: &Path, payload: &str) -> bool {
     };
     // A newer attempt or plan may have replaced the card since this page was opened.
     let board = report::tasks(root, None, &mut Default::default());
-    let current = board
-        .gates
-        .values()
-        .any(|gate| gate.id == *id && matches!(gate.kind, inbox::Kind::Proposal));
-    current && decision::save(root, id, choice, proof).is_ok()
+    let Some(gate) = board.gates.values().find(|gate| gate.id == *id) else {
+        return false;
+    };
+    match &gate.kind {
+        inbox::Kind::Proposal => decision::save(root, id, choice, proof).is_ok(),
+        inbox::Kind::Question(_, Some(options)) => options.save(root, id, choice, proof).is_ok(),
+        _ => false,
+    }
 }
 
 fn read_head(mut stream: &TcpStream) -> io::Result<String> {
