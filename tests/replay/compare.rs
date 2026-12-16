@@ -461,3 +461,6 @@ fn unavailable_guidance_cannot_be_approved_or_withdrawn() {
     );
     assert!(!w.0.join(".factory").exists());
 }
+
+#[path = "compare/skills.rs"]
+mod skills;

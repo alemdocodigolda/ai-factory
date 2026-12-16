@@ -255,6 +255,44 @@ Append one row per additional attempt, including failures. Use a single worker d
 
 Run `cargo test --frozen --bin factory --test replay -- compare::` for local checks. In the four-review fixture both sides verify two cases. The report shows a regression on `review-b` and a gain on `review-c`. Synthetic charges of 0.03, 0, 0.07 and 0.10 USD total 0.20 USD, or 0.10 USD per verified success.
 
+## Compare one built-in skill
+
+Use the following offline checks first. They exercise the shipped defaults and two simulated trials of the same role without contacting a provider.
+
+```sh
+cargo build --frozen --release
+cargo test --frozen --test replay -- compare::skills
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qa_host.rs -o target/qa-host
+./target/qa-host selection_host:: host_qa_
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qualify_host.rs -o target/qualify-host
+./target/qualify-host guidance::
+./target/release/factory replay --all
+```
+
+The host fixtures use temporary Rust and Node projects and counting client doubles. Check the role, instructions and calls in `ponytail_full_reaches_only_engineering_and_review`. A routine edit gets no pstack practice. An intermittent failure adds debugging for engineering. A testable bug adds TDD for engineering and QA while keeping each shared rule once. Impact review targets the reviewer. A satisfied baseline starts zero clients. Planning receives eligible paths without source. QA retains its own acceptance test. A successful proposal still needs human review.
+
+The paired fixture reconstructs one earlier adaptation with synthetic evidence. On `review-a` the proposed response fails after a correct baseline. Expect one regression and zero gains even when the failed reply has a synthetic charge of EUR 0.01 against EUR 0.15. An empty reply stops after one call with `invalid_response`. A simulated result tests the coordinator and cannot establish a change in real model behaviour. Unverified cost stays `unavailable`.
+
+### Inspect a recorded change
+
+For a separate experiment, use two reviewed builds that differ only in the selected built-in instruction. Record both builds. In the shared environment description include everything except the declared skill revision. Keep both sets of private attempts in the same checkout. The command below **only previews** one request.
+
+```sh
+FACTORY_USAGE=structured ./target/release/factory trial --case review-a --version 1 --role reviewer --adapter claude --max-calls 1 --model claude-sonnet-4-6 --skill ponytail
+```
+
+Check the `skill` line for the ID, version and SHA-256. The selected role receives that adaptation first and the other role defaults once, within 2,048 bytes. Each preview saves only that adaptation in a separate private `skill.txt` under the attempt. Factory never loads external instructions for dispatch. The approval includes the complete input digest. Altered or missing snapshots stop confirmation. Keep these files private and preserve the [licence notices](skills.md#verify-the-sources).
+
+Only [separately approved trials](#preview-a-supervised-trial) may invoke the selected client. Include the same options on confirmation. QA still needs explicit `--keep-test` to retain a test and separate review to run it. A skill experiment cannot use `--guidance`, approve a QA instruction or select a model.
+
+For each side prepare a [private manifest](#compare-matched-trials) with all attempts. Use the same executable client, exact verified model, role, case, repetition, environment, scope, checks and retention choice. The right side must match the installed catalogue. Declare one changed ID on comparison.
+
+```sh
+./target/release/factory compare --role reviewer --left previous.tsv --right current.tsv --skill ponytail
+```
+
+The reader rebuilds both approved inputs from the case, the private skill text and the remaining current defaults. Only the selected version or its effective text may vary. Inspect `left_version`, `right_version`, both hashes and the existing per-case verdicts. Exit 0 confirms a complete match. It grants no approval. Missing skill evidence, unverified model use, unmatched pairs, stale inputs, an unchanged instruction or an undeclared skill change produce `comparison=inconclusive` and exit 1. Older trials remain readable in their original mode. They cannot supply proof for a skill change. Local hashes detect drift in a trusted checkout. They cannot authenticate a rewritten set of files.
+
 ## Recommend a model for one workload
 
 Use two private [trial manifests](#compare-matched-trials) from the current checkout. Include every attempt, including failures. This command checks local evidence, never starts a client and never changes the team.

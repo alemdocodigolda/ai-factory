@@ -55,10 +55,20 @@ fn rust_project(p: &Project) {
     .unwrap();
 }
 
+fn skills_for(p: &Project, dir: &Path, plan: Option<&Path>) -> String {
+    let mut cli = p.cli();
+    cli.args(["skills", "evidence", "--project", ".", "--attempt"])
+        .arg(dir.file_name().unwrap());
+    if let Some(plan) = plan {
+        cli.arg("--plan").arg(plan.file_name().unwrap());
+    }
+    selection::result(&mut cli, 0)
+}
+
 fn host_case(profile: &str, file: &str, source: &str, test: &str, broken: &str) {
     let p = Project::new();
     fs::write(p.0.join(file), source).unwrap();
-    let goal = "Check boundary\n## Acceptance\n- CA-01 · Reject late startup";
+    let goal = "Regression test: Check boundary\n## Acceptance\n- CA-01 · Reject late startup";
     if profile == "rust" {
         rust_project(&p);
     } else {
@@ -73,6 +83,12 @@ fn host_case(profile: &str, file: &str, source: &str, test: &str, broken: &str) 
     assert!(out.status.success(), "{out:?}");
     let plan = &p.plans()[0];
     let dir = plan.parent().unwrap();
+    let planners = skills_for(&p, dir, None);
+    assert_eq!(planners.matches("calls=1 skill=-").count(), 2);
+    for worker in ["codex", "claude"] {
+        let prompt = read(p.0.join(worker));
+        assert!(!prompt.contains(source.trim()) && !prompt.contains("PRIVATE_CONTENT"));
+    }
     let qa = p
         .stage("qa", FULL, dir)
         .env("GOAL", goal)
@@ -81,6 +97,34 @@ fn host_case(profile: &str, file: &str, source: &str, test: &str, broken: &str) 
         .output()
         .unwrap();
     assert!(qa.status.success(), "{qa:?}");
+    let trace = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .find(|f| f.file_name().to_string_lossy().starts_with("qa-factory."))
+        .unwrap();
+    let rows = read(trace.path());
+    let attempt = rows.lines().next().unwrap().split('\t').nth(2).unwrap();
+    let proof = skills_for(&p, Path::new(attempt), Some(dir));
+    assert_eq!(proof.matches("calls=1").count(), 1);
+    assert!(proof.contains("role=qa ") && proof.contains("skill=pstack/tdd "));
+    assert!(proof.contains("reason=task") && proof.contains("skill=ub-mode "));
+    assert!(!proof.contains("skill=ponytail"));
+    let prompt = read(p.0.join("codex"));
+    for term in [
+        "observable failing test",
+        "adjacent cases",
+        "concrete input",
+    ] {
+        assert_eq!(prompt.matches(term).count(), 1, "{term}");
+    }
+    assert_eq!(
+        read(dir.join(if profile == "rust" {
+            "acceptance.rs"
+        } else {
+            "acceptance.test.mjs"
+        })),
+        test
+    );
     let review = digest(&dir.join("review.txt"));
     let case = dir.join("case.txt");
     for (change, code, status) in [

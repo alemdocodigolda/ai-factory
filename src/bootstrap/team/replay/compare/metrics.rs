@@ -192,6 +192,7 @@ pub(super) mod tests {
 
     pub(in super::super) fn trial(outcome: &'static str, process: &'static str) -> Trial {
         Trial {
+            skill: None,
             input: None,
             started: None,
             reason: "test",

@@ -36,7 +36,7 @@ impl<'a> Options<'a> {
     }
 }
 
-fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
+fn append(block: &mut String, id: &str, version: &str, text: &str) -> io::Result<()> {
     let scope = match id {
         "ponytail" => {
             " · full\nReuse existing helpers, preserve validation and update affected callers and tests only within scope. Stop if a required file is unavailable."
@@ -44,7 +44,7 @@ fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
         "ub-mode" => "\nDo not write logs, clean up, commit or push.",
         _ => "",
     };
-    block.push_str(&format!("Skill {id} ({VERSION}){scope}\n{text}\n"));
+    block.push_str(&format!("Skill {id} ({version}){scope}\n{text}\n"));
     require(block.len() <= LIMIT, "skill_limit")
 }
 
@@ -62,6 +62,25 @@ fn reason(en: bool, explicit: bool, practice: Option<Practice>) -> (&'static str
 }
 
 impl Member {
+    // A replay varies only the selected entry. All other instructions must
+    // still reproduce the approved input using the current role defaults.
+    pub(in crate::bootstrap::team) fn replay_skills(
+        &mut self,
+        id: &str,
+        version: &str,
+        text: &str,
+    ) -> io::Result<()> {
+        let mut block = String::from(BOUNDARY);
+        append(&mut block, id, version, text)?;
+        let role = self.role.id;
+        for other in defaults(role).filter(|other| *other != id) {
+            let item = effective(role, other).map_err(Error::other)?;
+            append(&mut block, other, VERSION, &item.text)?;
+        }
+        self.skills = block;
+        Ok(())
+    }
+
     pub(in crate::bootstrap::team) fn set_skills(
         &mut self,
         explicit: &[&str],
@@ -80,7 +99,7 @@ impl Member {
                 block.push_str(BOUNDARY);
             }
             let item = effective(role, id).map_err(Error::other)?;
-            append(&mut block, id, &item.text)?;
+            append(&mut block, id, VERSION, &item.text)?;
             let (source, description) = reason(
                 preview_en.unwrap_or_default(),
                 explicit.contains(&id),
@@ -126,11 +145,11 @@ mod tests {
         let reference = "\nref=note.md ação";
         let size = format!("{BOUNDARY}Skill a ({VERSION})\n{reference}\n").len();
         let text = format!("{}{reference}", "x".repeat(2048 - size));
-        append(&mut bytes, "a", &text).unwrap();
+        append(&mut bytes, "a", VERSION, &text).unwrap();
         assert_eq!(bytes.len(), 2048);
         assert!(bytes.ends_with(&format!("{reference}\n")));
         let mut more = String::from(BOUNDARY);
-        assert!(append(&mut more, "a", &format!("x{text}")).is_err());
+        assert!(append(&mut more, "a", VERSION, &format!("x{text}")).is_err());
     }
 
     #[test]
@@ -167,7 +186,7 @@ mod tests {
             let previous = m.dispatch_prompt("Count", "public");
             let flags = m.adapter.args;
             m.skills = String::from(BOUNDARY);
-            append(&mut m.skills, "fixture", ask).unwrap();
+            append(&mut m.skills, "fixture", VERSION, ask).unwrap();
             let prompt = m.dispatch_prompt("Count", "public");
             assert!(prompt.contains(ask));
             assert_eq!(prompt.replace(&m.skills, ""), previous);

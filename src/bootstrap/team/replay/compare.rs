@@ -15,6 +15,7 @@ mod input;
 mod metrics;
 pub(in crate::bootstrap::team) mod models;
 mod revisions;
+mod skills;
 pub(super) use revisions::assess;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -38,6 +39,7 @@ struct Worker {
 }
 
 struct Trial {
+    skill: Option<String>,
     input: Option<String>,
     started: Option<u64>,
     reason: &'static str,
@@ -73,14 +75,18 @@ impl Trial {
 
 type Rows = BTreeMap<Key, Trial>;
 
-fn compare(role: &str, left: &Path, right: &Path) -> Result<bool> {
+fn compare(role: &str, left: &Path, right: &Path, skill: Option<&str>) -> Result<bool> {
     let mut ids = BTreeSet::new();
     let (a, wa, source) = input::read(left, "left", role, &mut ids)?;
     let (b, wb, other) = input::read(right, "right", role, &mut ids)?;
     if source != other {
         return Err("mixed_origin");
     }
-    if wa.digest == wb.digest {
+    if let Some(id) = skill {
+        skills::check(role, id, &a, &b, &wa, &wb)?;
+    } else if a.values().chain(b.values()).any(|t| t.skill.is_some()) {
+        return Err("undeclared_skill");
+    } else if wa.digest == wb.digest {
         return Err("same_worker");
     }
     println!("role={role}\norigin={source}_declared\nhuman_acceptance=not_assessed");
@@ -133,14 +139,28 @@ pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
         (Some("--guidance"), _, [track]) if track == "--track" => {
             return revisions::start(Path::new(role), left, right, true);
         }
-        (Some("--role"), Some(name @ ("reviewer" | "engineer" | "qa")), []) => name,
+        (Some("--role"), Some(name @ ("reviewer" | "engineer" | "qa")), _) => name,
         _ => return ExitCode::from(2),
     };
-    match compare(role, left, right) {
+    by_role(role, left, right, tail)
+}
+
+fn by_role(role: &str, left: &Path, right: &Path, tail: &[OsString]) -> ExitCode {
+    let skill = match tail {
+        [] => None,
+        [option, id] if option == "--skill" => Some(id.to_str().unwrap_or_default()),
+        _ => return ExitCode::from(2),
+    };
+    match compare(role, left, right, skill) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(reason) => {
-            println!("comparison=invalid\nreason={reason}");
+            let status = if skill.is_some() || reason == "undeclared_skill" {
+                "inconclusive"
+            } else {
+                "invalid"
+            };
+            println!("comparison={status}\nreason={reason}");
             ExitCode::FAILURE
         }
     }

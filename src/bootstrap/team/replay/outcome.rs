@@ -222,11 +222,18 @@ fn verify_prompt(
     {
         return Ok(());
     }
+    require(!report.contains("\nskill="), "Entrada da skill alterada")?;
     // Historical trials, approved guidance and offline replays use the short prompt.
     require(
         hash == project::sha256(worker_input(run, member).as_bytes())?,
         "Entrada alterada",
     )
+}
+
+fn reconstruct<'a>(case: Input<'_>, report: &str, test: &str) -> io::Result<Run<'a>> {
+    let mut run = definition(case, Path::new(""), test)?;
+    super::skill::restore(report, case, &mut run)?;
+    Ok(run)
 }
 
 pub(super) fn verdict(case: Input<'_>, report: &str) -> io::Result<Verdict> {
@@ -238,7 +245,7 @@ pub(super) fn verdict(case: Input<'_>, report: &str) -> io::Result<Verdict> {
         return Ok(("inconclusive", "unavailable"));
     }
     let (task, test) = fixtures::simulator(case.id).ok_or(Error::other("Sem simulador"))?;
-    let run = definition(case, Path::new(""), test)?;
+    let run = reconstruct(case, report, test)?;
     evidence(report, case, &run)?;
     classify(task, state, case, report, &run)
 }
@@ -251,7 +258,7 @@ pub(super) fn compare(
     let Attempt { case, report, .. } = a;
     let state = integrity(report)?;
     let (task, test) = fixtures::simulator(case.id).ok_or(Error::other("Sem simulador"))?;
-    let mut run = definition(*case, Path::new(""), test)?;
+    let mut run = reconstruct(*case, report, test)?;
     if let Some(version) = version {
         version.apply(&mut run, *case)?;
     }

@@ -178,6 +178,18 @@ fn protected_refusals_and_client_changes_stop_before_review() {
     }
 }
 
+fn skipped_workers(p: &Project, hash: &str) {
+    let output = result(
+        p.cli()
+            .args(["skills", "evidence", "--project", ".", "--selection", hash]),
+        0,
+    );
+    assert_eq!(output.matches("planned,skipped calls=0").count(), 2);
+    assert_eq!(output.matches("skill=ponytail ").count(), 2);
+    assert_eq!(output.matches("skill=ub-mode ").count(), 2);
+    assert!(!output.contains("skill=pstack/"));
+}
+
 #[test]
 fn manual_satisfied_base_uses_no_calls_and_consumes_one_approval() {
     let p = project();
@@ -202,6 +214,7 @@ fn manual_satisfied_base_uses_no_calls_and_consumes_one_approval() {
     result(&mut command(&p, &hash, &protected), 1);
     let text = result(&mut command(&p, &hash, &args), 0);
     assert!(text.contains("already_satisfied"));
+    skipped_workers(&p, &hash);
     result(&mut command(&p, &hash, &args), 1);
     assert!(!p.0.join("calls").exists());
     assert!(!p.0.join("github").exists());
@@ -234,6 +247,7 @@ fn rust_base_is_checked_in_isolation_before_the_first_call() {
     let hash = preview(&p, &args);
     result(&mut command(&p, &hash, &args), 0);
     assert!(report(&p, &hash).ends_with("state=already_satisfied\n"));
+    skipped_workers(&p, &hash);
     let receipt = record(&p, &hash);
     assert_eq!(value(&receipt, "profile="), "Rust");
     assert!(!receipt.contains("dispatch="));
@@ -329,6 +343,7 @@ fn comparing_two_selections_counts_a_refusal_and_never_asks_another_worker() {
 fn ponytail_full_reaches_only_engineering_and_review() {
     for profile in ["node", "rust"] {
         for (team, goal, practice) in [
+            (["--preset", "default"], "Add two to non-zero inputs", ""),
             (
                 ["--preset", "default"],
                 "Intermittent regression: add two to non-zero inputs",
@@ -436,6 +451,7 @@ esac"#,
         requests.matches("Role: ").count(),
         if team[1] == "full" { 7 } else { 2 }
     );
+    verify_run_skills(&p, &requests, practice);
     assert_eq!(requests.matches(&skill).count(), 2);
     let ub = skills::content(&list, "ub-mode");
     assert!(!out.contains(&ub));
@@ -469,6 +485,44 @@ esac"#,
         assert_eq!(read(p.0.join("calls")), "claude\ncodex\n");
         assert!(read(p.0.join("claude")).contains("Project guidance: Keep zero valid"));
         assert!(!read(p.0.join("codex")).contains("Keep zero valid"));
+    }
+}
+
+fn verify_run_skills(p: &Project, requests: &str, practice: &str) {
+    let dir = fs::read_dir(p.0.join(".factory"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|dir| dir.join("report.txt").is_file())
+        .unwrap();
+    let evidence = skills_for(p, &dir, None);
+    assert_eq!(
+        evidence.matches("calls=1").count(),
+        requests.matches("Role: ").count()
+    );
+    assert_eq!(
+        read(p.0.join("calls")).lines().count(),
+        evidence.matches("calls=1").count()
+    );
+    for line in evidence.lines().skip(1) {
+        let role = value(line, "role=")
+            .split_ascii_whitespace()
+            .next()
+            .unwrap();
+        let core = matches!(role, "engineer" | "reviewer");
+        assert_eq!(line.contains("skill=ponytail "), core);
+        assert_eq!(line.contains("skill=ub-mode "), core || role == "qa");
+        let task = matches!(
+            (practice, role),
+            ("pstack/tdd", "qa" | "engineer")
+                | ("pstack/poteto-mode", "engineer")
+                | ("pstack/blast-radius", "reviewer")
+        );
+        assert_eq!(line.contains("reason=task"), task);
+        assert_eq!(line.contains("skill=pstack/"), task);
+        if task {
+            assert!(line.contains(&format!("skill={practice} ")));
+        }
     }
 }
 
