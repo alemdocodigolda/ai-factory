@@ -18,7 +18,7 @@ use std::{
     process::ExitCode,
 };
 
-pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --follow-up <plan> --pairs <path>\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --improve\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>] | --qualify <case-or-draft> [--execute <approval-sha256> | --reuse <attempt-id>])";
+pub const USAGE: &str = "factory feedback --project <dir> --run <id> --report <report-sha256> --input <path>\nfactory feedback --project <dir> --run <id> --report <report-sha256> --history <feedback-id>\nfactory feedback --project <dir> --follow-up <plan> --pairs <path>\nfactory feedback --project <dir> --automatic\nfactory feedback --project <dir> --recurring\nfactory feedback --project <dir> --improve\nfactory feedback --project <dir> --run <id> --report <report-sha256> --review <feedback-id> (--match <origin> | --link <case> <version> <review-sha256> | --decline | --draft <name> [--accept <input-sha256> <review-sha256>] | --qualify <case-or-draft> [--execute <approval-sha256> | --reuse <attempt-id>])";
 const MAX_LOG: u64 = 1_048_576;
 
 pub fn start(args: &[OsString]) -> ExitCode {

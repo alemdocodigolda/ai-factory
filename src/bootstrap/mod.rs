@@ -28,6 +28,7 @@ pub use team::discover::discover;
 pub use team::eligibility::{eligible, recommend};
 pub use team::feedback;
 pub use team::plan::plan;
+use team::stops;
 pub use team::stops::explain;
 use validate::ResultSet;
 
@@ -161,16 +162,19 @@ fn run(root: &Path, job: Job, propose: Propose, check: Check) -> io::Result<()> 
                 None => Ok("already_satisfied"),
             },
         );
+    if let Err(error) = &result {
+        stops::record_pilot(&mut report, error)?;
+    }
     outcome(&mut report, started, result)
 }
 
 fn outcome(report: &mut fs::File, started: Instant, result: io::Result<&str>) -> io::Result<()> {
+    let (state, signal) = match &result {
+        Ok(state) => (*state, *state),
+        Err(error) => ("failed", stops::failure_signal(error)),
+    };
     writeln!(report, "elapsed_ms={}", started.elapsed().as_millis())?;
-    writeln!(
-        report,
-        "state={}",
-        result.as_ref().copied().unwrap_or("failed")
-    )?;
+    writeln!(report, "automatic_feedback={signal}\nstate={state}")?;
     println!("{}", result?);
     Ok(())
 }
@@ -189,7 +193,7 @@ fn pilot(
             label,
             files,
             report,
-            |path| check(path, job.task),
+            |path| check(path, job.task).map_err(|e| stops::pilot_error(label, e)),
             project::snapshot,
         )
     };
@@ -202,7 +206,7 @@ fn pilot(
     let files = job.task.candidate(base, &answer)?;
     let after = stage("candidate", &files, report)?;
     if !after.satisfied || !pilot_test_count(before.passed, after.passed) {
-        return Err(Error::other("Critérios da proposta não cumpridos"));
+        return Err(stops::failed_checks("candidate"));
     }
     Ok(Some(files))
 }

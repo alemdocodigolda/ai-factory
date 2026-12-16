@@ -82,12 +82,76 @@ fn patch_is_scoped_to_the_reviewed_change_and_detects_drift() {
     assert!(review::finish(&root, &task, &base, &files, &mut report).is_err());
 }
 
-#[test]
-fn proposal_requires_both_acceptance_and_suite() {
+fn failed_report(check: Check) -> String {
     let tmp = Temp::new().unwrap();
     let root = tmp.path.join("root");
-    let base = fixture(&root);
+    fixture(&root);
+    assert!(run(&root, job("test"), example, check).is_err());
+    let task = fs::read_dir(root.join(".factory"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(!task.join("change.patch").exists());
+    assert!(!task.join("feedback.tsv").exists());
+    let report = fs::read_to_string(task.join("report.txt")).unwrap();
+    assert!(!report.contains("PRIVATE"));
+    assert_eq!(report.matches("automatic_feedback=").count(), 1);
+    assert_eq!(
+        feedback::start(&["--project".into(), root.into(), "--automatic".into()]),
+        ExitCode::SUCCESS
+    );
+    report
+}
+
+#[test]
+fn pilot_operational_errors_are_not_negative_check_results() {
+    let checks: [Check; 3] = [
+        |_, _| Err(io::ErrorKind::TimedOut.into()),
+        |_, _| Err(io::ErrorKind::PermissionDenied.into()),
+        |_, _| Err(Error::other("PRIVATE temporary directory")),
+    ];
+    for check in checks {
+        let report = failed_report(check);
+        assert!(!report.contains("stop_reason="));
+        assert!(report.ends_with("automatic_feedback=failed\nstate=failed\n"));
+    }
+}
+
+#[test]
+fn integrity_failure_is_not_a_failed_check() {
+    let report = failed_report(|dir, _| {
+        fs::write(dir.join("README.md"), "PRIVATE")?;
+        Ok(ResultSet {
+            passed: 5,
+            satisfied: true,
+        })
+    });
+    assert!(!report.contains("stop_reason="));
+    assert!(report.ends_with("automatic_feedback=failed\nstate=failed\n"));
+}
+
+#[test]
+fn base_check_failure_stops_before_proposal() {
+    let report = failed_report(|_, _| Err(Error::new(io::ErrorKind::InvalidData, "PRIVATE")));
+    assert!(!report.contains("attempt="));
+    assert!(report.contains("stop_stage=base\nstop_reason=checks_failed\n"));
+    assert!(report.ends_with("automatic_feedback=checks_failed\nstate=failed\n"));
+}
+
+#[test]
+fn proposal_requires_both_acceptance_and_suite() {
     for validate in [
+        |dir: &Path, _: Task| {
+            if dir.ends_with("candidate") {
+                return Err(Error::new(io::ErrorKind::InvalidData, "PRIVATE"));
+            }
+            Ok(ResultSet {
+                passed: 5,
+                satisfied: false,
+            })
+        },
         |dir: &Path, _: Task| {
             Ok(ResultSet {
                 passed: 5,
@@ -101,10 +165,10 @@ fn proposal_requires_both_acceptance_and_suite() {
             })
         },
     ] {
-        let task = project::create_run(&root).unwrap();
-        let mut report = fs::File::create_new(task.join("report.txt")).unwrap();
-        assert!(pilot(&task, &base, job("test"), &mut report, example, validate).is_err());
-        assert!(!task.join("change.patch").exists());
+        let report = failed_report(validate);
+        assert!(report.contains("base_satisfied=false\nattempt=1\n"));
+        assert!(report.contains("stop_stage=candidate\nstop_reason=checks_failed\n"));
+        assert!(report.ends_with("automatic_feedback=checks_failed\nstate=failed\n"));
     }
 }
 
@@ -137,11 +201,24 @@ fn records_outcomes_without_storing_the_goal() {
     })
     .unwrap();
     let mut reports = String::new();
+    assert_eq!(
+        feedback::start(&[
+            "--project".into(),
+            root.clone().into(),
+            "--automatic".into()
+        ]),
+        ExitCode::SUCCESS
+    );
     for dir in fs::read_dir(root.join(".factory")).unwrap() {
-        reports.push_str(&fs::read_to_string(dir.unwrap().path().join("report.txt")).unwrap());
+        let dir = dir.unwrap().path();
+        assert!(!dir.join("feedback.tsv").exists());
+        let report = fs::read_to_string(dir.join("report.txt")).unwrap();
+        assert_eq!(report.matches("automatic_feedback=").count(), 1);
+        assert!(!report.contains("stop_reason="));
+        reports.push_str(&report);
     }
     for state in ["review_required", "failed", "already_satisfied"] {
-        assert!(reports.contains(&format!("state={state}")));
+        assert!(reports.contains(&format!("automatic_feedback={state}\nstate={state}\n")));
     }
     assert!(!reports.contains("private objective"));
 }

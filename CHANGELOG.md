@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Team and single-agent runs now record one automatic outcome in the local report. Use `factory feedback --project <dir> --automatic` to review check failures, requests for changes, refusals, human decisions and extra attempts. Verified pilot check failures also appear in recurring feedback.
+
 - Added `factory feedback --project <dir> --improve` to rank recurring problems and suggest changes. Optional `factory compare --guidance … --track` records the first verified QA gain privately and checks new comparisons against it. A regression or unverifiable reference blocks a new approval for that comparison.
 
 - Added `factory replay --all` to check the full offline catalogue, report worker and control results separately and identify the first case to investigate when a change fails verification.

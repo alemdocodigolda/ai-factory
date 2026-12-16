@@ -1,3 +1,4 @@
+mod automatic;
 mod improve;
 use super::super::{
     board,
@@ -119,8 +120,8 @@ fn trace(text: &str, record: &Record) -> Option<Trace> {
 
 fn control(stop: Stop) -> bool {
     matches!(
-        stop.reason.code(),
-        "scope_refused" | "approval_refused" | "review_refused"
+        stops::signal(stop.reason.code()),
+        "refused" | "changes_requested"
     )
 }
 
@@ -283,8 +284,12 @@ fn evidence(
     root: &Path,
     run: &str,
     text: &str,
-    _modified: SystemTime,
+    modified: SystemTime,
 ) -> io::Result<(String, Option<Trace>)> {
+    if automatic::captured(text) {
+        let (profile, trace, _) = automatic::verified(root, run, text, modified)?;
+        return Ok((profile.into(), Some(trace)));
+    }
     let trace = reader::read(root, run).ok().and_then(|r| trace(text, &r));
     Ok((format!("{:?}", profile(text)?), trace))
 }
@@ -348,6 +353,9 @@ fn scan(
 }
 
 fn summary(root: &Path, action: &str) -> io::Result<(String, ExitCode)> {
+    if action == "--automatic" {
+        return automatic::summary(root);
+    }
     let view = if action == "--improve" {
         View::Improve
     } else {
@@ -368,7 +376,7 @@ fn summary(root: &Path, action: &str) -> io::Result<(String, ExitCode)> {
 }
 
 pub(super) fn start(project: &OsStr, root: &OsStr, action: &OsStr) -> ExitCode {
-    let (Some("--project"), Some(action @ ("--improve" | "--recurring"))) =
+    let (Some("--project"), Some(action @ ("--automatic" | "--improve" | "--recurring"))) =
         (project.to_str(), action.to_str())
     else {
         eprintln!("{}", super::USAGE);

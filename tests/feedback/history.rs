@@ -84,12 +84,16 @@ fn manual_history_never_turns_a_worker_recommendation_into_a_human_decision() {
 }
 
 fn planned(p: &Project, run: &str, profile: &str) -> String {
-    let plan = p.0.join(".factory").join(PLAN);
+    planned_in(p, run, profile, PLAN, "PRIVATE/project")
+}
+
+fn planned_in(p: &Project, run: &str, profile: &str, plan_id: &str, repo: &str) -> String {
+    let plan = p.0.join(".factory").join(plan_id);
     let dir = p.0.join(".factory").join(run);
     fs::create_dir_all(&plan).unwrap();
     fs::create_dir_all(&dir).unwrap();
     let header = format!(
-        "profile={profile}\nissue=17\nrepository=PRIVATE/project\nbranch=PRIVATE_BRANCH\nrevision={}\ngoal_sha256={}\n",
+        "profile={profile}\nissue=17\nrepository={repo}\nbranch=PRIVATE_BRANCH\nrevision={}\ngoal_sha256={}\n",
         "a".repeat(40),
         "b".repeat(64)
     );
@@ -119,8 +123,8 @@ fn planned(p: &Project, run: &str, profile: &str) -> String {
         "{header}plan_sha256={plan_sha}\nreview_sha256={review}\n{files}engineer=PRIVATE codex OpenAI\nreviewer=judge claude Anthropic\n{base}acceptance_sha256={test_sha}\nbase_passed=3\nbase_satisfied=false\ndispatch=engineer\ncandidate_passed=3\ncandidate_satisfied=true\ndispatch=reviewer\nreview=approved\ncandidate_sha256={proposal}\npatch_sha256={proposal}\nelapsed_ms=105\nstate=review_required\n"
     );
     fs::write(dir.join("report.txt"), report).unwrap();
-    fs::write(plan.join("stages-v1.tsv"),format!("v1\tplan\t{PLAN}\t{PLAN}\nbegin\tworker\tproduct\tcodex\nend\tok\t10\nbegin\tworker\tarchitect\tclaude\nend\tok\t20\n")).unwrap();
-    fs::write(dir.join("stages-v1.tsv"),format!("v1\trun\t{run}\t{PLAN}\nbegin\tbase\t-\t-\nend\tok\t0\nbegin\tworker\tengineer\tcodex\nend\tok\t40\nbegin\tcandidate\t-\t-\nend\tok\t30\nbegin\tworker\treviewer\tclaude\nend\tok\t30\n")).unwrap();
+    fs::write(plan.join("stages-v1.tsv"),format!("v1\tplan\t{plan_id}\t{plan_id}\nbegin\tworker\tproduct\tcodex\nend\tok\t10\nbegin\tworker\tarchitect\tclaude\nend\tok\t20\n")).unwrap();
+    fs::write(dir.join("stages-v1.tsv"),format!("v1\trun\t{run}\t{plan_id}\nbegin\tbase\t-\t-\nend\tok\t0\nbegin\tworker\tengineer\tcodex\nend\tok\t40\nbegin\tcandidate\t-\t-\nend\tok\t30\nbegin\tworker\treviewer\tclaude\nend\tok\t30\n")).unwrap();
     fs::write(dir.join("note.txt"), INPUT).unwrap();
     let out = p
         .request(run, "--input", dir.join("note.txt").to_str().unwrap())
@@ -477,4 +481,86 @@ fn linked_stage_and_decision_files_cannot_be_substituted() {
         &p.history(ID, &id),
         &["human_decision=stale", "stages=stale", "plan=missing"],
     );
+}
+
+#[test]
+fn automatic_counts_retries_without_changing_historical_evidence() {
+    let p = Project::new();
+    planned(&p, SECOND, "Rust");
+    planned(&p, ID, "Rust");
+    decision(&p, ID, "changes");
+    decision(&p, SECOND, "approve");
+    let dirs = [ID, SECOND, PLAN].map(|id| p.0.join(".factory").join(id));
+    let before = dirs.each_ref().map(|dir| snapshot(dir));
+    let text = p.summary("--automatic", 0);
+    assert_eq!(text, p.summary("--automatic", 0));
+    assert_eq!(dirs.each_ref().map(|dir| snapshot(dir)), before);
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("automatic=complete attempts=2 tasks=1 extra_attempts=1 unresolved=0")
+    );
+    for (run, choice) in [(ID, "human=changes"), (SECOND, "human=approve")] {
+        let line = lines.next().unwrap();
+        assert!(line.starts_with(&format!("run={run} ")));
+        let fields: Vec<_> = line.split_whitespace().collect();
+        assert!(fields.contains(&"signal=review_required"));
+        assert!(fields.contains(&choice));
+    }
+    assert_eq!(lines.next(), None);
+}
+
+#[test]
+fn automatic_distinguishes_the_same_issue_number_in_another_repository() {
+    let p = Project::new();
+    planned(&p, ID, "Rust");
+    planned_in(&p, SECOND, "Rust", "factory.Example126", "PRIVATE/other");
+    decision(&p, SECOND, "decline");
+    let text = p.summary("--automatic", 0);
+    assert_eq!(
+        text.lines().next(),
+        Some("automatic=complete attempts=2 tasks=2 extra_attempts=0 unresolved=0")
+    );
+    assert!(text.lines().nth(1).unwrap().contains("human=missing"));
+    assert!(text.lines().nth(2).unwrap().contains("human=decline"));
+}
+
+#[test]
+fn automatic_excludes_a_copied_human_decision_from_totals() {
+    let p = Project::new();
+    planned(&p, ID, "Rust");
+    planned(&p, SECOND, "Rust");
+    decision(&p, ID, "approve");
+    fs::copy(
+        p.dir().join("decision.txt"),
+        p.0.join(".factory").join(SECOND).join("decision.txt"),
+    )
+    .unwrap();
+    let text = p.summary("--automatic", 1);
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("automatic=incomplete attempts=1 tasks=1 extra_attempts=0 unresolved=1")
+    );
+    assert!(lines.next().unwrap().starts_with(&format!("run={ID} ")));
+    assert_eq!(lines.next().unwrap(), format!("unresolved run={SECOND}"));
+    assert_eq!(lines.next(), None);
+}
+
+#[test]
+fn automatic_rejects_an_incomplete_or_contradictory_team_trace() {
+    let p = Project::new();
+    planned(&p, ID, "Node");
+    let path = p.dir().join("stages-v1.tsv");
+    let original = fs::read_to_string(&path).unwrap();
+    let header = original.lines().next().unwrap();
+    for invalid in [
+        format!("{header}\nbegin\tworker\treviewer\tclaude\nend\tok\t3\n"),
+        original.replace("begin\tcandidate\t-\t-\nend\tok\t30\n", ""),
+        original.replace("engineer", "qa"),
+        original.replace("end\tok\t0", "end\tfailed\t0"),
+    ] {
+        fs::write(&path, invalid).unwrap();
+        assert!(p.summary("--automatic", 1).contains("attempts=0"));
+    }
 }

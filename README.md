@@ -125,6 +125,8 @@ Use [`factory replay --case review-a --version 1`](docs/reference-cases.md#repla
 
 Use [`factory compare`](docs/reference-cases.md#compare-matched-trials) to inspect gains, regressions, timings and cost coverage across two sets of recorded trials for the same role.
 
+Run [`factory feedback --project . --automatic`](docs/teams.md#inspect-automatic-feedback) to see check failures, requests for changes, refusals, human decisions and repeated attempts. Each completed run records its outcome locally, even without a manual note.
+
 Run [`factory feedback --project . --improve`](docs/teams.md#prioritise-recurring-problems) to rank problems across distinct tasks and draft instructions locally. For a reviewed QA proposal, [track the first verified gain](docs/reference-cases.md#track-a-qa-improvement) to catch a later loss even when the new batch still beats the current instructions. Approval remains a separate decision.
 
 [Preview a stage](docs/preview.md) with `factory preview` before deciding which roles, models and call limits to approve.

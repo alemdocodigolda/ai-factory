@@ -3,6 +3,204 @@ use super::*;
 const B: &str = "factory.Example124";
 const C: &str = "factory.Example125";
 
+#[test]
+fn automatic_keeps_controls_visible_without_opening_a_problem() {
+    let p = Project::new();
+    for (run, issue, reason, signal) in [
+        (ID, 1, "review_refused", "changes_requested"),
+        (B, 2, "approval_refused", "refused"),
+        (C, 3, "scope_refused", "refused"),
+    ] {
+        let dir = p.attempt(run, issue, Some(reason));
+        let path = dir.join("report.txt");
+        let mut report = fs::read_to_string(&path).unwrap().replace(
+            "state=failed",
+            &format!("automatic_feedback={signal}\nstate=failed"),
+        );
+        if run == ID {
+            report = report.replace("=qa\n", "=reviewer\n");
+            let stages = dir.join("stages-v1.tsv");
+            let trace = fs::read_to_string(&stages).unwrap();
+            fs::write(stages, trace.replace("\tqa\t", "\treviewer\t")).unwrap();
+        }
+        fs::write(path, report).unwrap();
+        assert!(!dir.join("feedback.tsv").exists());
+    }
+    let text = p.summary("--automatic", 0);
+    assert!(
+        text.starts_with("automatic=complete attempts=3 tasks=3 extra_attempts=0 unresolved=0\n")
+    );
+    assert!(
+        text.contains(
+            "signal=changes_requested stage=reviewer reason=review_refused human=missing"
+        )
+    );
+    assert_eq!(text.matches("signal=refused ").count(), 2);
+    assert_eq!(p.improve(), "improve=none candidates=0\n");
+    assert!(p.recurring().trim().is_empty());
+}
+
+#[test]
+fn automatic_verifies_a_stop_once_and_rejects_a_mismatched_label_or_trace() {
+    let p = Project::new();
+    p.attempt(ID, 17, Some("timeout"));
+    let raw = fs::read_to_string(p.report()).unwrap();
+    let report = raw.replace("state=failed", "automatic_feedback=failed\nstate=failed");
+    fs::write(p.report(), &report).unwrap();
+    p.note(ID, &INPUT.replace("PRIVATE_NOTE", "timeout"));
+    let text = p.summary("--automatic", 0);
+    assert_eq!(
+        text.matches("signal=failed stage=qa reason=timeout")
+            .count(),
+        1
+    );
+    assert_eq!(p.recurring().matches("group=problem").count(), 1);
+    for bad in [
+        report.replace(&"a".repeat(64), "bad-digest"),
+        report.replace("profile=Node", "profile=PRIVATE"),
+        report.replace("automatic_feedback=failed", "automatic_feedback=PRIVATE"),
+        report.replace("state=failed", "elapsed_ms=1\nstate=failed"),
+        report.replace("issue=17", "issue=17\nissue=18"),
+        report.replace("repository=PRIVATE/project\n", ""),
+        report.replace("dispatch=qa", "dispatch=engineer"),
+        format!("automatic_feedback=failed\n{report}"),
+        report.replace("stop_reason=timeout", "stop_reason=checks_failed"),
+        report.replace("state=failed", "state=already_satisfied"),
+        report.replace("state=failed", "state=review_required"),
+        report.replace("state=failed", "state=failed\nextra=true"),
+    ] {
+        fs::write(p.report(), bad).unwrap();
+        assert_eq!(
+            p.summary("--automatic", 1),
+            format!(
+                "automatic=incomplete attempts=0 tasks=0 extra_attempts=0 unresolved=1\nunresolved run={ID}\n"
+            )
+        );
+    }
+    fs::write(p.report(), &report).unwrap();
+    fs::remove_file(p.dir().join("stages-v1.tsv")).unwrap();
+    assert!(p.summary("--automatic", 1).contains("unresolved=1"));
+}
+
+#[test]
+fn automatic_rejects_an_impossible_worker_stop_even_if_the_files_agree() {
+    let p = Project::new();
+    for (reason, signal) in [
+        ("checks_failed", "checks_failed"),
+        ("review_refused", "changes_requested"),
+    ] {
+        p.attempt(ID, 17, Some(reason));
+        let report = fs::read_to_string(p.report()).unwrap().replace(
+            "state=failed",
+            &format!("automatic_feedback={signal}\nstate=failed"),
+        );
+        fs::write(p.report(), report).unwrap();
+        assert!(p.summary("--automatic", 1).contains("attempts=0"));
+        assert!(p.summary("--improve", 1).contains("candidates=0"));
+    }
+}
+
+#[test]
+fn automatic_counts_pilot_check_failures_without_assuming_a_team_or_a_retry() {
+    let p = Project::new();
+    let header = format!(
+        "task=factory version\nagent=codex\nprovider=OpenAI\nbase_sha256={}\n",
+        "a".repeat(64)
+    );
+    for run in [ID, B] {
+        let dir = p.0.join(".factory").join(run);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("report.txt"), format!("{header}stop_stage=base\nstop_reason=checks_failed\nelapsed_ms=10\nautomatic_feedback=checks_failed\nstate=failed\n")).unwrap();
+    }
+    let text = p.summary("--automatic", 0);
+    assert!(
+        text.starts_with("automatic=complete attempts=2 tasks=2 extra_attempts=0 unresolved=0\n")
+    );
+    assert_eq!(
+        text.matches("signal=checks_failed stage=base reason=checks_failed")
+            .count(),
+        2
+    );
+    let improve = p.improve();
+    assert!(improve.contains("action=manual_review group=problem profile=Rust stage=base category=stop criterion=- reason=checks_failed attempts=2 tasks=2"));
+    for suffix in [
+        "base_passed=5\nbase_satisfied=false\nstop_stage=base\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "attempt=1\nstop_stage=base\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "candidate_passed=5\nstop_stage=base\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "issue=13\nrepository=PRIVATE/project\nstop_stage=base\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "stop_stage=candidate\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "base_passed=5\nbase_satisfied=false\nattempt=1\nstop_stage=base\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "base_passed=5\nbase_satisfied=true\nattempt=1\nstop_stage=candidate\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "base_passed=5\nbase_satisfied=false\nattempt=1\ncandidate_passed=6\nstop_stage=candidate\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "base_passed=5\nbase_satisfied=false\nattempt=1\ncandidate_passed=6\ncandidate_satisfied=true\nstop_stage=candidate\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "stop_stage=base\nstop_reason=timeout\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "stop_stage=qa\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n",
+        "automatic_feedback=checks_failed\nstate=failed\n",
+        "automatic_feedback=failed\nstate=review_required\n",
+    ] {
+        fs::write(p.report(), format!("{header}{suffix}")).unwrap();
+        assert!(p.summary("--automatic", 1).contains("unresolved=1"));
+        assert!(p.summary("--improve", 1).contains("candidates=0"));
+    }
+    fs::write(
+        p.report(),
+        format!("{header}automatic_feedback=failed\nstate=failed\n"),
+    )
+    .unwrap();
+    assert!(
+        p.summary("--automatic", 0)
+            .contains("signal=failed stage=- reason=-")
+    );
+    fs::write(p.report(), format!("{header}base_passed=5\nbase_satisfied=true\nautomatic_feedback=already_satisfied\nstate=already_satisfied\n")).unwrap();
+    assert!(
+        p.summary("--automatic", 0)
+            .contains("signal=already_satisfied stage=- reason=-")
+    );
+    assert_eq!(p.improve(), "improve=none candidates=0\n");
+}
+
+#[test]
+fn automatic_pilot_stop_preserves_an_unattributed_manual_note() {
+    let p = Project::new();
+    let header = format!(
+        "task=factory version\nagent=codex\nprovider=OpenAI\nbase_sha256={}\n",
+        "a".repeat(64)
+    );
+    fs::write(p.report(), format!("{header}base_passed=5\nbase_satisfied=false\nattempt=1\nstop_stage=candidate\nstop_reason=checks_failed\nautomatic_feedback=checks_failed\nstate=failed\n")).unwrap();
+    let id = p.submit();
+    let text = p.recurring();
+    assert_eq!(text.matches("group=problem ").count(), 1);
+    assert!(text.contains("group=unresolved "));
+    assert!(text.contains(&format!("feedback_id={id}")));
+    assert!(p.summary("--improve", 1).contains("unresolved run="));
+    assert!(
+        p.summary("--automatic", 0)
+            .contains("signal=checks_failed stage=candidate")
+    );
+}
+
+#[test]
+fn automatic_satisfied_base_requires_both_skip_records() {
+    let p = Project::new();
+    let stages = p.dir().join("stages-v1.tsv");
+    let report = format!(
+        "profile=Node\nbase_sha256={}\nbase_passed=5\nbase_satisfied=true\nautomatic_feedback=already_satisfied\nstate=already_satisfied\n",
+        "a".repeat(64)
+    );
+    fs::write(p.report(), &report).unwrap();
+    let trace = format!(
+        "v1\trun\t{ID}\t-\nbegin\tbase\t-\t-\nend\tok\t0\nskip\tworkers\nskip\tcandidate\n"
+    );
+    fs::write(&stages, &trace).unwrap();
+    assert!(
+        p.summary("--automatic", 0)
+            .contains("signal=already_satisfied")
+    );
+    fs::write(&stages, trace.replace("skip\tworkers\n", "")).unwrap();
+    assert!(p.summary("--automatic", 1).contains("attempts=0"));
+    assert!(p.summary("--improve", 1).contains("unresolved run="));
+}
+
 impl Project {
     pub(super) fn attempt(&self, run: &str, issue: u32, reason: Option<&str>) -> PathBuf {
         let dir = self.0.join(".factory").join(run);
@@ -62,6 +260,10 @@ impl Project {
         assert_eq!(out.status.code(), Some(code));
         assert!(out.stderr.is_empty());
         let text = String::from_utf8(out.stdout).unwrap();
+        if action == "--automatic" {
+            assert!(!text.contains("repository="));
+            assert!(!text.contains("feedback_id="));
+        }
         for secret in [
             "PRIVATE",
             "Deadline",

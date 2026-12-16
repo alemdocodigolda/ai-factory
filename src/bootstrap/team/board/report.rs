@@ -195,6 +195,38 @@ fn final_state(text: &str, started: bool) -> State {
     }
 }
 
+pub(in super::super) fn completed_profile(
+    text: &str,
+    modified: SystemTime,
+) -> io::Result<&'static str> {
+    let profile = known_profile(text);
+    let state = status(text, modified, profile, history(text).as_deref());
+    if matches!(state, State::Failed | State::Review | State::Done) && digest(text, "base_sha256") {
+        return Ok(profile);
+    }
+    Err(io::Error::other("Execução incompleta"))
+}
+
+pub(in super::super) fn pilot_check_failed(text: &str, stage: &str) -> bool {
+    match stage {
+        "base" => awaiting_base(text) && !has(text, "attempt=") && !proposal(text),
+        "candidate" => {
+            has(text, "attempt=") && base_result(text) == Some(false) && failed_candidate(text)
+        }
+        _ => false,
+    }
+}
+
+fn failed_candidate(text: &str) -> bool {
+    if !proposal(text) {
+        return true;
+    }
+    let counts = count(text, "base_passed").zip(count(text, "candidate_passed"));
+    valid_candidate(text)
+        && (matches!(field(text, "candidate_satisfied"), Ok("false"))
+            || counts.is_some_and(|(base, candidate)| !pilot_test_count(base, candidate)))
+}
+
 fn count(text: &str, key: &str) -> Option<usize> {
     field(text, key).ok()?.parse().ok().filter(|n| *n > 0)
 }

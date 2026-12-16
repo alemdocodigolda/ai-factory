@@ -72,6 +72,40 @@ impl Reason {
     }
 }
 
+pub(super) fn signal(code: &str) -> &'static str {
+    match code {
+        "checks_failed" => "checks_failed",
+        "review_refused" => "changes_requested",
+        "scope_refused" | "approval_refused" => "refused",
+        _ => "failed",
+    }
+}
+
+pub(in crate::bootstrap) fn failure_signal(error: &Error) -> &'static str {
+    signal(describe(error).reason.code())
+}
+
+pub(in crate::bootstrap) fn failed_checks(stage: &'static str) -> Error {
+    Error::other(Stop {
+        stage,
+        reason: CHECKS,
+    })
+}
+
+pub(in crate::bootstrap) fn pilot_error(stage: &'static str, error: Error) -> Error {
+    match error.kind() {
+        ErrorKind::InvalidData => failed_checks(stage),
+        _ => error,
+    }
+}
+
+pub(in crate::bootstrap) fn record_pilot(file: &mut impl Write, error: &Error) -> io::Result<()> {
+    if classified(error).is_some() {
+        record(file, error)?;
+    }
+    Ok(())
+}
+
 pub(super) fn provider(error: Error) -> Error {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::PermissionDenied => UNAVAILABLE.error(),
