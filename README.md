@@ -67,9 +67,9 @@ Run the board from a terminal after the debug build above. Open the printed HTML
 ./target/debug/factory board --project . --watch
 ```
 
-The board is read-only and defaults to Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card, Factory progress or Project history is open.
+The default board and watch mode are read-only and use Portuguese. Add `--lang en` before `--watch` for English. Select a card for its next step, test results and attempt history. The focus button limits the view to tasks that need attention. The command waits two seconds between checks. The page refreshes every five seconds while visible and pauses when a card, Factory progress or Project history is open.
 
-Without `--watch`, the command prints a self-contained HTML snapshot. To select a single run, pass its directory name from the CLI output. Replace the illustrative ID below. Keep saved pages private.
+Without a live mode, the command prints a self-contained HTML snapshot. To select a single run, pass its directory name from the CLI output. Replace the illustrative ID below. Keep saved pages private.
 
 ```sh
 ./target/debug/factory board --project . --run factory.Example123 --lang en > target/board.html
@@ -118,7 +118,7 @@ Expand **Histórico do projeto** or **Project history** to compare attempts acro
 
 The board reads regular reports, optional decisions, stage traces, dated history and usage records up to 64 KiB each in local run and plan directories. To verify a plan link it also checks the local plan, review and acceptance file under the same limit. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
 
-For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
+For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. For [two-step local confirmation](docs/teams.md#decide-in-a-local-board-session), run `factory board --project . --interactive` and keep the temporary URL private. Press Enter to stop. Viewing stays read-only and a decision cannot start delivery.
 
 ### Follow Factory progress
 

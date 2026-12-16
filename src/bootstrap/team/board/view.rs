@@ -243,7 +243,7 @@ fn human_review(run: &Attempt, t: Label) -> String {
         Response::Pending(options) => {
             let commands:String = options.iter().map(|(choice, token)| {
                 let label = choice_labels(choice,t).0;
-                format!("<details><summary>{label}</summary><code>factory decide --project . --run {id} --gate review --choice {choice} --confirm {token}</code></details>")
+                format!("<details data-review=\"{id} {choice} {token}\"><summary>{label}</summary><code>factory decide --project . --run {id} --gate review --choice {choice} --confirm {token}</code></details>")
             }).collect();
             let instruction = t(
                 "Depois de rever, confirma uma única opção no terminal, na raiz do projeto.",
@@ -585,10 +585,23 @@ pub(super) fn render(
     english: bool,
     watch: bool,
     metrics: super::metrics::Summary,
+    host: Option<&str>,
 ) -> String {
     let t: Label = if english { |_, en| en } else { |pt, _| pt };
     let lang = t("pt-PT", "en");
-    let mode = if watch {
+    let (connect, live) = match host {
+        Some(host) => (
+            "connect-src 'self'; ",
+            format!(
+                "<script>if (location.origin === 'http://{host}') {{ {} }}</script>",
+                include_str!("board-review.js")
+            ),
+        ),
+        None => ("", String::new()),
+    };
+    let mode = if host.is_some() {
+        t("Sessão local · decisões", "Local session · decisions")
+    } else if watch {
         t("Atualização automática", "Auto refresh")
     } else {
         t("Instantâneo local", "Local snapshot")
@@ -636,7 +649,7 @@ pub(super) fn render(
     format!(
         r##"<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; {connect}style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
 <title>{title} · AI Factory</title><style>{STYLE}{}</style></head>
 <body data-watch="{watch}"><header><div class="wrap"><b><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="8" fill="#16342f"/><path d="M7 22V12l6 4v-5l6 4V7h4v15z" fill="#9cf1ca"/></svg> AI Factory</b><span>{mode}</span></div></header>
 <main class="wrap">
@@ -649,7 +662,7 @@ pub(super) fn render(
 </div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
 <div id="overview" role="tabpanel" aria-labelledby="overview-tab" hidden><h2 class="production">{}</h2>{}<p class="empty">{}</p></div>
 <div id="production" role="tabpanel" aria-labelledby="production-tab">{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div></div><footer>{}</footer></main>
-<script>{SCRIPT}</script></body></html>"##,
+<script>{SCRIPT}</script>{live}</body></html>"##,
         progress::STYLE,
         t("Vistas", "Views"),
         t("Produção", "Production"),
@@ -663,10 +676,17 @@ pub(super) fn render(
         t("Sem decisões pendentes.", "No pending decisions."),
         t("Produção", "Production"),
         layout.lanes(t),
-        t(
-            "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
-            "Read only · Last local state. Later decisions and GitHub merges may not appear here."
-        )
+        if host.is_some() {
+            t(
+                "Decisões locais · Prima Enter no terminal para terminar a sessão.",
+                "Local decisions · Press Enter in the terminal to end this session.",
+            )
+        } else {
+            t(
+                "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
+                "Read only · Last local state. Later decisions and GitHub merges may not appear here.",
+            )
+        }
     )
 }
 
@@ -849,6 +869,11 @@ code,li span{display:block;margin-top:3px}
 .decision p{margin:10px 0;font-size:14px}
 .decision code{overflow-wrap:anywhere;user-select:all}
 .decision details{padding:10px;border:1px solid #dfe5e1;border-radius:8px;margin:6px 0}
+.decision .choices{margin:18px 0;display:flex;flex-wrap:wrap;gap:8px}
+.choices strong{width:100%;overflow-wrap:anywhere}
+.choices button{float:none;padding:10px 14px;font-size:14px;font-weight:600;height:auto;min-height:44px;width:auto}
+.choices .primary{background:#16342f;color:white}
+.choices button:disabled{opacity:.6;cursor:wait}
 .decision summary{font-weight:600;cursor:pointer}
 @media(max-width:1000px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}section{min-height:0}}
 @media(max-width:760px){

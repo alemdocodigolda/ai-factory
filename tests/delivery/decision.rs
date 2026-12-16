@@ -603,3 +603,6 @@ fn confirmed_delivery_without_a_separate_decision_cannot_reopen_the_inbox() {
     assert!(board.contains("Pending decisions <b>0</b>"));
     assert!(!board.contains("data-gate=\"proposal\""));
 }
+
+#[path = "decision/interactive.rs"]
+mod interactive;
