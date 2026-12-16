@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added Learning to the project board. Review distinct tasks and attempts per observation, inspect missing evidence and open the matching attempt or recorded role.
+
 - Added Team to the project board. Expand a role to inspect recorded workers and open their exact stages in Production. Compare median durations and coverage over 7 or 30 complete UTC days.
 
 - Added 7-day and 30-day comparisons of distinct human-approved tasks to Overview. Daily counts link to their decisions. Gaps in the local record suppress the change.

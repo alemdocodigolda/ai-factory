@@ -1,3 +1,5 @@
+#[path = "learning.rs"]
+mod learning;
 use super::*;
 
 const B: &str = "factory.Example124";

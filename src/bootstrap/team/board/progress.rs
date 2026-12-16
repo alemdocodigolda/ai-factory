@@ -8,7 +8,7 @@ use std::{cmp::Reverse, path::Path, time::SystemTime};
 #[derive(Default)]
 pub(super) struct Progress {
     reports: usize,
-    suggestions: Suggestions,
+    pub(super) suggestions: Suggestions,
 }
 
 fn result(o: &Outcome, t: Label) -> (&'static str, &'static str) {
@@ -80,11 +80,7 @@ fn suggestion(s: &Suggestion, t: Label) -> String {
     } else {
         t("Revisão manual", "Manual review")
     };
-    let stage = match s.stage {
-        "base" => t("Base", "Baseline"),
-        "candidate" => t("Proposta", "Candidate"),
-        _ => view::role(s.stage, t),
-    };
+    let stage = view::stage(s.stage, t);
     let criterion = if s.criterion == "-" {
         String::new()
     } else {
