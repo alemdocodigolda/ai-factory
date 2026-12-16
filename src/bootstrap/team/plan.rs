@@ -69,6 +69,7 @@ pub(super) enum Task {
     Local {
         id: String,
         goal: String,
+        criteria: Vec<String>,
         proof: String,
     },
 }
@@ -96,12 +97,19 @@ impl Inputs {
             "A base da tarefa mudou",
         )?;
         let goal = field(&text, "goal")?.to_owned();
+        let criteria = text
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter(|(key, _)| key.starts_with("CA-"))
+            .map(|(key, _)| key.to_owned())
+            .collect();
         Ok(Self {
             profile,
             base,
             task: Task::Local {
                 id: id.into(),
                 goal,
+                criteria,
                 proof,
             },
         })

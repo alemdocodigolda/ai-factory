@@ -1,3 +1,4 @@
+use super::super::Task;
 use super::{Files, Plan, Record, project, require, reviewed, scope};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -50,7 +51,7 @@ fn verify(root: &Path, id: &str, review: &str, path: &Path, hash: &str) -> io::R
     let test = reviewed(&record.path, &record.digest, review)?;
     let sheet = project::regular(path)?;
     let body = approved(&sheet, review, hash)?;
-    let plan = record.validate(root)?;
+    let plan = record.for_qa(root, id)?;
     let report = assess(&plan, body, &test, |files, line| {
         record.profile.acceptance(files, &test, line)
     })?;
@@ -73,8 +74,6 @@ fn criterion(id: &str) -> bool {
     matches!(id.as_bytes(), [b'C', b'A', b'-', b'0'..=b'9', b'0'..=b'9'])
 }
 
-// The issue digest in the reviewed plan binds the complete criterion list.
-// Never derive the denominator from the proposed test or its annotations.
 fn criteria(goal: &str) -> BTreeSet<&str> {
     let mut ids = BTreeSet::new();
     let mut section = false;
@@ -128,16 +127,22 @@ fn variant<'a>(mut text: &'a str, test: &str) -> io::Result<(usize, &'a str)> {
 
 type Report<'a> = BTreeMap<&'a str, &'static str>;
 
+// Only the approved task or issue defines which criteria need proof.
+fn expected(task: &Task) -> Report<'_> {
+    let ids = match task {
+        Task::Issue(issue) => criteria(&issue.goal),
+        Task::Local { criteria, .. } => criteria.iter().map(String::as_str).collect(),
+    };
+    ids.into_iter().map(|id| (id, "unverified")).collect()
+}
+
 fn assess<'a>(
     plan: &'a Plan,
     body: &'a str,
     test: &str,
     mut probe: impl FnMut(Files, Option<usize>) -> io::Result<bool>,
 ) -> io::Result<Report<'a>> {
-    let mut report: Report = criteria(plan.inputs.goal())
-        .into_iter()
-        .map(|id| (id, "unverified"))
-        .collect();
+    let mut report = expected(&plan.inputs.task);
     let mut sections = body.split("\nCASE ");
     let reference = sections.next().unwrap().trim_matches('\n');
     let good = if reference.is_empty() {
@@ -167,7 +172,7 @@ fn variants<'a>(
     let mut cases = BTreeMap::new();
     for mut block in sections {
         let id = next(&mut block, "")?;
-        if !criterion(id) || !report.contains_key(id) {
+        if id == "unknown" || !report.contains_key(id) {
             report.insert("unknown", "unverified");
             continue;
         }
