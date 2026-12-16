@@ -133,6 +133,14 @@ impl Inputs {
         }
     }
 
+    fn plan_header(&self, dir: &Path) -> io::Result<String> {
+        let mut header = self.header()?;
+        if matches!(self.task, Task::Local { .. }) {
+            header.push_str(&format!("plan_id={}\n", super::stages::id(dir)?));
+        }
+        Ok(header)
+    }
+
     pub(super) fn verify(&self, root: &Path) -> io::Result<()> {
         let current = match &self.task {
             Task::Issue(issue) => Self::read(root, self.profile, issue.number)?.header()?,
@@ -244,20 +252,24 @@ fn save(
 ) -> io::Result<String> {
     let files = proposed_files(&inputs.base, answer)?;
     inputs.verify(root)?;
-    let mut plan = format!("{}criterion={criterion}\n", inputs.header()?);
+    let mut plan = format!("{}criterion={criterion}\n", inputs.plan_header(dir)?);
     for name in files {
         plan.push_str(&format!("file={name}\n"));
     }
     let digest = project::sha256(plan.as_bytes())?;
     let path = dir.join("plan.txt");
+    save_private(&path, &plan)?;
+    println!("Plano: {}\nplan_sha256={digest}", path.display());
+    Ok(digest)
+}
+
+fn save_private(path: &Path, text: &str) -> io::Result<()> {
     fs::File::options()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&path)?
-        .write_all(plan.as_bytes())?;
-    println!("Plano: {}\nplan_sha256={digest}", path.display());
-    Ok(digest)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 #[cfg(test)]

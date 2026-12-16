@@ -1,3 +1,6 @@
+#[path = "local/qa.rs"]
+mod qa;
+
 use super::{
     selection::{command, preview, record, result, stage, value},
     *,
@@ -116,14 +119,6 @@ fn preview_then_select_keeps_both_local_profiles_private_and_bound() {
         assert_eq!(plans.len(), 1);
         let plan = &plans[0];
         assert_eq!(fs::metadata(plan).unwrap().permissions().mode() & 0o077, 0);
-        assert_eq!(
-            read(plan),
-            format!("{proof}criterion=Count distinct names\nfile={file}\n")
-        );
-        assert_eq!(value(&output, "plan_sha256="), digest(plan));
-        let receipt = record(&p, &hash);
-        assert_eq!(value(&receipt, "output_sha256="), digest(plan));
-        assert!(receipt.ends_with("state=complete\n"));
         let id = plan
             .parent()
             .unwrap()
@@ -131,6 +126,14 @@ fn preview_then_select_keeps_both_local_profiles_private_and_bound() {
             .unwrap()
             .to_str()
             .unwrap();
+        assert_eq!(
+            read(plan),
+            format!("{proof}plan_id={id}\ncriterion=Count distinct names\nfile={file}\n")
+        );
+        assert_eq!(value(&output, "plan_sha256="), digest(plan));
+        let receipt = record(&p, &hash);
+        assert_eq!(value(&receipt, "output_sha256="), digest(plan));
+        assert!(receipt.ends_with("state=complete\n"));
         // The stage history stores SHA-256("local:81"), independent of the attempt ID.
         let history = read(plan.with_file_name(format!("history-{id}.tsv")));
         assert_eq!(
@@ -252,7 +255,8 @@ fn local_and_github_sources_never_fall_back_to_each_other() {
         ],
     );
     result(
-        p.stage("qa", FULL, dir).args(["--approve", &digest(path)]),
+        p.stage("run", DEFAULT, dir)
+            .args(["--approve", &digest(path)]),
         1,
     );
     let mut mixed = stage("plan", "2");

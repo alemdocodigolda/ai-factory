@@ -176,13 +176,13 @@ Use the path to your built binary in place of `factory` if it is outside PATH. T
 
 [Check a private local task](docs/teams.md#check-a-private-local-task) with `factory task check --project . --profile node --local-task 81`. This offline check binds the task to your checkout and HEAD. It needs no GitHub origin and starts no workers.
 
-[Plan a local task](docs/teams.md#plan-a-local-task) with Product and Architecture. Review the [offline preview](docs/preview.md#preview-a-local-plan) before approving any provider calls. The local workflow stops at a private plan.
+[Plan a local task](docs/teams.md#plan-a-local-task) with Product and Architecture. Review the [offline preview](docs/preview.md#preview-a-local-plan) before approving any provider calls. After reviewing the private plan you can [preview one QA call](docs/preview.md#preview-qa-for-a-local-plan) and request a test for inspection.
 
 To start with an issue and no file selection, [prepare a plan](docs/teams.md#plan-an-issue) with Product and Architecture. This step shares eligible paths with Architecture and keeps source contents local.
 
-After you inspect the plan, [ask QA for an independent test](docs/teams.md#review-a-plan-and-test). `factory qa` needs the plan digest before it shares the proposed sources. Inspect the generated test, then use `factory run --plan` with the separate review digest to test the base and request a change. The manual `--accept` workflow remains available.
+After you inspect the plan, [ask QA for an independent test](docs/teams.md#review-a-plan-and-test). `factory qa` needs the plan digest before it shares the proposed sources. Inspect the generated test. For a GitHub issue plan, use `factory run --plan` with the separate review digest to test the base and request a change. The manual `--accept` workflow remains available.
 
-You can also [verify individual criteria](docs/teams.md#verify-the-acceptance-criteria) with `factory qa verify`. It compares a reviewed reference and known faulty variants in isolated copies without contacting AI providers.
+For GitHub plans you can also [verify individual criteria](docs/teams.md#verify-the-acceptance-criteria) with `factory qa verify`. It compares a reviewed reference and known faulty variants in isolated copies without contacting AI providers.
 
 For a GitHub.com project, you can replace the final goal with `--issue 42` to use the title and description of an open issue. Review the [GitHub run requirements](docs/teams.md#start-from-a-github-issue) before sharing content with providers. After inspecting a successful issue run, an operator can [publish the approved patch as a draft PR](docs/teams.md#deliver-an-approved-issue-run) with a separate `factory deliver` command.
 

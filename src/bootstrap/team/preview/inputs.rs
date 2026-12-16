@@ -37,9 +37,19 @@ fn participants(team: Config<'_>, stage: &str) -> io::Result<Vec<Member>> {
     Ok(members)
 }
 
-fn local_plan(root: &Path, id: &str, file: Option<&Path>) -> io::Result<(qa::Record, qa::Plan)> {
+fn local_plan(
+    root: &Path,
+    id: &str,
+    file: Option<&Path>,
+    stage: &str,
+) -> io::Result<(qa::Record, qa::Plan)> {
     let record = qa::Record::open(root, id)?;
-    let plan = record.bind(inputs(root, record.profile, record.number()?, file)?)?;
+    let plan = if record.is_local() {
+        require(stage == "qa" && file.is_none(), "unexpected_issue")?;
+        record.local(root, id)?
+    } else {
+        record.bind(inputs(root, record.profile, record.number()?, file)?)?
+    };
     Ok((record, plan))
 }
 
@@ -63,7 +73,7 @@ fn planned<'a>(
     protected: bool,
 ) -> io::Result<(&'a Path, Job<'a>)> {
     let (root, team, id, approval) = qa::options(cmd).ok_or(Error::other("plan_options"))?;
-    let (record, plan) = local_plan(root, id, file)?;
+    let (record, plan) = local_plan(root, id, file, stage)?;
     let job = if stage == "qa" {
         generation(team, approval, record, plan)?
     } else {
@@ -137,6 +147,14 @@ impl<'a> Job<'a> {
             Self::Run(r, _, _) => r.profile,
         }
     }
+    pub(super) fn check_limit(&self, cap: usize) -> io::Result<()> {
+        let allowed = match self {
+            Self::Qa(q, ..) if matches!(q.inputs.task, plan::Task::Local { .. }) => cap == 1,
+            _ => self.members().len() <= cap,
+        };
+        require(allowed, "call_limit")
+    }
+
     pub(super) fn fingerprint(&self) -> io::Result<String> {
         match self {
             Self::Plan(i, _) => i.header(),

@@ -20,7 +20,9 @@ pub(in crate::bootstrap::team) fn task_id(key: &str) -> io::Result<String> {
 }
 
 fn history_task(phase: &str, evidence: &str, attempt: &str) -> io::Result<String> {
-    if phase == "plan" && evidence.lines().any(|line| line.starts_with("local_task=")) {
+    if matches!(phase, "plan" | "qa")
+        && evidence.lines().any(|line| line.starts_with("local_task="))
+    {
         let task = field(evidence, "local_task")?;
         require(
             task.strip_prefix("local:")
