@@ -1,4 +1,4 @@
-use super::{approvals::Approvals, report::Board, view::Label};
+use super::{approvals::Approvals, first::FirstProposals, report::Board, view::Label};
 use std::ops::Range;
 
 pub(super) const DAY: u64 = 86_400_000;
@@ -45,6 +45,7 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
         return t("Período indisponível", "Period unavailable").into();
     };
     let approvals = Approvals::collect(board, now);
+    let first = FirstProposals::collect(board, now);
     let mut options = String::new();
     let mut panels = String::new();
     for days in LENGTHS {
@@ -55,8 +56,9 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
         );
         let hidden = if days == LENGTHS[0] { "" } else { " hidden" };
         panels += &format!(
-            r#"<section data-period="{days}" style="--days:{days}"{hidden}>{}</section>"#,
-            approvals.html(period, t)
+            r#"<section data-period="{days}" style="--days:{days}"{hidden}>{}{}</section>"#,
+            approvals.html(period, t),
+            first.html(period, t)
         );
     }
     format!(
@@ -65,12 +67,12 @@ pub(super) fn overview(board: &Board, t: Label, now: Option<u64>) -> String {
         t("Resultados", "Results"),
         t("Dias completos em UTC", "Complete days in UTC"),
         t(
-            "Cada tarefa conta na primeira aprovação humana registada. Hoje e as decisões pendentes ficam de fora.",
-            "Each task counts on its first recorded human approval. Today and pending decisions are excluded."
+            "O dia de hoje e as decisões pendentes ficam de fora.",
+            "Today and pending decisions are excluded."
         ),
         t(
-            "Ainda sem indicadores de aprovação à primeira proposta, tempo ativo, custo e regressões.",
-            "First-proposal approval, active time, cost and regression metrics are unavailable."
+            "Ainda sem indicadores de tempo ativo, custo e regressões.",
+            "Active time, cost and regression metrics are unavailable."
         )
     )
 }

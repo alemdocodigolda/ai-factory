@@ -688,3 +688,15 @@ The board groups local runs by case-insensitive repository and issue number with
 Coverage counts usable local decision histories over all histories with a recorded decision or evidence to inspect. A missing date, a stale receipt, an incomplete proposal or dates in the wrong order can hide the first approval. The board excludes that history and withholds the change. Without usable decisions the figure is unavailable. A verified refusal alone yields zero. File modification times never supply dates. The board cannot detect a history removed in full or recover decisions from GitHub.
 
 Run `cargo test --frozen --bin factory --test board -- approvals periods` for offline examples of UTC boundaries, repeated approvals, incomplete evidence and refresh.
+
+## Check first-proposal approval
+
+Open **Overview** and use the same [complete UTC days](#compare-human-approved-tasks) as the approval count. The first-proposal rate is the number of initial proposals approved by a person divided by the number of initial proposals with a verified human decision. Each proposal belongs to the day of that decision. Expand **Daily values and decisions** in either period to inspect the daily fractions and open the exact decisions in Production.
+
+For each project, repository and issue, the board checks the recorded sequence of attempts before filtering by date. A failed check before a proposal is ready cannot become the first proposal. A change of scope on the same issue keeps the original first proposal. A later approval can count as a [human-approved task](#compare-human-approved-tasks) even if the first proposal needed changes. It never replaces that first result, even when the first decision falls outside the selected period.
+
+For example, three initial approvals, one request for changes and one refusal give 3/5 (60%). A later approval following the request leaves that fraction unchanged. With 2/5 (40%) in the previous period, the change is +20 percentage points. The board calculates the difference before rounding to one decimal place.
+
+Project exclusions cover tasks without a proposal, first proposals without a human decision and histories that need verification. The counters cover the whole project because excluded records can lack dates. An agent recommendation cannot count as a human decision. Missing order or conflicting evidence excludes the affected history and suppresses the change. A period without decisions has no rate. A verified refusal alone gives 0/1 (0%). The live inbox stays independent of the dates.
+
+Run `cargo test --frozen --test board -- first_proposal approvals:: inbox::` for offline checks with synthetic data.
