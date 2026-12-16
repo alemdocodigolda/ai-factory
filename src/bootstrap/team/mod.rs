@@ -9,6 +9,7 @@ pub mod feedback;
 mod github;
 pub(super) mod plan;
 pub(super) mod preview;
+mod pstack;
 mod quality;
 pub(super) mod replay;
 mod scope;
@@ -215,8 +216,9 @@ impl Run<'_> {
     ) -> io::Result<()> {
         // Supervised runs already carry the exact instructions approved in the preview.
         if selection.is_none() {
+            let practice = pstack::choose(&self.goal, false);
             for member in &mut self.members {
-                member.set_skills(&[], None)?;
+                member.set_skills(&[], practice, None)?;
             }
         }
         let dir = project::create_run(self.root)?;

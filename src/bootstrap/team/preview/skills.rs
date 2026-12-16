@@ -1,5 +1,6 @@
+use super::super::pstack::{self, Practice};
 use super::{Job, Member, Options, eligibility, require};
-use crate::bootstrap::skills::{VERSION, defaults, portable};
+use crate::bootstrap::skills::{VERSION, defaults, effective};
 use std::{
     ffi::OsStr,
     io::{self, Error},
@@ -22,13 +23,14 @@ impl<'a> Options<'a> {
     }
 
     pub(super) fn attach_skills(&mut self, job: &mut Job<'_>) -> io::Result<()> {
-        let team = match job {
-            Job::Plan(_, members) | Job::Qa(_, _, members) => members,
-            Job::Run(run, ..) => &mut run.members,
+        let (practice, team) = match job {
+            Job::Plan(inputs, members) => (inputs.practice(self.en), members),
+            Job::Qa(plan, _, members) => (plan.inputs.practice(self.en), members),
+            Job::Run(run, ..) => (pstack::choose(&run.goal, self.en), &mut run.members),
         };
         for member in team {
             let ids = self.skills.remove(member.role.id).unwrap_or_default();
-            member.set_skills(&ids, Some(self.en))?;
+            member.set_skills(&ids, practice, Some(self.en))?;
         }
         require(self.skills.is_empty(), "invalid_skill")
     }
@@ -46,38 +48,51 @@ fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
     require(block.len() <= LIMIT, "skill_limit")
 }
 
-fn reason(en: bool, explicit: bool) -> &'static str {
+fn reason(en: bool, explicit: bool, practice: Option<Practice>) -> &'static str {
     let (choice, default) = if en {
         ("explicit selection", "role default")
     } else {
         ("escolha explícita", "por defeito da função")
     };
-    if explicit { choice } else { default }
+    if explicit {
+        choice
+    } else {
+        practice.map_or(default, |p| p.reason)
+    }
 }
 
 impl Member {
     pub(in crate::bootstrap::team) fn set_skills(
         &mut self,
         explicit: &[&str],
+        practice: Option<Practice>,
         preview_en: Option<bool>,
     ) -> io::Result<()> {
         let role = self.role.id;
-        let missing = defaults(role).filter(|id| !explicit.contains(id));
+        let task = practice.filter(|p| p.applies(role));
+        let missing = defaults(role)
+            .chain(task.map(|p| p.id))
+            .filter(|id| !explicit.contains(id));
         let mut block = String::new();
         for id in explicit.iter().copied().chain(missing) {
             if block.is_empty() {
                 block.push_str(BOUNDARY);
             }
-            let (text, digest) = portable(role, id).map_err(Error::other)?;
-            append(&mut block, id, &text)?;
+            let item = effective(role, id).map_err(Error::other)?;
+            append(&mut block, id, &item.text)?;
             if let Some(en) = preview_en {
                 let destination =
                     eligibility::destination(self.adapter).ok_or(Error::other("route"))?;
+                let shared = item
+                    .shared
+                    .map(|digest| format!(" shared_with=ub-mode catalogue_sha256={digest}"))
+                    .unwrap_or_default();
                 println!(
-                    "skill={id} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={digest} reason={}",
+                    "skill={id} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={}{shared} reason={}",
                     self.name,
-                    text.len(),
-                    reason(en, explicit.contains(&id))
+                    item.text.len(),
+                    item.digest,
+                    reason(en, explicit.contains(&id), task.filter(|p| p.id == id))
                 );
             }
         }
@@ -118,7 +133,7 @@ mod tests {
             unreachable!()
         };
         team[1]
-            .set_skills(&["pstack/architect"], Some(true))
+            .set_skills(&["pstack/architect"], None, Some(true))
             .unwrap();
         let approved = selection.seal(&[], &[]).unwrap();
         for field in ["Map inputs", "Revise a design"] {

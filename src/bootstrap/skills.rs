@@ -85,6 +85,45 @@ pub(super) fn portable(role: &str, id: &str) -> Result<(String, String), &'stati
     Ok((text, digest))
 }
 
+pub(super) fn requirements(id: &str) -> Option<&'static str> {
+    SKILLS
+        .iter()
+        .find(|s| s.id == id)?
+        .policy
+        .split_ascii_whitespace()
+        .find_map(|field| field.strip_prefix("requires="))
+}
+
+pub(super) struct Instruction {
+    pub text: String,
+    pub digest: String,
+    pub shared: Option<String>,
+}
+
+pub(super) fn effective(role: &str, id: &str) -> Result<Instruction, &'static str> {
+    let (text, digest) = portable(role, id)?;
+    if id == "pstack/tdd" && defaults(role).any(|s| s == "ub-mode") {
+        // UB Mode already covers the failing test, minimal fix and verification gap.
+        let mut extra = String::new();
+        if role != "qa" {
+            extra.push_str("Choose one public behaviour and concrete input. ");
+        }
+        extra.push_str(
+            "Check the exact assertion and its failure reason, then check adjacent cases.",
+        );
+        return Ok(Instruction {
+            digest: sha256(&extra)?,
+            text: extra,
+            shared: Some(digest),
+        });
+    }
+    Ok(Instruction {
+        text,
+        digest,
+        shared: None,
+    })
+}
+
 impl Skill {
     fn supports(&self, role: &str) -> bool {
         self.policy.starts_with("[portable] ")

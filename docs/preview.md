@@ -70,13 +70,49 @@ factory preview run --lang en --baseline full --max-calls 2 \
 
 The engineer receives Ponytail full followed by UB Mode. The reviewer receives the impact review instructions followed by Ponytail full and UB Mode. For planning use `--skill architect=pstack/architect`. For QA use `--skill qa=pstack/tdd`. Each stage needs its own review and approval.
 
-Check the role, worker, destination, call ceiling and reason in the preview. Match the ID, Factory adaptation version and SHA-256 with the catalogue. `bytes` counts the instruction and any embedded reference. `skill_bytes` counts the full UTF-8 block, including defaults, headings, scope reminders and separators. It must fit 2,048 bytes per worker. Project notes keep their separate 300-byte limit. For example, selecting `--skill engineer=pstack/poteto-mode` with the two current defaults fills exactly 2,048 bytes. Adding a fourth distinct skill to this worker would exceed the limit.
+Check the role, worker, destination, call ceiling and reason in the preview. Match the ID and Factory adaptation version with the catalogue. Check the SHA-256 of the effective text and, for shared instructions, the original digest described below. `bytes` counts the instruction and any embedded reference. `skill_bytes` counts the full UTF-8 block, including defaults, headings, scope reminders and separators. It must fit 2,048 bytes per worker. Project notes keep their separate 300-byte limit. For example, selecting `--skill engineer=pstack/poteto-mode` with the two current defaults fills exactly 2,048 bytes. Adding a fourth distinct skill to this worker would exceed the limit.
 
 The first occurrence determines order within each role. Repeating the same ID for that role sends one copy. Only one version exists per ID. Unknown or conflicting variants such as `ponytail@lite`, unavailable workflows, inactive roles and mismatched roles produce `invalid_skill`. An oversized block produces `skill_limit`. Neither case yields an approval digest. No text is truncated.
 
 [Approve the selection](#approve-one-selection) with the exact preview arguments, including any repeated flags. The digest covers the effective text, references, order and recipient. A change requires fresh review. Skills grant no tools, file access or publication rights. Reply formats and separate plan, test and delivery decisions still apply.
 
-Run `cargo test --frozen --bin factory --test planning skills` for the synthetic fixtures. Neither provider is contacted.
+### Automatic pstack guidance
+
+The CLI reads only the first line of the approved goal. For a GitHub issue this is the title. It does not use a model, inspect source code or read agent replies to choose a practice. Matching ignores case and punctuation between words. Use the phrases below or the full pstack ID. An exact label such as `Análise de impacto: valores não nulos` separates the request from its details.
+
+| Request in English or Portuguese | Practice | Automatic recipients |
+|---|---|---|
+| Architecture, arquitetura, design | `pstack/architect` | Architecture in planning |
+| Regression test, teste de regressão, testable bug, bug testável, testable regression, regressão testável, TDD | `pstack/tdd` | QA when writing a case, then Engineering and any QA worker in a run |
+| Intermittent failure, falha intermitente, intermittent regression, regressão intermitente | `pstack/poteto-mode` | Engineering in a run |
+| Impact review, análise de impacto, revisão de impacto, impact analysis, blast radius | `pstack/blast-radius` | Review in a run |
+
+An ordinary edit adds no pstack practice. Conflicting signals and questions show `pstack=ambiguous`. Common uncertainty or negation words also suppress automatic selection unless the request starts with an exact label and a colon. An unrecognised pstack ID shows `pstack=unsupported`. This is a fixed vocabulary. Check the preview and use an explicit portable choice when needed. Explicit choices come first, followed by role defaults and then the task practice, once per ID. Missing optional roles stay absent. An excessive combination stops at the existing byte limit.
+
+For example, with the routes above and the same Node fixture, run
+
+```sh
+factory preview run --lang pt --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --preset default --accept case.mjs --file src/a.mjs "Falha intermitente: contar nomes"
+```
+
+Look for `skill=pstack/poteto-mode`, `role=engineer`, `reason=falha intermitente` and the original two-call limit. Neither the command nor the practice gives a worker tools, access to other files or permission to delegate.
+
+UB Mode covers the failing test, minimum correction and missing evidence. With `pstack/tdd`, Factory keeps both IDs and sends the complementary assertion and nearby cases once. Engineering also gets the concrete input instruction already in the QA role. The preview shows `shared_with=ub-mode`, `catalogue_sha256` for the full TDD entry and `sha256` for the exact text sent to that role. The selection binds the effective block.
+
+### Workflow suggestions
+
+Multi-worker requests report `status=advice_only`, the missing capabilities, an example number of extra calls and `extra_calls_started=0`. These examples show possible arrangements. The price is unknown and the approved call limit remains unchanged. Only the ordinary stage can run. Its result says nothing about completion of a suggested workflow.
+
+| Request or workflow name | Missing beyond coordination | Example extra calls |
+|---|---|---|
+| Independent review, revisão independente, interrogate | Independent workers | 2 reviewers |
+| Compare alternatives, comparar alternativas, arena | Isolated candidates | 2 proposals and 1 judge |
+| Parallel tasks, tarefas paralelas, swarm | Isolated workers | 2 workers and 1 synthesis |
+| Lessons learned, lições aprendidas, reflect | Approved evidence | 3 reviewers |
+
+Run `cargo test --frozen --bin factory --test planning -- skills pstack` for the synthetic fixtures. The native checks below cover direct and approved worker inputs. Neither provider is contacted.
 
 ## Choose a stage and its limits
 

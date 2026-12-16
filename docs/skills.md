@@ -24,8 +24,8 @@ Each entry gives its stable ID, status, default, intended roles, trigger and cap
 
 | Status | What the executable includes |
 |---|---|
-| `portable` | Adapted instructions for Ponytail full and UB Mode by default. Optional pstack guidance covers architecture, test-first development, debugging and impact review. |
-| `coordinator-unavailable` | Descriptions of interrogate, arena, swarm and reflect. These workflows require separate coordination and approval. |
+| `portable` | Adapted instructions for Ponytail full and UB Mode by default. The [task and role rules](preview.md#automatic-pstack-guidance) can add pstack guidance for architecture, test-first development, debugging and impact review. |
+| `coordinator-unavailable` | Descriptions of interrogate, arena, swarm and reflect. These workflows only produce [suggestions](preview.md#workflow-suggestions) with missing capabilities and example call counts. |
 | `host-unavailable` | Inventory only. These entries require profile, history or integration access. |
 | `unsupported` | Inventory only. The remaining entries have no reviewed instructions or capability requirements in Factory. |
 
