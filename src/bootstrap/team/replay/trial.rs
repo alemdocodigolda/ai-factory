@@ -59,7 +59,7 @@ pub(in crate::bootstrap::team) fn program(fields: &mut Vec<u8>, path: &Path) -> 
     Ok(())
 }
 
-fn client_status(answer: &io::Result<String>) -> &'static str {
+pub(in crate::bootstrap::team) fn client_status(answer: &io::Result<String>) -> &'static str {
     match answer {
         Ok(_) => "returned",
         Err(e) if e.kind() == io::ErrorKind::TimedOut => "timeout",

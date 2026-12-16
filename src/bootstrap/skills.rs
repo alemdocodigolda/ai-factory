@@ -6,7 +6,7 @@ use assets::{NOTICE, REFERENCES, SKILLS, SOURCES, UNAVAILABLE};
 use std::{collections::BTreeSet, process::ExitCode};
 
 pub(super) const VERSION: &str = "v1";
-const CATALOGUE_SHA256: &str = "021459b1f6355da8a1823b9a70b59e1eaeb12f38bc8dd759c618b689fb0a266a";
+const CATALOGUE_SHA256: &str = "c703ad272c32a5df1ac3dcc34324b95e2d1e29131b29d40cf2a01960c2b70dcc";
 
 #[derive(Clone, Copy)]
 struct Skill {

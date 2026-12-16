@@ -8,6 +8,8 @@ mod pstack;
 mod selection;
 #[path = "planning/skills.rs"]
 mod skills;
+#[path = "planning/swarm.rs"]
+mod swarm;
 
 use std::{
     fs,

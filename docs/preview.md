@@ -103,7 +103,7 @@ UB Mode covers the failing test, minimum correction and missing evidence. With `
 
 ### Workflow suggestions
 
-Multi-worker requests report `status=advice_only`, the missing capabilities, an example number of extra calls and `extra_calls_started=0`. These examples show possible arrangements. The price is unknown and the approved call limit remains unchanged. Only the ordinary stage can run. Its result says nothing about completion of a suggested workflow.
+Multi-worker requests report `status=advice_only`, the missing capabilities, an example number of extra calls and `extra_calls_started=0`. These examples show possible arrangements. The price is unknown and the approved call limit remains unchanged. Only the ordinary stage can run from a suggestion. Its result says nothing about completion of a suggested workflow.
 
 | Request or workflow name | Missing beyond coordination | Example extra calls |
 |---|---|---|
@@ -115,6 +115,38 @@ Multi-worker requests report `status=advice_only`, the missing capabilities, an 
 Run `cargo test --frozen --bin factory --test planning -- skills pstack` for the synthetic fixtures. The native checks below cover direct and approved worker inputs. Neither provider is contacted.
 
 After `select`, [check the private dispatch record](skills.md#check-a-team-attempt) with `factory skills evidence --project . --selection <selection-sha256>`. A preview alone makes no calls and creates no record.
+
+### Review two independent files with Swarm
+
+Swarm is a separate, optional selection. An ordinary preview can suggest it, but neither a goal nor `--skill` can start it. Use the same reviewed team with `--preset default`, `--preset full` or `--team <file>`. Engineering and review remain required. This read-only analysis produces no patch, test verdict, delivery approval or background job.
+
+Preview from a project with two distinct eligible files under `src/`. The example uses a Node project with `package.json`, `src/` and `tests/`. A Rust project needs `Cargo.toml`, `Cargo.lock`, `src/` and `tests/`. Select two `.mjs` or two `.rs` files, at most 32 KiB combined. Give each a single-line goal of up to 2,000 UTF-8 bytes. Keep secrets out of arguments and shell history.
+
+```sh
+operator=codex@OpenAI,claude@Anthropic
+project_routes=codex@OpenAI,claude@Anthropic
+set -- swarm --max-calls 3 --slots 2 --allow "$operator" --limit "$project_routes" \
+  --share-notes claude@Anthropic --project . --preset default \
+  --read src/a.mjs "Check handling of an empty list" \
+  --read src/b.mjs "Check handling of duplicate names"
+factory preview "$@"
+```
+
+Review each seat, path or note scope, worker and destination. Compare the command and source files you reviewed with the printed selection hash. The preview starts no client. It shows `calls=3` including synthesis and `max_concurrency=2`. Use `--slots 1` to queue the two reads. The preview then shows `mode=sequential`. Only a three-call allowance is accepted. Cost and usage are unknown. Each selected request can consume provider quota.
+
+| Seat | Default recipient | Data shared |
+|---|---|---|
+| a | Engineering on Codex | First goal and first file |
+| b | A separate engineering session on Codex | Second goal and second file |
+| synthesis | Review on Claude | Both validated notes, each at most 1,000 UTF-8 bytes |
+
+All three sessions receive their own team guidance and role defaults. Each client runs in a separate temporary directory with the existing text adapter restrictions. The coordinator alone schedules work. Both `--allow` and `--limit` must include every destination. Set these independently using the permissions in force. `--share-notes` must name the exact review destination even if both roles use the same provider. A generated note can quote source. Approve only if both files are suitable for that destination.
+
+To authorise one use, set `approved` to the reviewed `selection_sha256` value and run `factory select --approve "$approved" "$@"` in the same shell. Changes to arguments, selected input, client identity or effective assignments require a new preview. For a fresh review of an identical request, add `--attempt retry-1` just before `--share-notes` and repeat the preview with a new ID. Keep the private records to prevent reuse.
+
+To cancel, run `touch ".factory/swarm-$approved.cancel"` from the project in another terminal once the record appears. Leave the marker in place. Cancellation is cooperative. The coordinator checks before each dispatch and before saving the summary. It waits for calls already in flight, with the existing 180-second timeout per client, and counts every started client. An invalid note, cancellation, timeout or lost eligibility blocks pending work. Two parallel reads can already be in flight when one fails.
+
+Inspect `.factory/swarm-<selection_sha256>.tsv` for the plan, per-seat status, `calls_started` and `coverage`. The coordinator stores only a successful synthesis in `.factory/swarm-<selection_sha256>.txt`. Both files are private. Treat the summary as untrusted text and check `summary_sha256` against it. `coverage=incomplete` or a missing final record means the result cannot be used. To verify the workflow with simulated clients only, run `cargo test --frozen --bin factory --test planning -- swarm::` from the Factory repository.
 
 ## Choose a stage and its limits
 

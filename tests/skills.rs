@@ -50,7 +50,8 @@ fn skills_are_independent_of_home_project_and_tools() {
     );
     for (status, count) in [
         ("[portable]", 6),
-        ("[coordinator-unavailable]", 4),
+        ("[coordinator-unavailable]", 3),
+        ("[coordinator-opt-in]", 1),
         ("[host-unavailable]", 4),
         ("[unsupported]", 42),
     ] {
@@ -65,7 +66,10 @@ fn skills_are_independent_of_home_project_and_tools() {
         for field in [" roles=", " trigger=", " requires="] {
             assert!(line.contains(field), "{line}");
         }
-        let scope = if line.contains("[portable]") || line.contains("[coordinator-unavailable]") {
+        let scope = if line.contains("[portable]")
+            || line.contains("[coordinator-unavailable]")
+            || line.contains("[coordinator-opt-in]")
+        {
             " sha256="
         } else {
             " source-sha256="
@@ -92,7 +96,7 @@ fn skills_are_independent_of_home_project_and_tools() {
         "pstack/blast-radius [portable] default=no",
         "pstack/interrogate [coordinator-unavailable]",
         "pstack/arena [coordinator-unavailable]",
-        "pstack/swarm [coordinator-unavailable]",
+        "pstack/swarm [coordinator-opt-in] default=no roles=engineer,reviewer",
         "pstack/reflect [coordinator-unavailable]",
         "pstack/setup-pstack [host-unavailable]",
         "pstack/technical-writing [unsupported]",

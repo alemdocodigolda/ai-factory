@@ -362,7 +362,7 @@ fn finish(attempt: &Path, report: &mut File, state: &str) -> io::Result<()> {
     )
 }
 
-fn private(path: &Path) -> io::Result<File> {
+pub(super) fn private(path: &Path) -> io::Result<File> {
     File::options()
         .create_new(true)
         .write(true)
