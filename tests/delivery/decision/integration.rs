@@ -1,3 +1,5 @@
+#[path = "defects.rs"]
+mod defects;
 use super::*;
 use std::os::unix::fs::MetadataExt;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -147,6 +149,32 @@ fn integration_needs_exact_change_in_target_history_not_just_a_push_or_similar_c
     }
 }
 
+fn second_integration(p: &Fixture, first: &str) -> String {
+    let second = p.change(1);
+    let dir = p.0.join(".factory");
+    let other = dir.join(AGAIN);
+    fs::create_dir(&other).unwrap();
+    for file in ["change.patch", "report.txt"] {
+        let src = fs::read_to_string(dir.join(RUN).join(file)).unwrap();
+        fs::write(other.join(file), src.replace(first, &second)).unwrap();
+    }
+    for copy in ["base", "candidate"] {
+        for name in ["src/a.mjs", "tests/a.test.mjs", "package.json"] {
+            let path = other.join(copy).join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::copy(dir.join(RUN).join(copy).join(name), path).unwrap();
+        }
+    }
+    let html = String::from_utf8(
+        p.offline(&format!("board --project . --run {AGAIN}"))
+            .stdout,
+    )
+    .unwrap();
+    let cmd = request(&html.replace(AGAIN, RUN), "approve").replace(RUN, AGAIN);
+    assert!(p.offline(&cmd).status.success());
+    p.change(2)
+}
+
 #[test]
 fn two_integrations_of_one_task_keep_distinct_attempts_and_withdrawals() {
     let p = Fixture::new();
@@ -165,29 +193,7 @@ fn two_integrations_of_one_task_keep_distinct_attempts_and_withdrawals() {
     p.integrations(&row);
     assert!(p.view_integrations("en").contains("class=\"integrated\""));
     fs::rename(undated, stamp).unwrap();
-    let second = p.change(1);
-    let dir = p.0.join(".factory");
-    let other = dir.join(AGAIN);
-    fs::create_dir(&other).unwrap();
-    for file in ["change.patch", "report.txt"] {
-        let src = fs::read_to_string(dir.join(RUN).join(file)).unwrap();
-        fs::write(other.join(file), src.replace(&first, &second)).unwrap();
-    }
-    for copy in ["base", "candidate"] {
-        for name in ["src/a.mjs", "tests/a.test.mjs", "package.json"] {
-            let path = other.join(copy).join(name);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::copy(dir.join(RUN).join(copy).join(name), path).unwrap();
-        }
-    }
-    let html = String::from_utf8(
-        p.offline(&format!("board --project . --run {AGAIN}"))
-            .stdout,
-    )
-    .unwrap();
-    let cmd = request(&html.replace(AGAIN, RUN), "approve").replace(RUN, AGAIN);
-    assert!(p.offline(&cmd).status.success());
-    let two = p.change(2);
+    let two = second_integration(&p, &first);
     let next = p.integration_row(AGAIN, "-", &two);
     p.integrations(&format!("{row}{next}"));
     let page = p.view_integrations("en");

@@ -158,6 +158,9 @@ fn review_events(run: &Attempt, latest: bool, t: Label) -> String {
     if !latest {
         events.push_str(&milestones(review, t));
     }
+    if let Some(change) = &review.integration {
+        events.push_str(&change.observation.history(&run.id, change.ms, t));
+    }
     events
 }
 
@@ -624,6 +627,7 @@ pub(super) fn render(
     english: bool,
     watch: bool,
     metrics: super::metrics::Summary,
+    now: Option<u64>,
 ) -> String {
     let t: Label = if english { |_, en| en } else { |pt, _| pt };
     let lang = t("pt-PT", "en");
@@ -666,7 +670,7 @@ pub(super) fn render(
     let (history, results) = if metrics.progress.is_some() {
         (
             metrics.history.html(t),
-            super::period::overview(&board, t, crate::bootstrap::utc_ms()),
+            super::period::overview(&board, t, now),
         )
     } else {
         (String::new(), String::new())
