@@ -667,7 +667,7 @@ One task has at most one current request. The inbox and Production use the same 
 |---|---|---|
 | Review plan scope | Plan ID and SHA-256 of `plan.txt` | Check scope and selected paths. Starting QA in the CLI shares selected code with a worker to generate a test. |
 | Review generated test | QA attempt and SHA-256 of `review.txt` | Check the generated test as text. Starting a run executes checks and can share code with workers. |
-| Clarify requirement | Exact plan ID and digest, with approved question text | Resolve the question with the team before reviewing scope. The board cannot record an answer or start planning. |
+| Clarify requirement | Exact plan ID and digest, with approved question text | Clarify with the team or confirm one of two reviewed options in an interactive session. Review scope separately. |
 | Review proposal | Latest eligible run and SHA-256 of `change.patch` | Use `factory decide` or confirm in an interactive session after review. Sending code or opening a draft requires separate authorisation. |
 
 A verified later plan replaces earlier requests. Starting QA retires the scope request even if QA then fails. Only one matching test output can be pending. Later runs and recorded decisions retire older requests. A new eligible proposal needs its own decision. An invalid decision or inconsistent delivery receipt requires inspection. Reading a page, switching tabs and filtering do not contact providers, run project checks, grant approval or publish anything.
@@ -691,6 +691,20 @@ This macOS example creates a new file without replacing an existing one. Substit
 )
 ```
 
-The header uses the same device and inode as the [local queue](../README.md#follow-local-tasks). Each UTF-8 row contains repository, issue number, plan ID, plan SHA-256, UTC milliseconds or `-`, and the approved question. Separate fields with tabs and end the file with a newline. The queue's 80-character title rules apply. Local files over 64 KiB, links, foreign headers and public files are ignored. Duplicate matching requests cannot select a question. Remove the row after clarification and review the plan separately. A question grants no permission to share code.
+The header uses the same device and inode as the [local queue](../README.md#follow-local-tasks). Each UTF-8 row contains repository, issue number, plan ID, plan SHA-256, UTC milliseconds or `-`, and the approved question. Separate fields with tabs and end the file with a newline. The queue's 80-character title rules apply. Local files over 64 KiB, links, foreign headers and public files are ignored. Duplicate matching requests cannot select a question. For a question with no options, remove the row after clarification and review the plan separately. A question grants no permission to share code.
+
+### Answer a reviewed question
+
+To allow a local choice, append two distinct, reviewed options to the question row as two extra tab-separated fields. For example, the last three fields could be the following.
+
+```text
+Include inactive customers?	Active only	Active and inactive
+```
+
+All three fields follow the same 80-character rule. Only use text approved for display in a saved board. The six-field form continues to show a question without a selectable answer.
+
+Run `factory board --project . --interactive` and follow the private session link. Open the question in Production, select one response and check the plan ID. Cancel to leave it pending. Confirming writes a private `answer.tsv` in the plan directory once, including the reviewed row and proof of the chosen option. Keep the record until you remove the attempt. The board refuses a changed question or option, a replaced plan, a conflicting row or an existing answer. A different question after an answer needs a fresh plan.
+
+The question gives way to the separate scope review. Reopen the task path to inspect the local answer beside its original plan. Decide with the team whether to include the clarification in the next scope. Review that scope and approve any future transfer separately in the terminal. The board does not change requirements, append the answer to prompts, start a worker or update GitHub. Test offline with `cargo test --frozen --test board -- inbox::answers`.
 
 Run `cargo test --frozen --test board --test delivery` to check both languages, current and superseded requests, decisions and damaged records with synthetic projects.

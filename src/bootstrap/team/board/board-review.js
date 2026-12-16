@@ -8,7 +8,7 @@ for (const panel of document.querySelectorAll('.decision')) {
   area.setAttribute('aria-live', 'polite')
   const dialog = panel.closest('dialog')
   const hint = commands[0].previousElementSibling
-  hint.textContent = text('Também podes decidir no terminal.', 'You can also decide in the terminal.')
+  if (!commands[0].hidden) hint.textContent = text('Também podes decidir no terminal.', 'You can also decide in the terminal.')
   hint.before(area)
   const button = (label, action, primary) => {
     const b = document.createElement('button')

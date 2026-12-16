@@ -180,7 +180,7 @@ fn confirm(root: &Path, id: &str, choice: &str, token: &str) -> io::Result<Strin
     Ok(text)
 }
 
-fn write_once(path: &Path, line: &str) -> io::Result<()> {
+pub(super) fn write_once(path: &Path, line: &str) -> io::Result<()> {
     OpenOptions::new()
         .create_new(true)
         .write(true)

@@ -22,6 +22,7 @@ pub(super) struct Preparation {
     issue: i32,
     review: Option<String>,
     vacant: bool,
+    answer: Option<super::super::answer::Answer>,
 }
 
 fn review(root: &Path, id: &str, plan: &str, name: &str) -> Option<String> {
@@ -50,6 +51,7 @@ impl Entry {
             issue,
             review,
             vacant,
+            answer: super::super::answer::recorded(root, &self.id, digest),
         })
     }
 
@@ -270,7 +272,8 @@ impl Timeline {
                     (
                         p.key.as_str(),
                         t("Plano", "Plan"),
-                        self.plan_result(entry, t),
+                        p.answer.as_ref().map(|a| a.detail(t)).unwrap_or_default()
+                            + &self.plan_result(entry, t),
                     )
                 }),
                 "qa" => plans
