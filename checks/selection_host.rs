@@ -588,3 +588,61 @@ fn pstack_panels_are_advice_only_even_on_a_direct_run() {
         }
     }
 }
+
+#[test]
+fn preferences_keep_real_acceptance_and_review_when_ub_is_disabled() {
+    for succeeds in [false, true] {
+        let p = project();
+        node_project(&p);
+        fs::write(p.0.join("src/a.mjs"), BEFORE).unwrap();
+        fs::write(p.0.join("case.mjs"), TEST).unwrap();
+        let mut args = stage("run", "2");
+        args.splice(
+            12..12,
+            [
+                "--without-skill",
+                "engineer=ub-mode",
+                "--without-skill",
+                "reviewer=ub-mode",
+            ],
+        );
+        args.extend([
+            "--preset",
+            "default",
+            "--accept",
+            "case.mjs",
+            "--file",
+            "src/a.mjs",
+            "--issue",
+            "13",
+        ]);
+        let hash = preview(&p, &args);
+        let change = if succeeds {
+            CHANGE
+        } else {
+            "FILE src/a.mjs\n// quality=passed\nexport const value = 2;\nEND FILE"
+        };
+        result(
+            command(&p, &hash, &args)
+                .env("CODEX", change)
+                .env("CLAUDE", "APPROVE"),
+            i32::from(!succeeds),
+        );
+        let input = read(p.0.join("codex"));
+        assert!(!input.contains("Skill ub-mode"));
+        assert!(input.contains("Skill ponytail"));
+        let state = report(&p, &hash);
+        assert!(state.contains(&format!("candidate_satisfied={succeeds}")));
+        if succeeds {
+            assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
+            assert!(!read(p.0.join("claude")).contains("Skill ub-mode"));
+            assert!(state.contains("quality=unsupported"));
+            assert!(state.ends_with("state=review_required\n"));
+        } else {
+            assert_eq!(read(p.0.join("calls")), "codex\n");
+            assert!(state.ends_with("state=failed\n"));
+            assert!(!state.contains("quality=passed"));
+        }
+        assert_eq!(read(p.0.join("src/a.mjs")), BEFORE);
+    }
+}

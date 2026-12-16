@@ -28,6 +28,8 @@
 
 - Added offline inspection, project-specific approval and withdrawal for a named `SKILL.md` and one optional text reference. Supervised stages recheck the selected approval before sharing the text.
 
+- Supervised stages accept reviewed skill preferences by project and team role. A task can override one decision without changing team files, security review, tests or quality checks.
+
 - Added `factory skills list` to inspect the built-in Ponytail full, UB Mode and pstack inventory offline. It verifies the catalogue before displaying instructions, availability and source notices.
 
 - Added `factory discover --project <dir>` for a read-only inventory of existing projects. It points to instructions, observed project conventions, possible execution profiles and decisions that need human review.

@@ -328,3 +328,6 @@ fn skills_include_ub_mode_in_direct_and_supervised_qa_without_a_request() {
 
 #[path = "skills/project.rs"]
 mod local;
+
+#[path = "skills/preferences.rs"]
+mod preferences;

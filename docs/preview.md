@@ -57,7 +57,7 @@ Run `cargo test --frozen --test planning align::` with simulated clients. The na
 
 Inspect [the built-in catalogue](skills.md) with `factory skills list`. Pick portable instructions for an active role in the current stage. Both `preview` and `select` accept repeated `--skill role=id` options before the separator. The `--defaults` option applies only to model choices.
 
-Engineering and review receive Ponytail full and UB Mode. QA receives UB Mode when drafting an independent test and when checking a tested diff. Direct and supervised stages use these defaults even without project settings. An English preview labels them `reason=role default`. An explicit choice takes its requested position and shows `reason=explicit selection`. Each role receives any missing defaults after its explicit choices. Check the selection again after upgrading because the effective instructions change its digest.
+Engineering and review receive Ponytail full and UB Mode. QA receives UB Mode when drafting an independent test and when checking a tested diff. Direct and supervised stages use these defaults even without project settings. An English preview labels them `reason=role default`. An explicit choice takes its requested position and shows `reason=explicit selection`. Without saved preferences, each role receives any missing defaults after its explicit choices. Check the selection again after upgrading because the effective instructions change its digest.
 
 ```sh
 routes=codex@OpenAI,claude@Anthropic
@@ -74,9 +74,48 @@ Check the role, worker, destination, call ceiling and reason in the preview. Mat
 
 For built-in skills, the first occurrence determines order within each role. Repeating a built-in ID for that role sends one copy. Only one built-in version exists per ID. Unknown or conflicting variants such as `ponytail@lite`, unavailable workflows, inactive roles and mismatched roles produce `invalid_skill`. An oversized block produces `skill_limit`. Neither case yields an approval digest. No text is truncated.
 
-For a [reviewed project skill](skills.md#review-a-project-skill), supply `--skill engineer=project/APPROVAL_SHA256` with the receipt from `skills inspect --approve`. Match its displayed name and text digest to the local inspection. Repeating a project name for one role is invalid, even with separate receipts.
+For a [reviewed project skill](skills.md#review-a-project-skill), supply `--skill engineer=project/APPROVAL_SHA256` with the receipt from `skills inspect --approve`. Match its displayed name and text digest to the local inspection. Repeating a project name for one role at the same level is invalid. Across levels, refer to the same receipt.
 
 [Approve the selection](#approve-one-selection) with the exact preview arguments, including any repeated flags. The digest covers the effective text, references, order and recipient. A change requires fresh review. Skills grant no tools, file access or publication rights. Reply formats and separate plan, test and delivery decisions still apply.
+
+### Review skill preferences
+
+Use `factory skills preferences` to review a list of role decisions offline. Only the exact profile IDs you supply to a supervised stage take effect. Existing team files, direct commands and other projects remain independent.
+
+To omit Ponytail for engineering and add impact review for the reviewer in one project, inspect these decisions first.
+
+```sh
+factory skills preferences --project . \
+  --without-skill engineer=ponytail --skill reviewer=pstack/blast-radius
+```
+
+Check each ID, role, enabled state and scope. Repeat that command with `--approve REVIEW_SHA256` using the displayed `review_sha256`. Keep the resulting `preferences_sha256` as `PROJECT_ID`. Approval saves a private mode-600 record in `.factory/preferences-<id>.txt`. It binds the project root, catalogue and ordered options. Keep the directory private and outside Git. Each record is limited to 4,096 bytes and holds IDs and options, never the skill bodies.
+
+To restore Ponytail for one team, review and approve a second profile. Use `--preset default` or `--team existing.team` immediately after the project.
+
+```sh
+factory skills preferences --project . --preset default --skill engineer=ponytail
+```
+
+Use its `preferences_sha256` as `TEAM_ID`. This profile binds the complete team text, including identities, adapters and notes. Identical text has the same digest. Changing even an inactive role requires another review. To include a local skill at either level, supply `--skill role=project/APPROVAL_SHA256` from [the local review](skills.md#review-a-project-skill). A changed source, withdrawn receipt, stale profile, conflicting choice or disallowed destination stops selection.
+
+For one task, preview the two profiles and a temporary exception before approving the selection. Replace the ID placeholders first.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+factory preview run --lang en --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults \
+  --preferences PROJECT_ID --preferences TEAM_ID --without-skill engineer=ponytail -- \
+  --project . --preset default --accept case.mjs --file src/a.mjs "Count names"
+```
+
+Look for `disabled_skill=ponytail role=engineer source=task`. Dropping that task option restores the team's choice. Dropping the team profile leaves the project's decision. Omitting both profiles and the task option restores the built-in set. Nothing reads a profile from the issue, project instructions or user account.
+
+- Apply at most one profile per level. For each active role and ID, the first applicable level wins in this order — task, team role, project, then ordinary defaults and automatic pstack guidance. Preview reports `source=task`, `role`, `project`, `default` or `automatic`. The order of the two `--preferences` flags does not affect precedence. Within one level, keep the requested order.
+- Use `--skill` to add or re-enable and `--without-skill` to suppress an instruction. Within a level, opposite choices are invalid. Repeated built-in IDs count once. Use one receipt per project skill name and role. A profile can cover several stages. A task option must target an active role and lasts for that selection only.
+- Changing instructions cannot disable security review, acceptance tests or quality checks. Destination limits, the 300-byte team note and the separate 2,048-byte skill limit still apply. `--alignment` and `--guidance` remain mutually exclusive. Approval of a profile grants no calls.
+
+Run `cargo test --frozen --test planning skills::preferences::` for the offline fixtures.
 
 ### Automatic pstack guidance
 
@@ -89,7 +128,7 @@ The CLI reads only the first line of the approved goal. For a GitHub issue this 
 | Intermittent failure, falha intermitente, intermittent regression, regressão intermitente | `pstack/poteto-mode` | Engineering in a run |
 | Impact review, análise de impacto, revisão de impacto, impact analysis, blast radius | `pstack/blast-radius` | Review in a run |
 
-An ordinary edit adds no pstack practice. Conflicting signals and questions show `pstack=ambiguous`. Common uncertainty or negation words also suppress automatic selection unless the request starts with an exact label and a colon. An unrecognised pstack ID shows `pstack=unsupported`. This is a fixed vocabulary. Check the preview and use an explicit portable choice when needed. Explicit choices come first, followed by role defaults and then the task practice, once per ID. Missing optional roles stay absent. An excessive combination stops at the existing byte limit.
+An ordinary edit adds no pstack practice. Conflicting signals and questions show `pstack=ambiguous`. Common uncertainty or negation words also suppress automatic selection unless the request starts with an exact label and a colon. An unrecognised pstack ID shows `pstack=unsupported`. This is a fixed vocabulary. Check the preview and use an explicit portable choice when needed. Explicit choices and reviewed preferences come first, followed by any remaining role defaults and then the task practice, once per ID. Missing optional roles stay absent. An excessive combination stops at the existing byte limit.
 
 For example, with the routes above and the same Node fixture, run
 
@@ -101,7 +140,7 @@ factory preview run --lang pt --baseline full --max-calls 2 \
 
 Look for `skill=pstack/poteto-mode`, `role=engineer`, `reason=falha intermitente` and the original two-call limit. Neither the command nor the practice gives a worker tools, access to other files or permission to delegate.
 
-UB Mode covers the failing test, minimum correction and missing evidence. With `pstack/tdd`, Factory keeps both IDs and sends the complementary assertion and nearby cases once. Engineering also gets the concrete input instruction already in the QA role. The preview shows `shared_with=ub-mode`, `catalogue_sha256` for the full TDD entry and `sha256` for the exact text sent to that role. The selection binds the effective block.
+UB Mode covers the failing test, minimum correction and missing evidence. With both UB Mode and `pstack/tdd` active, Factory keeps both IDs and sends the complementary assertion and nearby cases once. Engineering also gets the concrete input instruction already in the QA role. The preview shows `shared_with=ub-mode`, `catalogue_sha256` for the full TDD entry and `sha256` for the exact text sent to that role. The selection binds the effective block. If UB Mode is disabled, the worker receives the complete TDD instructions.
 
 ### Workflow suggestions
 

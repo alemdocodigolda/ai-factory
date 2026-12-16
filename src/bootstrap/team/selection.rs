@@ -129,9 +129,9 @@ impl Approval {
         let role = member.role.id;
         let adapter = member.adapter;
         let worker = self.consume(role)?;
-        for (root, key) in &member.project_skills {
-            super::discover::skill::approved(root, key).map_err(|_| stops::APPROVAL.error())?;
-        }
+        member
+            .recheck_skills()
+            .map_err(|_| stops::APPROVAL.error())?;
         let model = worker.model;
         let path = adapter.path();
         if path.is_none() || trial::identity(adapter, path.as_deref(), model)? != worker.identity {

@@ -77,15 +77,15 @@ fn pstack_tdd_shares_test_first_rules_and_preserves_both_digests() {
     );
     for role in ["qa", "engineer"] {
         let (_, source) = portable(role, "pstack/tdd").unwrap();
-        let item = effective(role, "pstack/tdd").unwrap();
+        let item = effective(role, "pstack/tdd", true).unwrap();
         assert_eq!(item.shared, Some(source));
         assert_eq!(item.digest, sha256(&item.text).unwrap());
         assert_eq!(item.text.contains("concrete input"), role == "engineer");
         assert!(item.text.contains("adjacent cases"));
         assert!(!item.text.contains("Change the minimum code"));
-        let ub = effective(role, "ub-mode").unwrap();
+        let ub = effective(role, "ub-mode", true).unwrap();
         assert!(ub.shared.is_none());
         assert_eq!((ub.text, ub.digest), portable(role, "ub-mode").unwrap());
     }
-    assert!(effective("reviewer", "pstack/tdd").is_err());
+    assert!(effective("reviewer", "pstack/tdd", true).is_err());
 }

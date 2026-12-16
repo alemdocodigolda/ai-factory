@@ -1,9 +1,9 @@
+use super::super::preferences::{self, Decision};
 use super::super::pstack::{self, Practice};
 use super::{Job, Member, Options, eligibility, require};
 use crate::bootstrap::skills::{Instruction, VERSION, defaults, effective};
 use std::{
     collections::BTreeSet,
-    ffi::OsStr,
     io::{self, Error},
     path::Path,
 };
@@ -12,14 +12,12 @@ const LIMIT: usize = 2048;
 const BOUNDARY: &str = "Use these skills only for this role and input. Keep the reply format. No tools, file sharing or publication.\n";
 
 impl<'a> Options<'a> {
-    pub(super) fn skill(&mut self, value: &'a OsStr) -> io::Result<()> {
-        let (role, id) = value
-            .to_str()
-            .and_then(|v| v.split_once('='))
-            .ok_or(Error::other("invalid_skill"))?;
-        let ids = self.skills.entry(role).or_default();
-        if id.starts_with("project/") || !ids.contains(&id) {
-            ids.push(id);
+    pub(super) fn skill(&mut self, action: &str, value: &'a std::ffi::OsStr) -> io::Result<()> {
+        let value = value.to_str().ok_or(Error::other("invalid_skill"))?;
+        if action == "--preferences" {
+            self.preferences.push(value);
+        } else {
+            self.skills.push(Decision::parse(action, value, "task")?);
         }
         Ok(())
     }
@@ -30,11 +28,11 @@ impl<'a> Options<'a> {
             Job::Qa(plan, _, members) => (plan.inputs.practice(self.en), members),
             Job::Run(run, ..) => (pstack::choose(&run.goal, self.en), &mut run.members),
         };
+        preferences::load(root, &self.preferences, team, &mut self.skills)?;
         for member in team {
-            let ids = self.skills.remove(member.role.id).unwrap_or_default();
-            member.set_skills(&ids, practice, Some((root, self.en)))?;
+            member.set_skills(&self.skills, practice, Some((root, self.en)))?;
         }
-        require(self.skills.is_empty(), "invalid_skill")
+        Ok(())
     }
 }
 
@@ -50,17 +48,53 @@ fn append(block: &mut String, id: &str, text: &str) -> io::Result<()> {
     require(block.len() <= LIMIT, "skill_limit")
 }
 
-fn reason(en: bool, explicit: bool, practice: Option<Practice>) -> &'static str {
-    let (choice, default) = if en {
-        ("explicit selection", "role default")
-    } else {
-        ("escolha explícita", "por defeito da função")
-    };
-    if explicit {
-        choice
-    } else {
-        practice.map_or(default, |p| p.reason)
+fn selected<'a>(
+    role: &'static str,
+    rows: &'a [Decision],
+    task: Option<Practice>,
+) -> Vec<(&'a str, &'static str)> {
+    let mut ids = Vec::new();
+    let mut seen = BTreeSet::new();
+    for row in rows.iter().filter(|row| row.role == role) {
+        let id = row.id.as_str();
+        if !seen.insert(id) {
+            continue;
+        }
+        let source = row.source;
+        if row.enabled {
+            ids.push((id, source));
+        } else {
+            println!("disabled_skill={} role={role} source={source}", row.name);
+        }
     }
+    ids.extend(
+        defaults(role)
+            .filter(|id| !seen.contains(id))
+            .map(|id| (id, "default")),
+    );
+    if let Some(p) = task
+        && !seen.contains(p.id)
+    {
+        ids.push((p.id, "automatic"));
+    }
+    ids
+}
+
+fn reason(en: bool, source: &str, task: Option<Practice>) -> &'static str {
+    let (english, portuguese) = match source {
+        "task" => ("explicit selection", "escolha explícita"),
+        "role" => ("team role", "função da equipa"),
+        "project" => ("project preference", "preferência do projeto"),
+        _ => {
+            let default = if en {
+                "role default"
+            } else {
+                "por defeito da função"
+            };
+            return task.map_or(default, |p| p.reason);
+        }
+    };
+    if en { english } else { portuguese }
 }
 
 impl Member {
@@ -68,16 +102,15 @@ impl Member {
         &mut self,
         id: &str,
         preview: Option<(&Path, bool)>,
-        names: &mut BTreeSet<String>,
+        has_ub: bool,
     ) -> io::Result<(String, Instruction)> {
         let Some(key) = id.strip_prefix("project/") else {
-            let item = effective(self.role.id, id).map_err(Error::other)?;
+            let item = effective(self.role.id, id, has_ub).map_err(Error::other)?;
             return Ok((id.into(), item));
         };
         let (root, _) = preview.ok_or(Error::other("invalid_skill"))?;
         let (name, text, digest) = super::super::discover::skill::approved(root, key)
             .map_err(|_| Error::other("invalid_skill"))?;
-        require(names.insert(name.clone()), "invalid_skill")?;
         self.project_skills.push((root.into(), key.into()));
         Ok((
             name,
@@ -91,22 +124,20 @@ impl Member {
 
     pub(in crate::bootstrap::team) fn set_skills(
         &mut self,
-        explicit: &[&str],
+        rows: &[Decision],
         practice: Option<Practice>,
         preview: Option<(&Path, bool)>,
     ) -> io::Result<()> {
         let role = self.role.id;
         let task = practice.filter(|p| p.applies(role));
-        let missing = defaults(role)
-            .chain(task.map(|p| p.id))
-            .filter(|id| !explicit.contains(id));
+        let ids = selected(role, rows, task);
+        let has_ub = ids.iter().any(|(id, _)| *id == "ub-mode");
         let mut block = String::new();
-        let mut names = BTreeSet::new();
-        for id in explicit.iter().copied().chain(missing) {
+        for (id, source) in ids {
             if block.is_empty() {
                 block.push_str(BOUNDARY);
             }
-            let (name, item) = self.instruction(id, preview, &mut names)?;
+            let (name, item) = self.instruction(id, preview, has_ub)?;
             append(&mut block, &name, &item.text)?;
             if let Some((_, en)) = preview {
                 let destination =
@@ -116,11 +147,11 @@ impl Member {
                     .map(|digest| format!(" shared_with=ub-mode catalogue_sha256={digest}"))
                     .unwrap_or_default();
                 println!(
-                    "skill={name} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={}{shared} reason={}",
+                    "skill={name} version={VERSION} role={role} worker={} destination={destination} bytes={} sha256={}{shared} source={source} reason={}",
                     self.name,
                     item.text.len(),
                     item.digest,
-                    reason(en, explicit.contains(&id), task.filter(|p| p.id == id))
+                    reason(en, source, task.filter(|p| p.id == id))
                 );
             }
         }
@@ -161,7 +192,11 @@ mod tests {
             unreachable!()
         };
         team[1]
-            .set_skills(&["pstack/architect"], None, Some((Path::new("."), true)))
+            .set_skills(
+                &[Decision::parse("--skill", "architect=pstack/architect", "task").unwrap()],
+                None,
+                Some((Path::new("."), true)),
+            )
             .unwrap();
         let approved = selection.seal(&[], &[]).unwrap();
         for field in ["Map inputs", "Revise a design"] {
@@ -204,5 +239,19 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn skills_do_not_attach_a_missing_project_receipt_during_assembly() {
+        let root = crate::bootstrap::process::Temp::new().unwrap();
+        let mut team = scope::team("engineer dev codex\nreviewer rev claude").unwrap();
+        let id = format!("engineer=project/{}", "a".repeat(64));
+        let row = Decision::parse("--skill", &id, "task").unwrap();
+        let error = team[0]
+            .set_skills(&[row], None, Some((&root.path, true)))
+            .unwrap_err();
+        assert_eq!(error.to_string(), "invalid_skill");
+        assert!(team[0].skills.is_empty());
+        assert!(team[0].project_skills.is_empty());
     }
 }

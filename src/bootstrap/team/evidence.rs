@@ -79,6 +79,17 @@ pub(super) fn bounded(file: &File, limit: u64) -> io::Result<String> {
     Ok(text)
 }
 
+pub(super) const REVIEW_LIMIT: usize = 4096;
+
+pub(super) fn private_review(path: &Path) -> io::Result<String> {
+    let file = open_regular(path, File::options().read(true))?;
+    require(
+        file.metadata()?.mode() & 0o077 == 0,
+        "O ficheiro deve ser privado (modo 600).",
+    )?;
+    bounded(&file, REVIEW_LIMIT as u64)
+}
+
 pub(super) fn read_report(root: &Path, id: &str) -> io::Result<(String, SystemTime)> {
     read_local(root, id, "report.txt")
 }

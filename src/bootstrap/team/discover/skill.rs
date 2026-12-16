@@ -32,6 +32,7 @@ pub fn start(args: &[OsString]) -> ExitCode {
     let root = Path::new(root);
     let value = value.to_str().unwrap_or_default();
     let result = match (action.to_str(), rest) {
+        (Some("preferences"), _) => super::super::preferences::review(root, &args[3..]),
         (Some("inspect"), []) => inspect(root, value, None),
         (Some("inspect"), [flag, key]) if flag == "--approve" => inspect(root, value, Some(key)),
         (Some("withdraw"), []) => withdraw(root, value),

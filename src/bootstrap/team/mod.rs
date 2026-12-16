@@ -8,6 +8,7 @@ mod evidence;
 pub mod feedback;
 mod github;
 pub(super) mod plan;
+mod preferences;
 pub(super) mod preview;
 mod pstack;
 mod quality;
