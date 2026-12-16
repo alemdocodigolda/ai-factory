@@ -162,13 +162,13 @@ impl Trace {
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-struct Group {
-    kind: &'static str,
-    profile: String,
-    stage: &'static str,
-    category: String,
-    criterion: String,
-    reason: &'static str,
+pub(in crate::bootstrap::team) struct Group {
+    pub kind: &'static str,
+    pub profile: String,
+    pub stage: &'static str,
+    pub category: String,
+    pub criterion: String,
+    pub reason: &'static str,
     // Internal comparison only. Never print a note or its text digest.
     distinction: String,
 }
@@ -231,23 +231,23 @@ impl Attempt {
         }
     }
 
-    fn collect(&self, groups: &mut Groups, trace: Option<Trace>, notes: Vec<Note>) {
-        let stop = trace.as_ref().and_then(|t| t.stop);
+    fn collect(&self, groups: &mut Groups, trace: Option<&Trace>, notes: &[Note]) {
+        let stop = trace.and_then(|t| t.stop);
         let joined = stop.filter(|s| notes.iter().filter(|n| matches_stop(n, *s)).count() == 1);
         for note in notes {
-            let linked = joined.filter(|s| matches_stop(&note, *s));
-            let (stage, kind) = status(trace.as_ref(), &note, linked.is_some());
+            let linked = joined.filter(|s| matches_stop(note, *s));
+            let (stage, kind) = status(trace, note, linked.is_some());
             let key = Group {
                 profile: self.profile.clone(),
                 stage,
                 kind,
-                category: note.labels.category,
-                criterion: note.labels.criterion.unwrap_or("-".into()),
+                category: note.labels.category.clone(),
+                criterion: note.labels.criterion.clone().unwrap_or("-".into()),
                 reason: linked.map_or("-", |s| s.reason.code()),
                 distinction: if kind == "unresolved" {
                     note.id.clone()
                 } else {
-                    note.behavior
+                    note.behavior.clone()
                 },
             };
             self.add(groups, key, &note.id);
@@ -297,11 +297,10 @@ fn evidence(
     Ok((format!("{:?}", profile(text)?), trace))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum View {
+enum View<'a> {
     Recurring,
     Improve,
-    Board,
+    Board(&'a mut Groups),
 }
 
 fn board_notes(root: &Path, run: &str, text: &str) -> io::Result<Vec<Note>> {
@@ -322,9 +321,9 @@ fn observations(
     root: &Path,
     run: &str,
     text: &str,
-    view: View,
+    view: &View<'_>,
 ) -> io::Result<(Option<String>, Vec<Note>)> {
-    if view == View::Board {
+    if matches!(view, View::Board(_)) {
         return Ok((None, board_notes(root, run, text)?));
     }
     let hash = sha256(text.as_bytes())?;
@@ -338,15 +337,19 @@ fn inspect(
     text: &str,
     modified: SystemTime,
     groups: &mut Groups,
-    view: View,
+    view: View<'_>,
 ) -> io::Result<()> {
-    let (hash, mut notes) = observations(root, run, text, view)?;
+    let (hash, mut notes) = observations(root, run, text, &view)?;
     let (profile, trace) = evidence(root, run, text, modified)?;
     let attempt = Attempt::new(run, text, profile, hash)?;
-    if view != View::Recurring {
+    if !matches!(view, View::Recurring) {
+        // Learning uses the recurring groups before the stricter proposal checks.
+        if let View::Board(recurring) = view {
+            attempt.collect(recurring, trace.as_ref(), &notes);
+        }
         improve::screen(text, trace.as_ref(), &mut notes)?;
     }
-    attempt.collect(groups, trace, notes);
+    attempt.collect(groups, trace.as_ref(), &notes);
     Ok(())
 }
 
@@ -386,16 +389,17 @@ fn summary(root: &Path, action: &str) -> io::Result<(String, ExitCode)> {
     if action == "--automatic" {
         return automatic::summary(root);
     }
-    let view = if action == "--improve" {
-        View::Improve
-    } else {
-        View::Recurring
-    };
+    let improve = action == "--improve";
     let mut groups = Groups::new();
     let mut rows = scan(root, |run, text, modified| {
+        let view = if improve {
+            View::Improve
+        } else {
+            View::Recurring
+        };
         inspect(root, run, text, modified, &mut groups, view)
     })?;
-    if view == View::Improve {
+    if improve {
         return improve::report(groups, rows);
     }
     for (group, evidence) in groups {

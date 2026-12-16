@@ -110,7 +110,8 @@ impl Observation<'_> {
             ),
         };
         format!(
-            r#"<li>{target}<code>{id}</code><b>{}</b> · {}{}</li>"#,
+            r#"<li id="worker-{id}-{}" tabindex="-1">{target}<code>{id}</code><b>{}</b> · {}{}</li>"#,
+            self.row.role,
             self.worker(t),
             self.state(waiting, t),
             utc(self.start.1)

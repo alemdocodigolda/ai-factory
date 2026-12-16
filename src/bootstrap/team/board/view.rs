@@ -94,6 +94,15 @@ pub(super) fn description(state: State, t: Label) -> (&'static str, &'static str
     }
 }
 
+pub(super) fn stage(id: &str, t: Label) -> &'static str {
+    match id {
+        "base" => t("Base", "Baseline"),
+        "candidate" => t("Proposta", "Candidate"),
+        "-" => "—",
+        _ => role(id, t),
+    }
+}
+
 pub(super) fn role(id: &str, t: Label) -> &'static str {
     match id {
         "product" => t("Produto", "Product"),
@@ -194,7 +203,7 @@ fn history(runs: &[Attempt], t: Label) -> String {
         let id = &run.id;
         let feedback = progress::history(run, t, review_events(run, run.id == runs[0].id, t));
         let date = run.start.map(super::history::view::date).unwrap_or_else(|| t("Data indisponível","Date unavailable").into());
-        format!(r#"<li><b>{title}</b><time>{duration}</time><code>{id}</code><span>{date}</span><span>{steps}</span>{feedback}</li>"#)
+        format!(r#"<li id="attempt-{id}" tabindex="-1"><b>{title}</b><time>{duration}</time><code>{id}</code><span>{date}</span><span>{steps}</span>{feedback}</li>"#)
     }).collect()
 }
 
@@ -627,15 +636,18 @@ pub(super) fn render(
     };
     let insights = metrics.html(board.tasks.len(), t);
     let now = crate::bootstrap::utc_ms();
-    let (history, results, team_tab, team) = if metrics.progress.is_some() {
+    let (history, results, tabs, team, learning) = if let Some(progress) = &metrics.progress {
         (
             metrics.history.html(t),
             super::period::overview(&board, t, now),
             format!(
-                r#"<button role="tab" id="team-tab" aria-controls="team" aria-selected="false" tabindex="-1">{}</button>"#,
-                t("Equipa", "Team")
+                r#"<button role="tab" id="team-tab" aria-controls="team" aria-selected="false" tabindex="-1">{}</button>
+<button role="tab" id="learning-tab" aria-controls="learning" aria-selected="false" tabindex="-1">{}</button>"#,
+                t("Equipa", "Team"),
+                t("Aprendizagem", "Learning")
             ),
             metrics.history.team(&board, &layout.links, t, now),
+            metrics.history.learning(&board, &progress.suggestions, t),
         )
     } else {
         Default::default()
@@ -654,12 +666,12 @@ pub(super) fn render(
 <div role="tablist" aria-label="{}">
 <button role="tab" id="production-tab" aria-controls="production" aria-selected="true">{}</button>
 <button role="tab" id="overview-tab" aria-controls="overview" aria-selected="false" tabindex="-1">{} <b>{pending}</b></button>
-{team_tab}</div>
+{tabs}</div>
 <div class="top"><div><h1>{title}</h1><p>{summary}</p>
 <p class="counts"><span>{} <b>{pending}</b></span><span>{} <b>{stopped}</b></span><span>{} <b>{inspect}</b></span></p>
 </div><button id="focus" aria-pressed="false">{} <b>{attention}</b></button></div>
 <div id="overview" role="tabpanel" aria-labelledby="overview-tab" hidden>{results}<h2 class="production">{}</h2>{}<p class="empty">{}</p></div>
-{team}<div id="production" role="tabpanel" aria-labelledby="production-tab">{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div></div><footer>{}</footer></main>
+{learning}{team}<div id="production" role="tabpanel" aria-labelledby="production-tab">{progress}{insights}{history}<h2 class="production">{}</h2><div class="lanes">{}</div></div><footer>{}</footer></main>
 <script>{SCRIPT}</script></body></html>"##,
         progress::STYLE,
         t("Vistas", "Views"),
@@ -730,19 +742,30 @@ for (const tab of tabs) {
     tabs[to].focus()
   }
 }
-for (const button of document.querySelectorAll('#overview button[aria-controls],#team button[aria-controls]')) {
+for (const button of document.querySelectorAll('[role=tabpanel]:not(#production) button[aria-controls]')) {
   button.onclick = () => {
     const target = document.getElementById(button.getAttribute('aria-controls'))
-    const dialog = target.closest('dialog')
+    const origin = button.closest('[role=tabpanel]').id
     const focus = document.body.classList.contains('focus')
+    const back = () => {
+      selectTab(origin,focus)
+      button.focus()
+    }
+    if (target.closest('#team')) {
+      selectTab('team',focus)
+      target.closest('details').open = true
+      target.focus()
+      target.onkeydown = event => {
+        if (event.key === 'Escape') back()
+      }
+      return
+    }
+    const dialog = target.closest('dialog')
     selectTab('production', button.closest('[data-gate]') && focus)
     dialog.closest('article').querySelector('.card').focus()
-    if (button.closest('#team')) {
-      target.closest('details').open = true
-      dialog.addEventListener('close', () => {
-        selectTab('team',focus)
-        button.focus()
-      }, {once:true})
+    if (origin !== 'overview') {
+      if (target.matches('summary')) target.closest('details').open = true
+      dialog.addEventListener('close',back,{once:true})
     }
     dialog.showModal()
     if (target.matches('[tabindex],summary')) {
@@ -766,7 +789,7 @@ window.onhashchange = applyView
 applyView()
 if (document.body.dataset.watch === 'true') {
   setInterval(() => {
-    if (!document.hidden && !document.querySelector('dialog[open],#team:not([hidden]) details[open],.evolution[open],.timeline[open],#overview:not([hidden]) [data-period]:not([hidden]) .evidence[open]')) location.reload()
+    if (!document.hidden && !document.querySelector('dialog[open],#team:not([hidden]) details[open],#learning:not([hidden]) details[open],.evolution[open],.timeline[open],#overview:not([hidden]) [data-period]:not([hidden]) .evidence[open]')) location.reload()
   }, 5000)
 }
 "#;
@@ -833,7 +856,7 @@ article~.empty,.request~.empty{display:none}
 @media(max-width:1350px){[data-period="30"] .bars{grid-template-columns:repeat(15,minmax(0,1fr))}}
 @media(max-width:820px){.series{grid-template-columns:1fr}}
 @media(max-width:440px){[data-period="30"] .bars{grid-template-columns:repeat(10,minmax(0,1fr))}}
-#team>p{font-size:14px;color:#455f58}
+#learning>p,#team>p{font-size:14px;color:#455f58}
 .roster{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:16px 0 24px;align-items:start}
 [data-role]{background:white;padding:16px;border:1px solid #dce3df;border-radius:12px;overflow-wrap:anywhere;font-size:14px;color:#455f58}
 [data-role] strong{font-size:17px;color:#152f2b}
@@ -850,7 +873,12 @@ article~.empty,.request~.empty{display:none}
 .durations table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:12px 0}
 .durations th,.durations td{padding:9px 5px;text-align:right;border-bottom:1px solid #e3e7e5}
 .durations th:first-child{text-align:left}
-[id^=stage-]:focus{outline:2px solid #087156;outline-offset:3px}
+#learning details{margin:12px 0;padding:16px;background:white;border-radius:12px;border:1px solid #dce3df;overflow-wrap:anywhere}
+#learning summary{cursor:pointer}
+#learning span{display:block;color:#455f58;font-size:14px}
+#learning li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid #dce3df;margin:10px 0 0;padding:10px 0 0}
+#learning button{font-size:14px;padding:6px 12px;color:#075c47}
+[id^=attempt-]:focus,[id^=worker-]:focus,[id^=stage-]:focus{outline:2px solid #087156;outline-offset:3px}
 [role=tablist]{display:flex;flex-wrap:wrap;gap:0 clamp(5px,2vw,22px);border-bottom:1px solid #dce3df}
 [role=tab]{padding:15px 4px 12px;border:0;border-bottom:3px solid transparent;color:#536660;background:none;border-radius:0;font-weight:600}
 [role=tab][aria-selected=true]{border-bottom-color:#087156;color:#075c47}

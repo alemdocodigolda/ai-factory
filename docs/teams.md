@@ -505,6 +505,21 @@ To identify a worker stop, write the exact saved code, for example `observed=tim
 
 The lines under a group identify each run, opaque task key, report digest, feedback ID and stop code where known. Use [the history command](#trace-one-observation) for a feedback ID or `factory explain` for a stop. The summary omits raw notes, private comparison digests, repository names, paths, prompts, code and replies. It creates no evidence files and grants no approval or publication permission.
 
+## Trace recurring feedback on the board
+
+Open **Learning** on the project board and compare it with `factory feedback --project . --recurring`. Both use the current observations and verified stops across the full local history. The 7 and 30 day selectors do not date manual observations. A board restricted by `--run` omits this project view.
+
+Expand a group to see the issue number when known and the local attempts. Each attempt counts once in that group. A repeated note has no effect. Refresh after a correction to see only the active entry. An observation can appear here even if it does not meet the stricter conditions for an improvement proposal. A confirmed stop with one matching note keeps the category and appears once.
+
+- **Production** opens the stage of that attempt. If the timeline cannot verify the stage, the link opens the attempt and shows a warning. A missing stage never borrows a role from another attempt.
+- **Team** opens the recorded worker for that stage, when verified. Press Escape at the destination to return to the same group. The board pauses automatic refresh while a group is open in Learning.
+
+The gap count includes attempts without a verified observation, including runs with no journal or confirmed stop. An unavailable or altered journal does not erase other attempts. Local history cannot identify evidence removed in full. An unresolved note stays separate from verified problems.
+
+The tab shows validated labels, issue numbers and local attempt references. It omits free text, feedback IDs, report digests and private comparison keys. Keep the saved page private. Reading it makes no provider calls, modifies no evidence and grants no approval.
+
+Run `cargo test --frozen --test feedback -- learning` for task counts, corrections, gaps and links to the recorded attempt and role.
+
 ## Prioritise recurring problems
 
 Run this read-only check after collecting feedback or correcting an observation.

@@ -323,7 +323,9 @@ fn history_requires_current_feedback_and_the_exact_report_in_the_selected_projec
     assert!(!p.log().exists());
 }
 
-fn snapshot(dir: &Path) -> std::collections::BTreeMap<PathBuf, (std::time::SystemTime, Vec<u8>)> {
+pub(super) fn snapshot(
+    dir: &Path,
+) -> std::collections::BTreeMap<PathBuf, (std::time::SystemTime, Vec<u8>)> {
     fs::read_dir(dir)
         .unwrap()
         .map(|f| {

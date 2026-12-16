@@ -77,6 +77,7 @@ pub(in crate::bootstrap::team) struct Suggestion {
 #[derive(Default)]
 pub(in crate::bootstrap::team) struct Suggestions {
     groups: Groups,
+    recurring: Groups,
     unresolved: Vec<String>,
 }
 
@@ -88,9 +89,26 @@ impl Suggestions {
         text: &str,
         modified: SystemTime,
     ) {
-        if inspect(root, run, text, modified, &mut self.groups, View::Board).is_err() {
+        if inspect(
+            root,
+            run,
+            text,
+            modified,
+            &mut self.groups,
+            View::Board(&mut self.recurring),
+        )
+        .is_err()
+        {
             self.unresolved.push(format!("unresolved run={run}"));
         }
+    }
+
+    pub(in crate::bootstrap::team) fn recurring(
+        &self,
+    ) -> impl Iterator<Item = (&Group, usize, &std::collections::BTreeSet<String>)> {
+        self.recurring
+            .iter()
+            .map(|(group, evidence)| (group, evidence.tasks.len(), &evidence.attempts))
     }
 
     pub(in crate::bootstrap::team) fn finish(mut self) -> (Vec<Suggestion>, usize) {
