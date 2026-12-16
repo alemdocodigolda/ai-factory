@@ -209,7 +209,7 @@ Product receives the `goal` field and proposes one observable criterion. Archite
 
 Planning rechecks the task and checkout before Architecture and again before saving. A change, refusal, missing role or ineligible path stops planning. Use either `--local-task` or `--issue` with its own identifier. A missing local file never triggers an issue lookup.
 
-Read the private `plan.txt` at the printed path. Its header must match the complete output of `factory task check` for the same ID and profile. Check the criterion and each selected existing path. Compare `shasum -a 256` of the file with the printed `plan_sha256`. Keep `plan.txt` and `stages-v1.tsv` in the original plan directory under `.factory/`. [Preview a separate QA request](preview.md#preview-qa-for-a-local-plan) to prepare a test.
+Read the private `plan.txt` at the printed path. It must start with the complete output of `factory task check` for the same ID and profile. The next line is `plan_id=` followed by the name of the original plan directory. This is part of the reviewed digest. Generate a fresh local plan if this field is missing. Check the criterion and each selected existing path. Compare `shasum -a 256` of the file with the printed `plan_sha256`. Keep `plan.txt` and `stages-v1.tsv` in the original plan directory under `.factory/`. [Preview a separate QA request](preview.md#preview-qa-for-a-local-plan) to prepare a test.
 
 ## Plan an issue
 
