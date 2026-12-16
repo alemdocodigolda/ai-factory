@@ -4,6 +4,7 @@ use super::{
     queue::Entry,
     report::{Acceptance, Attempt, Board, Quality, State},
 };
+use std::collections::BTreeMap;
 
 pub(super) type Label = fn(&'static str, &'static str) -> &'static str;
 
@@ -158,7 +159,11 @@ fn review_events(run: &Attempt, t: Label) -> String {
 fn history(runs: &[Attempt], t: Label) -> String {
     runs.iter().map(|run| {
         let (_, title, _) = description(run.state, t);
-        let steps = run.roles.iter().map(|r| role(r, t)).collect::<Vec<_>>().join(" → ");
+        let steps = if run.missing_security {
+            t("Falta o agente de segurança exigido","Required security worker missing").to_owned()
+        } else {
+            run.roles.iter().map(|r| role(r, t)).collect::<Vec<_>>().join(" → ")
+        };
         let duration = time(run);
         let id = &run.id;
         let feedback = progress::history(run, t, review_events(run, t));
@@ -283,7 +288,7 @@ fn acceptance(result: Option<Acceptance>, t: Label) -> (&'static str, String) {
     (label, value.to_owned())
 }
 
-fn presentation(run: &Attempt, t: Label) -> (&'static str, &'static str, &'static str) {
+pub(super) fn presentation(run: &Attempt, t: Label) -> (&'static str, &'static str, &'static str) {
     let (state, label, next) = description(run.state, t);
     let (title, hint) = match position(run) {
         Position::Decided(choice) => (
@@ -316,7 +321,7 @@ fn presentation(run: &Attempt, t: Label) -> (&'static str, &'static str, &'stati
     (state, title, hint)
 }
 
-fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
+fn details(runs: &[Attempt], t: Label, title: &str, next: &str, path: &str) -> String {
     let run = &runs[0];
     let labels = [
         (t("Testes na base", "Base tests"), tests(run.base)),
@@ -340,7 +345,7 @@ fn details(runs: &[Attempt], t: Label, title: &str, next: &str) -> String {
         r#"<dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
     <small>{}</small><h2>{title}</h2><p class="next">{next}</p>{}
     <h3>{}</h3><dl>{stats}</dl><h3>{}</h3><dl>{quality}</dl>
-    <h3>{}</h3><ol>{}</ol></dialog>"#,
+    <h3>{}</h3><ol>{}</ol>{path}</dialog>"#,
         t("Fechar", "Close"),
         t("Detalhes da tarefa", "Task details"),
         human_review(run, t),
@@ -361,10 +366,26 @@ fn issue_title(number: i32, title: Option<&str>, t: Label) -> String {
     format!("{task} · {escaped}")
 }
 
-fn queued_card(entry: &Entry, t: Label) -> String {
+fn queued_card(entry: &Entry, path: Option<&String>, t: Label) -> String {
     let title = issue_title(entry.issue, entry.title.as_deref(), t);
-    let label = t("Na fila", "Queued");
-    let hint = t("Sem tentativa registada", "No attempt recorded");
+    let (label, hint, more) = match path {
+        Some(steps) => (
+            t("Preparação", "Preparation"),
+            t(
+                "Consultar etapas antes da execução",
+                "Inspect stages before running",
+            ),
+            steps.as_str(),
+        ),
+        None => (
+            t("Na fila", "Queued"),
+            t("Sem tentativa registada", "No attempt recorded"),
+            t(
+                "A fila é local. Inicia o trabalho na CLI quando estiver autorizado.",
+                "The queue is local. Start work in the CLI when authorised.",
+            ),
+        ),
+    };
     format!(
         r#"<article data-state="queued" data-attempts="0">
     <button class="card" aria-haspopup="dialog">
@@ -372,18 +393,14 @@ fn queued_card(entry: &Entry, t: Label) -> String {
       <span class="more">{} <span aria-hidden="true">↗</span></span>
     </button>
     <dialog aria-label="{title}"><form method="dialog"><button aria-label="{}">×</button></form>
-    <small>{label}</small><h2>{title}</h2><p class="next">{hint}</p><p class="stage">{}</p></dialog>
+    <small>{label}</small><h2>{title}</h2><p class="next">{hint}</p>{more}</dialog>
     </article>"#,
         t("Ver detalhes", "View details"),
         t("Fechar", "Close"),
-        t(
-            "A fila é local. Inicia o trabalho na CLI quando estiver autorizado.",
-            "The queue is local. Start work in the CLI when authorised."
-        )
     )
 }
 
-fn card(runs: &[Attempt], t: Label) -> String {
+fn card(runs: &[Attempt], path: &str, t: Label) -> String {
     let run = &runs[0];
     let (state, label, next) = presentation(run, t);
     let title = match run.issue {
@@ -411,11 +428,16 @@ fn card(runs: &[Attempt], t: Label) -> String {
         t("Testes", "Tests"),
         time(run),
         t("Ver detalhes", "View details"),
-        details(runs, t, &title, next)
+        details(runs, t, &title, next, path)
     )
 }
 
-fn lanes(tasks: &[Vec<Attempt>], queued: &[Entry], t: Label) -> String {
+fn lanes(
+    tasks: &[Vec<Attempt>],
+    queued: &BTreeMap<String, Entry>,
+    paths: &BTreeMap<String, String>,
+    t: Label,
+) -> String {
     let headings = [
         t("Por fazer", "To do"),
         t("Em execução", "In progress"),
@@ -431,9 +453,9 @@ fn lanes(tasks: &[Vec<Attempt>], queued: &[Entry], t: Label) -> String {
     ];
     headings.iter().enumerate().map(|(i,name)| {
         let items: Vec<_> = tasks.iter().filter(|runs| column(position(&runs[0]))==i).collect();
-        let waiting = if i == 0 { queued } else { &[] };
+        let waiting = queued.iter().take(if i==0 {queued.len()}else{0});
         let count = items.len() + waiting.len();
-        let content: String = items.iter().map(|r| card(r,t)).chain(waiting.iter().map(|e| queued_card(e,t))).collect();
+        let content: String = items.iter().map(|r| card(r,paths.get(&r[0].key).map(String::as_str).unwrap_or(""),t)).chain(waiting.map(|(key,e)|queued_card(e,paths.get(key),t))).collect();
         format!(r#"<section><h2><i></i>{name} <span>{count}</span></h2>{content}<p class="empty">{}</p></section>"#, t("Sem tarefas","No tasks"))
     }).collect()
 }
@@ -512,7 +534,7 @@ pub(super) fn render(
         t("Verificar registos", "Check evidence"),
         t("Só o que precisa de mim", "Only what needs me"),
         t("Produção", "Production"),
-        lanes(&tasks, &queued, t),
+        lanes(&tasks, &queued, &metrics.history.paths(&tasks, t), t),
         t(
             "Só leitura · Último estado local. As decisões e integrações posteriores no GitHub podem não aparecer aqui.",
             "Read only · Last local state. Later decisions and GitHub merges may not appear here."
@@ -618,6 +640,13 @@ small{padding:3px 8px;border-radius:6px;letter-spacing:.3px}
 li time[data-utc]{float:none}
 footer{padding:20px 0 32px}
 dialog{border:none;margin:0 0 0 auto;max-height:100%;height:100%;width:min(480px,100%);max-width:100%;padding:32px;color:inherit;background:white}
+.path{font-size:14px;line-height:1.45;margin:16px 0;overflow-wrap:anywhere}
+.path code{font-size:12px}
+.path p{margin:6px 0}
+.step{padding:10px 12px;border:1px solid #dfe5e1;border-radius:8px;margin:6px 0}
+.step summary{cursor:pointer;font-weight:600}
+.step summary:focus-visible{outline:3px solid #276ad3;outline-offset:3px}
+.step p{font-size:13px;color:#425a52}
 dialog::backdrop{background:#0b211f61}
 dialog button{float:right;font-size:24px;width:38px;height:38px}
 dialog h2{margin:14px 0 22px;font-size:22px;overflow-wrap:anywhere}

@@ -1,4 +1,5 @@
 mod events;
+mod route;
 pub(super) mod view;
 
 use super::super::{
@@ -29,6 +30,7 @@ struct Entry {
     record: Record,
     events: Events,
     issue: Option<i32>,
+    prepared: Option<route::Preparation>,
     approval: Option<(String, String)>,
 }
 
@@ -98,6 +100,7 @@ impl Timeline {
             record,
             events,
             issue: None,
+            prepared: None,
             approval: None,
         };
         if let Some((text, project_view)) = run
@@ -105,6 +108,9 @@ impl Timeline {
         {
             self.gap(id);
             return;
+        }
+        if phase == "plan" {
+            entry.prepared = entry.preparation(root);
         }
         self.entries.push(entry);
     }
@@ -153,7 +159,7 @@ impl Timeline {
             .entries
             .iter()
             .filter(same_task)
-            .find(|e| e.produced("plan", plan_hash))?;
+            .find(|e| e.confirms(plan_hash, review))?;
         let mut matching = self.entries.iter().filter(same_task).filter(|e| {
             e.produced("qa", review) && plan.finish() < e.start().0 && e.finish() < run.start().0
         });
