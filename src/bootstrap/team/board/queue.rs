@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, os::unix::fs::MetadataExt, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 pub(super) struct Entry {
     pub issue: i32,
@@ -34,12 +34,5 @@ fn entries(rows: std::str::Lines<'_>) -> BTreeMap<String, Entry> {
 }
 
 pub(super) fn read(root: &Path) -> Option<BTreeMap<String, Entry>> {
-    let text = super::private_record(root, "queue.tsv", "Invalid queue").ok()?;
-    let mut rows = text.lines();
-    let project = root.symlink_metadata().ok()?;
-    let header = format!("v1\t{}:{}", project.dev(), project.ino());
-    if rows.next()? != header {
-        return None;
-    }
-    Some(entries(rows))
+    Some(entries(super::project_record(root, "queue.tsv")?.lines()))
 }

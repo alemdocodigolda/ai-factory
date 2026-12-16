@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added reviewed integration evidence to the Kanban. The board checks the exact change in local target history and preserves the original draft link.
+
 - Added a private delivery receipt for issue runs. The Kanban distinguishes a local approval, a confirmed push and a dated link to a confirmed GitHub draft. Integration still requires separate confirmation.
 
 - Added an optional private queue to the Kanban. Planned tasks show approved titles before their first attempt. The matching run keeps the title and replaces the waiting card.
