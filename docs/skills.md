@@ -25,8 +25,8 @@ Each entry gives its stable ID, status, default, intended roles, trigger and cap
 | Status | What the executable includes |
 |---|---|
 | `portable` | Adapted instructions for Ponytail full and UB Mode by default. The [task and role rules](preview.md#automatic-pstack-guidance) can add pstack guidance for architecture, test-first development, debugging and impact review. |
-| `coordinator-opt-in` | [Swarm](preview.md#review-two-independent-files-with-swarm) needs its own preview and a single-use approval for two separate reads and one synthesis. |
-| `coordinator-unavailable` | Descriptions of interrogate, arena and reflect. These workflows only produce [suggestions](preview.md#workflow-suggestions) with missing capabilities and example call counts. |
+| `coordinator-opt-in` | [Swarm](preview.md#review-two-independent-files-with-swarm) needs its own preview and a single-use approval for two separate reads and one synthesis. [Reflect](reference-cases.md#propose-a-skill-revision-with-reflect) offers a local proposal and requires separate consent for three reviews. |
+| `coordinator-unavailable` | Descriptions of interrogate and arena. These workflows only produce [suggestions](preview.md#workflow-suggestions) with missing capabilities and example call counts. |
 | `host-unavailable` | Inventory only. These entries require profile, history or integration access. |
 | `unsupported` | Inventory only. The remaining entries have no reviewed instructions or capability requirements in Factory. |
 

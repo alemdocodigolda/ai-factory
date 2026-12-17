@@ -45,7 +45,7 @@ fn instruction(group: &Group) -> (&'static str, &'static str) {
     }
 }
 
-fn proposal(group: &Group) -> io::Result<String> {
+pub(super) fn proposal(group: &Group) -> io::Result<String> {
     let mut text = instruction(group).0.to_owned();
     if group.criterion != "-" {
         text[..1].make_ascii_lowercase();
@@ -114,6 +114,10 @@ impl Suggestions {
     }
 }
 
+pub(super) fn recurring(group: &Group, evidence: &Evidence) -> bool {
+    group.kind == "problem" && evidence.tasks.len() >= 2
+}
+
 fn ranked(groups: Groups, unresolved: &mut Vec<String>) -> Vec<(Group, Evidence)> {
     for (group, evidence) in &groups {
         if group.kind == "unresolved" {
@@ -129,7 +133,7 @@ fn ranked(groups: Groups, unresolved: &mut Vec<String>) -> Vec<(Group, Evidence)
     unresolved.dedup();
     let mut candidates: Vec<_> = groups
         .into_iter()
-        .filter(|(g, e)| g.kind == "problem" && e.tasks.len() >= 2)
+        .filter(|(g, e)| recurring(g, e))
         .collect();
     // Stable sort preserves the existing group order for equal counts.
     candidates.sort_by_key(|(_, e)| Reverse((e.tasks.len(), e.attempts.len())));

@@ -67,7 +67,7 @@ pub(super) const SKILLS: &[Skill] = &[
     },
     Skill {
         id: "pstack/reflect",
-        policy: "[coordinator-unavailable] default=no roles=reviewer trigger=lessons-learned requires=coordinator,approved-evidence",
+        policy: "[coordinator-opt-in] default=no roles=reviewer trigger=lessons-learned requires=coordinator,approved-evidence",
         instructions: "Compare recurring mistakes in approved evidence. Identify the existing rule that could prevent each repeat. Draft the smallest revision with a counterexample and leave adoption to a human.",
         reference: None,
     },

@@ -363,3 +363,6 @@ fn no_partial_result_or_substitution_can_stand_for_one_skill_change() {
     manifest(&w, "b.tsv", &right);
     inconclusive(&w);
 }
+
+#[path = "reflect.rs"]
+mod reflect;

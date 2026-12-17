@@ -262,6 +262,24 @@ fn attempt(root: &Path, id: &str, plan: Option<&str>, header: Option<&str>) -> i
     log.report(&dir, id)
 }
 
+pub(in crate::bootstrap::team) fn sent(
+    root: &Path,
+    run: &str,
+    role: &str,
+    skill: &str,
+) -> io::Result<()> {
+    // Reuse the same validated, catalogue-bound evidence as the local reader.
+    let text = attempt(root, run, None, None)?;
+    let target = format!("role={role} ");
+    let item = format!(" skill={skill} version={VERSION} ");
+    require(
+        text.lines().any(|row| {
+            row.starts_with(&target) && row.contains(" calls=1 ") && row.contains(&item)
+        }),
+        UNKNOWN,
+    )
+}
+
 fn selected(root: &Path, key: &str) -> io::Result<String> {
     let text = selection_record(root, key)?;
     let rows = sealed(&root.join(".factory"), key, &text)?;

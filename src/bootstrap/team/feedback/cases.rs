@@ -92,10 +92,15 @@ fn approved(dir: &Path, id: &str, decision: &str, receipt: &str) -> io::Result<(
     )
 }
 
+pub(super) fn linked(dir: &Path, id: &str, case: Input<'_>) -> io::Result<String> {
+    let (receipt, _) = candidate(id, case)?;
+    approved(dir, id, "linked", &receipt)?;
+    Ok(receipt)
+}
+
 fn qualify(dir: &Path, id: &str, body: &str, name: &str, args: &[&str]) -> io::Result<String> {
     if let Some(&case) = CASES.iter().find(|c| c.id == name) {
-        let (receipt, _) = candidate(id, case)?;
-        approved(dir, id, "linked", &receipt)?;
+        let receipt = linked(dir, id, case)?;
         qualify::linked(case, &receipt, args)
     } else {
         draft::qualify(dir, id, body, name, args)
