@@ -1,6 +1,7 @@
 use super::super::{
+    inbox::{Gate, Kind},
     queue,
-    report::{Acceptance, Attempt},
+    report::{Acceptance, Attempt, Board},
     view::{Label, presentation},
 };
 use super::{
@@ -20,13 +21,10 @@ pub(super) struct Preparation {
     key: String,
     issue: i32,
     review: Option<String>,
+    vacant: bool,
 }
 
-fn review(root: &Path, id: &str, plan: &str, profile: Profile) -> Option<String> {
-    let name = match profile {
-        Profile::Rust => "acceptance.rs",
-        Profile::Node => "acceptance.test.mjs",
-    };
+fn review(root: &Path, id: &str, plan: &str, name: &str) -> Option<String> {
     let (case, _) = read_local(root, id, name).ok()?;
     let (manifest, _) = read_local(root, id, "review.txt").ok()?;
     if qa::manifest(plan, &case).ok()? != manifest {
@@ -40,8 +38,28 @@ impl Entry {
         let digest = self.events.output.as_deref()?;
         let (text, _) = read_local(root, &self.id, "plan.txt").ok()?;
         let (key, issue) = self.plan_key(&text, digest)?;
-        let review = review(root, &self.id, digest, profile(&text).ok()?);
-        Some(Preparation { key, issue, review })
+        let name = match profile(&text).ok()? {
+            Profile::Rust => "acceptance.rs",
+            Profile::Node => "acceptance.test.mjs",
+        };
+        let dir = crate::bootstrap::team::evidence::run_dir(root, &self.id).ok()?;
+        let vacant = qa::Plan::vacant(&dir.join(name)).is_ok();
+        let review = review(root, &self.id, digest, name);
+        Some(Preparation {
+            key,
+            issue,
+            review,
+            vacant,
+        })
+    }
+
+    fn gate(&self, kind: Kind) -> Option<Gate> {
+        Some(Gate {
+            id: self.id.clone(),
+            version: self.events.output.clone()?,
+            ready: Some(self.events.stamps.last()?.1),
+            kind,
+        })
     }
 
     fn plan_key(&self, text: &str, digest: &str) -> Option<(String, i32)> {
@@ -140,26 +158,70 @@ impl Timeline {
         format!("<p>{next}</p>")
     }
 
-    fn qa_result(&self, entry: &Entry, plan: &Entry, t: Label) -> &'static str {
-        let Some(hash) = plan.prepared.as_ref().and_then(|p| p.review.as_deref()) else {
-            return t("Verificar os registos", "Check evidence");
-        };
+    fn test_used(&self, entry: &Entry, plan: &Entry) -> Option<bool> {
+        let hash = plan.prepared.as_ref()?.review.as_deref()?;
         let same = |e: &&Entry| e.follows(plan) && e.produced("qa", hash);
-        if !self.gaps.contains(&plan.id)
-            && entry.produced("qa", hash)
-            && self.entries.iter().filter(same).count() == 1
+        if self.gaps.contains(&plan.id)
+            || !entry.produced("qa", hash)
+            || self.entries.iter().filter(same).count() != 1
         {
-            if self
-                .entries
+            return None;
+        }
+        Some(
+            self.entries
                 .iter()
-                .any(|e| self.selected(e) == Some(&entry.id))
-            {
-                t("Teste utilizado", "Test used")
-            } else {
-                t("Rever o teste gerado", "Review the generated test")
+                .any(|e| self.selected(e) == Some(&entry.id)),
+        )
+    }
+
+    fn qa_result(&self, entry: &Entry, plan: &Entry, t: Label) -> &'static str {
+        match self.test_used(entry, plan) {
+            Some(true) => t("Teste utilizado", "Test used"),
+            Some(false) => t("Rever o teste gerado", "Review the generated test"),
+            None => t("Verificar os registos", "Check evidence"),
+        }
+    }
+
+    fn next_gate(&self, plan: &Entry) -> Option<Gate> {
+        if self.gaps.contains(&plan.id) {
+            return None;
+        }
+        let last = self
+            .entries
+            .iter()
+            .rev()
+            .find(|e| e.phase == "qa" && e.record.plan.as_deref() == Some(&plan.id));
+        let (entry, kind) = match last {
+            Some(qa) if qa.follows(plan) && self.test_used(qa, plan) == Some(false) => {
+                (qa, Kind::Test)
             }
-        } else {
-            t("Verificar os registos", "Check evidence")
+            None if plan.prepared.as_ref()?.vacant => (plan, Kind::Scope),
+            _ => return None,
+        };
+        entry.gate(kind)
+    }
+
+    pub(in super::super) fn pending(&self, root: &Path, board: &mut Board) {
+        // Timeline order already excludes conflicting dates. A later plan
+        // retires the proposal even when that plan's output has since changed.
+        let latest: BTreeMap<_, _> = self
+            .entries
+            .iter()
+            .filter(|e| e.phase != "qa")
+            .map(|e| (&e.events.task, e))
+            .collect();
+        let current = latest.values().map(|e| e.id.as_str()).collect();
+        let undated = board.proposals(&current);
+        for plan in latest.values() {
+            let Some(p) = &plan.prepared else { continue };
+            if !undated.contains(&p.key)
+                && let Some(gate) = self.next_gate(plan)
+            {
+                board.gates.insert(p.key.clone(), gate);
+            }
+        }
+        if board.gates.values().any(|g| matches!(g.kind, Kind::Scope)) {
+            super::super::inbox::questions(root, &mut board.gates);
         }
     }
 

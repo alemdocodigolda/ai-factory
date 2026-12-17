@@ -600,3 +600,6 @@ mod efficiency;
 
 #[path = "board/history.rs"]
 mod history;
+
+#[path = "board/inbox.rs"]
+mod inbox;

@@ -69,6 +69,7 @@ fn each_first_decision_resolves_only_its_proposal_after_refresh() {
         fs::write(&path, &report).unwrap();
         let pending = repo.panel("en");
         assert!(pending.contains("Pending decisions <b>1</b>"));
+        assert_eq!(pending.matches(r#"data-gate="proposal""#).count(), 1);
         assert!(pending.contains("<summary>Approve</summary>"));
         assert!(pending.contains("<summary>Decline</summary>"));
         assert!(pending.contains("<summary>Request changes</summary>"));
@@ -91,6 +92,7 @@ fn each_first_decision_resolves_only_its_proposal_after_refresh() {
             let page = repo.panel(lang);
             assert_eq!(page, repo.panel(lang));
             assert!(page.contains(none) && page.contains(needs));
+            assert!(!page.contains(r#"data-gate="proposal""#));
             assert!(page.contains(&format!("<span class=\"status\">{label}</span>")));
             assert!(page.contains(&format!("{label} · <time data-utc=")));
             let prefix = if lang == "en" {
@@ -117,6 +119,7 @@ fn each_first_decision_resolves_only_its_proposal_after_refresh() {
         assert!(page.contains("Pending decisions <b>1</b>"));
         assert!(page.contains(&format!("{en} · Date unavailable")));
         assert!(page.contains("factory decide --project . --run factory.Example124"));
+        assert!(page.contains(r#"aria-controls="gate-factory.Example124""#));
     }
 }
 
@@ -589,4 +592,14 @@ fn a_new_attempt_keeps_the_older_draft_in_its_own_history() {
             .unwrap()
             .contains("PR #11")
     );
+}
+
+#[test]
+fn confirmed_delivery_without_a_separate_decision_cannot_reopen_the_inbox() {
+    let repo = Fixture::new();
+    assert!(repo.panel("en").contains("Pending decisions <b>1</b>"));
+    assert!(repo.deliver("FAIL_PR", "no").status.success());
+    let board = repo.delivered("en");
+    assert!(board.contains("Pending decisions <b>0</b>"));
+    assert!(!board.contains("data-gate=\"proposal\""));
 }

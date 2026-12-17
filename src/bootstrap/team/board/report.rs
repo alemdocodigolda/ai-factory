@@ -345,6 +345,7 @@ pub(in super::super) fn ids(root: &Path) -> io::Result<Vec<String>> {
 #[derive(Default)]
 pub(super) struct Board {
     pub tasks: Vec<Vec<Attempt>>,
+    pub gates: BTreeMap<String, super::inbox::Gate>,
     pub queued: BTreeMap<String, super::queue::Entry>,
 }
 
@@ -374,7 +375,9 @@ pub(super) fn tasks(
     let starts = metrics.history.order();
     let mut queue = super::queue::read(root).unwrap_or_default();
     metrics.history.add_plans(&mut queue);
-    assemble(groups, &starts, queue, filter.is_none())
+    let mut board = assemble(groups, &starts, queue, filter.is_none());
+    metrics.history.pending(root, &mut board);
+    board
 }
 
 fn assemble(
