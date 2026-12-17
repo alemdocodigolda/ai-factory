@@ -293,3 +293,6 @@ fn stage_dates_can_cross_midnight_and_half_milliseconds_are_not_rounded_away() {
     assert!(window(&page, 7).contains("Engineering</th><td>0.5 ms</td><td>2/2"));
     assert!(window(&page, 30).contains("Engineering</th><td>1 ms</td><td>3/3"));
 }
+
+#[path = "team/results.rs"]
+mod results;
