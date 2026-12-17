@@ -347,6 +347,7 @@ pub(in super::super) fn ids(root: &Path) -> io::Result<Vec<String>> {
 #[derive(Default)]
 pub(super) struct Board {
     pub comparison: Option<super::efficiency::follow_up::Comparison>,
+    pub roles: super::efficiency::follow_up::RolePairs,
     pub tasks: Vec<Vec<Attempt>>,
     pub gates: BTreeMap<String, super::inbox::Gate>,
     pub queued: BTreeMap<String, super::queue::Entry>,
@@ -385,6 +386,7 @@ pub(super) fn tasks(
     metrics.history.pending(root, &mut board);
     if filter.is_none() {
         board.comparison = super::efficiency::follow_up::Comparison::read(root);
+        board.roles = super::efficiency::follow_up::RolePairs::read(root, &metrics.history);
         metrics.history.outcomes(root, &board);
     }
     board

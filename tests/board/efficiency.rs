@@ -759,3 +759,6 @@ fn team_names_in_preparation_require_a_unique_verified_private_selection() {
     .unwrap();
     assert!(!render().contains("planner · codex"));
 }
+
+#[path = "efficiency/role_pairs.rs"]
+mod role_pairs;

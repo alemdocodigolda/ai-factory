@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Learning compares reviewed instruction versions for roles beyond QA. See confirmed recurrences, missing checks and links to the original stages. Automated QA follow-up and approvals remain separate.
+
 - Learning now compares recurrences for a reviewed QA instruction. Inspect paired attempts, quality, elapsed time and known costs. Gaps, duplicates and incompatible evidence keep the comparison inconclusive.
 
 - Added Learning to the project board. Review distinct tasks and attempts per observation, inspect missing evidence and open the matching attempt or recorded role.

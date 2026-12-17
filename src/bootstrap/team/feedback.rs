@@ -106,7 +106,7 @@ fn description(value: &str) -> bool {
     value.len() <= 1000 && !value.trim().is_empty() && !value.chars().any(char::is_control)
 }
 
-fn valid(key: &str, value: &str) -> bool {
+pub(super) fn valid(key: &str, value: &str) -> bool {
     match key {
         "category" => matches!(
             value,

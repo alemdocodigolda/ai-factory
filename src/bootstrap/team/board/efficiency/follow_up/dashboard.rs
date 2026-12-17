@@ -23,28 +23,24 @@ fn cost(row: &Row<'_>) -> Option<String> {
     (currency == other).then(|| format!("{} {currency}", amount(a + b)))
 }
 
+pub(super) fn outcome(code: &str, t: Label) -> &'static str {
+    match code {
+        "reported" => t("Repetiu-se", "Recurred"),
+        "clean" => t("Sem repetição verificada", "Checked without recurrence"),
+        _ => t("Verificação em falta", "Missing check"),
+    }
+}
+
 impl Side {
     pub(super) fn capture(row: &Row<'_>) -> Self {
         Self {
             run: row.run.id.into(),
             qa: row.qa.id.into(),
-            finding: match row.finding {
-                Finding::Repeat(_) => "repeat",
-                Finding::Clean(_) => "clean",
-                Finding::Missing => "missing",
-            },
+            finding: result(&row.finding).0,
             quality: row.check.quality,
             measures: row.check.metrics.as_ref().map(|m| (m.coverage, m.crap)),
             elapsed: row.run.elapsed + row.qa.elapsed,
             cost: cost(row),
-        }
-    }
-
-    fn outcome(&self, t: Label) -> &'static str {
-        match self.finding {
-            "repeat" => t("Repetiu-se", "Recurred"),
-            "clean" => t("Sem repetição verificada", "Checked without recurrence"),
-            _ => t("Verificação em falta", "Missing check"),
         }
     }
 
@@ -93,7 +89,7 @@ impl Side {
             .unwrap_or(t("Custo indisponível", "Cost unavailable"));
         format!(
             r#"<li><b>{label} · {}</b>{link}<button aria-haspopup="dialog" aria-controls="attempt-{run}">{issue}{run} ↗</button><span>{} · {} · {} ms · {price}</span></li>"#,
-            self.outcome(t),
+            outcome(self.finding, t),
             t("Qualidade", "Quality"),
             self.quality(t),
             self.elapsed
@@ -102,7 +98,7 @@ impl Side {
 }
 
 impl Count {
-    fn panel(&self, title: &str, version: &str, t: Label) -> String {
+    pub(super) fn panel(&self, title: &str, version: &str, t: Label) -> String {
         let checked = self.checked();
         let rate = if checked == 0 {
             "—".into()
@@ -124,7 +120,7 @@ impl Count {
 }
 
 impl Report {
-    fn change(&self, t: Label) -> String {
+    pub(super) fn change(&self, t: Label) -> String {
         if self.status() != "observed" {
             return format!(
                 "{} · {} {}",

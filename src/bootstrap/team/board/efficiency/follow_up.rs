@@ -1,4 +1,5 @@
 mod dashboard;
+mod roles;
 use super::*;
 use crate::bootstrap::{
     catalogue::inputs::CASES,
@@ -12,6 +13,7 @@ use crate::bootstrap::{
     },
 };
 pub(in super::super) use dashboard::Comparison;
+pub(in super::super) use roles::RolePairs;
 use std::{collections::BTreeSet, io::Error};
 
 const INVALID: &str = "Incompatible follow-up";
@@ -223,16 +225,20 @@ impl<'a> Row<'a> {
     }
 
     fn show(&self, label: &str, keys: [&str; 2]) {
-        let (state, id) = match &self.finding {
-            Finding::Repeat(id) => ("reported", id.as_str()),
-            Finding::Clean(id) => ("clean", id.as_str()),
-            Finding::Missing => ("missing", "-"),
-        };
+        let (state, id) = result(&self.finding);
         println!(
             "side={label} qa_selection={} run_selection={} follow_up={state} feedback_id={id}",
             keys[0], keys[1]
         );
         show(&format!("{label}_qa"), &self.qa, &self.qa_check);
+    }
+}
+
+fn result(finding: &Finding) -> (&'static str, &str) {
+    match finding {
+        Finding::Repeat(id) => ("reported", id.as_str()),
+        Finding::Clean(id) => ("clean", id.as_str()),
+        Finding::Missing => ("missing", "-"),
     }
 }
 
