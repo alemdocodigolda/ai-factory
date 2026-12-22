@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added supervised execution for reviewed local plans and generated tests. The private proposal retains its plan, test and task evidence for a separate decision.
+
+- Fixed the Kanban attention filter and totals after a local decision. Cards show the choice, keep dated proposal and decision history when available, and separate pending decisions from stopped runs and evidence to inspect.
+
 - Added local project history to the Kanban. Team plans, QA retries and runs keep their recorded order after file timestamps change. The board identifies a uniquely verified QA attempt and labels missing dates or ambiguous links. Stage icons accompany the status labels, and narrow screens show one card per attempt.
 
 - Fixed the English Kanban summary when exactly one task needs attention.
@@ -29,6 +33,14 @@
 - Added local review, approval and withdrawal of improved QA guidance. Each stage still requires an explicit selection and separate approval.
 
 - Added `factory compare --project` for two explicitly selected local attempts. It reconciles dispatches, timings and evidenced costs, flags regressions and keeps human acceptance separate.
+
+- Added QA generation for reviewed local plans. One QA worker can receive the selected sources and prepare a private test for separate review. Generation never runs the test or contacts GitHub for local tasks.
+
+- Added `factory plan --local-task <id>` and supervised `preview plan` and `select` for private Rust and Node tasks. The plan binds the criterion and existing paths to the reviewed checkout and task version. No GitHub origin is required.
+
+- Added `factory task check` for private, numbered tasks in local Git projects. The offline review links a stable task ID to its contents, checkout, profile and HEAD without invoking workers or a remote.
+
+- Added supervised `preview` and `select` for `run --accept` with a private Git task. The proposal records local evidence, keeps the acceptance case out of worker requests and stops if the task changes.
 
 - Added `factory preview` to check a stage, data destinations, model choices and call limits offline. The review digest grants no permission to run.
 
@@ -66,6 +78,10 @@
 - Added `factory eligible` to list matching workers and exclusions for a stage, role and data scope without starting clients or changing manual team selection.
 
 - Added local, per-attempt stage timings and outcomes for team planning, QA and execution without changing approved reports.
+
+- Added `factory deliver --local-branch --commit` for an approved local proposal. The command creates one commit on a new local branch, with a private reservation to prevent repeated delivery. It leaves the checkout in place and needs no remote.
+
+- Added terminal decisions for supervised local proposals. The Kanban shows the local ID and task digest prefix. Confirmation verifies the exact proposal and records one private choice without changing Git or starting delivery.
 
 - Added bilingual proposal review details and `factory decide` to record one local operator decision per issue run. Declines and requests for changes block delivery. Approval still requires a separate explicit delivery command.
 

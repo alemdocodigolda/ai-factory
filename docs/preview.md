@@ -70,9 +70,96 @@ factory preview run --lang pt --baseline full --max-calls 2 \
 - To use [matched evidence](reference-cases.md#recommend-a-model-for-one-workload), add `--recommend reviewer agents-count --left a.tsv --right b.tsv --prefer duration` for a corresponding Rust workload. The operator specifies which workload matches the task. Use `--prefer cost` only with comparable reported prices. Historical measurements are descriptive. A simulation, incomplete evidence or an unresolved choice never falls back to a default for that role.
 - A call ceiling is a count of allowed client invocations. It implies no actual savings, provider request count or price. A required financial cap such as `--max-cost 1` always blocks this workflow because the clients cannot enforce it.
 
+## Preview a local plan
+
+Use the [checked private task](teams.md#check-a-private-local-task) for the selected project. Omit `--issue-file`. This preview works without a GitHub origin and starts no workers.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+factory preview plan --lang en --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --profile node --preset full --local-task 81
+```
+
+Review the task, eligible paths, worker identities and destinations. To authorise the two provider calls, replace `factory preview` with `factory select --approve REVIEWED_SELECTION_SHA256`, using the full digest and the exact same arguments. A change to the client, task bytes, project snapshot or HEAD requires a fresh preview. Read the [private plan](teams.md#plan-a-local-task) before making any further decision. This step never starts QA or contacts GitHub.
+
+Run `cargo test --frozen --test planning local::` for both profiles with simulated clients.
+
+## Preview QA for a local plan
+
+[Inspect the plan](teams.md#plan-a-local-task) and every selected file first. Use the original plan directory name and the exact digest you reviewed. Replace both example values. Keep the task, checkout and planning records intact.
+
+```sh
+plan=factory.Example123
+plan_sha256='REVIEWED_PLAN_SHA256'
+routes=codex@OpenAI
+factory preview qa --lang en --baseline full --max-calls 1 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --preset full --plan "$plan" --approve "$plan_sha256"
+```
+
+Preview sends no source. Check the QA role, client and destination. Local QA requires exactly one call in the budget. Omit `--issue-file`. Only after approval, replace `factory preview` with `factory select --approve REVIEWED_SELECTION_SHA256` using the new selection digest. Keep the inner plan approval unchanged. This may incur a provider charge. After an upgrade, preview again and review the current selection digest.
+
+Read the [private test and review file](teams.md#review-a-plan-and-test). Generation cannot execute the case. A refused or failed request leaves its own attempt record. For another attempt, preview with a new `--attempt` before the separator and review the new selection. An existing case or review blocks generation. Preserve those files and start a fresh plan if needed.
+
+Run `cargo test --frozen --test planning local::qa::` with simulated clients.
+
+## Run a reviewed local plan
+
+In the same trusted checkout, [inspect the plan, generated test and review file](teams.md#review-a-plan-and-test). Check that the manifest names the exact plan and test digests. The inner approval below is the digest of `review.txt`. A plan digest alone cannot start execution. Replace the illustrative values and approve only destinations allowed for this project.
+
+```sh
+plan=factory.Example123
+review='REVIEWED_MANIFEST_SHA256'
+routes=codex@OpenAI,claude@Anthropic
+factory preview run --lang en --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --preset default --plan "$plan" --approve "$review"
+```
+
+Check the proposed team, file scope and call limit. For mandatory security review, include Security in the team, add `--require-security` before the separator and increase the call limit accordingly. Preview again after any change. To authorise execution, replace `factory preview` with `factory select --approve REVIEWED_SELECTION_SHA256` using this run's selection digest. Keep the remaining arguments identical. Execution can run project tests and incur provider charges. It never needs a GitHub origin or an issue file.
+
+A satisfied baseline reports `already_satisfied` with zero run calls. Otherwise the normal proposal checks apply. The selected workers receive the approved goal, criterion and role-specific context. The independent test stays local. A changed input, failed suite or reused selection stops execution. Direct `factory run` does not accept a local plan.
+
+Inspect the printed run directory. Match `plan_id`, `plan_sha256`, `review_sha256`, `acceptance_sha256`, `task_review_sha256`, revision and selected files in `report.txt` to the reviewed inputs. Compare the candidate and patch to the base before [recording a separate decision](teams.md#record-a-proposal-decision). Keep the original plan directory and test in place for that decision.
+
+For an offline example with synthetic Rust and Node projects and simulated clients on macOS, use Node 24 and the existing Rust toolchain from the Factory root.
+
+```sh
+cargo build --frozen --release
+CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test -D warnings checks/qa_host.rs -o target/local-plan-check
+target/local-plan-check planned_local_
+```
+
+## Preview a local task with your own acceptance test
+
+Use a [private task](teams.md#check-a-private-local-task) in a trusted, clean Git checkout. Choose existing eligible source files and an independent acceptance test. The test extension selects Rust (`.rs`) or Node (`.mjs`). Keep the case separate from the selected source. Only include destinations that your project permits.
+
+For a Node project with `.factory/tasks/81.txt`, `case.mjs` and `src/a.mjs`, prepare the exact arguments once in your shell.
+
+```sh
+routes=codex@OpenAI,claude@Anthropic
+set -- run --lang en --baseline full --max-calls 2 \
+  --allow "$routes" --limit "$routes" --defaults -- \
+  --project . --preset default --accept case.mjs --file src/a.mjs --local-task 81
+factory preview "$@"
+```
+
+Preview starts no clients. Review the task text, test, scope, destinations, model choices and call limit. The engineer receives the task and selected source. The independent case stays local. For mandatory security review, add `--require-security` before the separator, choose a team with Security and allow enough calls for every role. Repeat the preview after any change.
+
+Only after approval, replace the placeholder with the reviewed selection digest and run the following in the same shell. This step can use paid provider services. It needs no GitHub origin and never refreshes an issue.
+
+```sh
+factory select --approve REVIEWED_SELECTION_SHA256 "$@"
+```
+
+The selection is single-use. A direct `factory run` with `--local-task`, an issue file or a second goal cannot bypass this review. A change to the checkout, HEAD, task, test, files, team or client requires a fresh selection. The coordinator also checks the task again before each worker and before publishing the local proposal.
+
+Read `.factory/<run>/report.txt` alongside `base/`, `candidate/` and `change.patch` when present. Compare `task_review_sha256` with `review_sha256` from `factory task check`. The report also records the local ID, task digest, revision, selected files and acceptance digest. A satisfied base uses zero calls. A proposal reaches `review_required` only after a passing suite, a failing base case, a candidate with the same test count and passing case, and the required approvals. The checkout and Git references stay unchanged. Local task reports cannot authorise GitHub delivery.
+
 ## Preview a GitHub task offline
 
-For planning or any issue-backed stage, supply `--issue-file <path>` containing a local copy of the exact open issue in the same order used by the GitHub reader. Use a private, regular file outside the source snapshot. Start with repository, default branch, its exact commit, issue number and title, each on one line. The rest is the issue body. Replace the illustrative fields with reviewed values.
+For any issue-backed stage, supply `--issue-file <path>` containing a local copy of the exact open issue in the same order used by the GitHub reader. Use a private, regular file outside the source snapshot. Start with repository, default branch, its exact commit, issue number and title, each on one line. The rest is the issue body. Replace the illustrative fields with reviewed values.
 
 ```text
 owner/project

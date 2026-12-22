@@ -8,6 +8,7 @@ use super::super::{
     stages::{clock, reader::Record},
 };
 use events::Events;
+pub(super) use events::timestamp;
 use std::{
     cell::OnceCell,
     collections::{BTreeMap, BTreeSet},

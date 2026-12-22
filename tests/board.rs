@@ -83,6 +83,9 @@ fn follows_single_agent_reports_without_assuming_a_team_review() {
     fs::write(p.report(), &review).unwrap();
     let html = p.render(&["--lang", "en"], 0);
     assert!(html.contains("Human review") && html.contains("Done <span>0</span>"));
+    assert!(html.contains("Check evidence <b>1</b>"));
+    assert!(html.contains("Manual review only"));
+    assert!(!html.contains("before deciding in the CLI") && !html.contains("factory decide"));
     for bad in [
         review.replace("candidate_passed=13", "candidate_passed=12"),
         review.replace("attempt=1\n", ""),
@@ -273,6 +276,7 @@ fn displays_review_only_with_evidence_and_recovers_on_refresh() {
     let html = p.render(&[], 0);
     assert!(html.contains("data-state=\"review\"") && html.contains("1m 40s"));
     assert!(html.contains("Revisão humana") && html.contains("Por avaliar"));
+    assert!(html.contains("Apenas revisão manual") && html.contains("Decisões pendentes <b>0</b>"));
     assert!(html.contains("Revisão · claude"));
     assert!(html.contains("Mutator") && html.contains("Dryer") && html.contains("Crapper"));
     assert!(html.contains("default-src 'none'") && !html.contains("https://"));
@@ -588,3 +592,33 @@ mod efficiency;
 
 #[path = "board/history.rs"]
 mod history;
+
+#[test]
+fn local_reviews_show_only_an_unambiguous_safe_reference() {
+    let p = Project::new();
+    let hash = "b".repeat(64);
+    let local = format!(
+        "local_task=local:81\nproject_sha256={hash}\ntask_sha256={hash}\ntask_review_sha256={hash}\nrevision={}\nfile=src/a.mjs\nbase_sha256={hash}\n{BASE}acceptance_sha256={hash}\ncandidate_passed=83\ncandidate_satisfied=true\ndispatch=reviewer\nreview=approved\ncandidate_sha256={hash}\npatch_sha256={hash}\nelapsed_ms=12\nstate=review_required\n",
+        "c".repeat(40)
+    );
+    fs::write(p.report(), &local).unwrap();
+    assert!(p.render(&[], 0).contains("Local · 81 · bbbbbbbbbbbb"));
+    for altered in [
+        local.replace("local:81", "local:<PRIVATE_MARKER>"),
+        local.replace("local:81", "local:../81"),
+        local.replace("local:81", "local:81\nlocal_task=local:82"),
+        local.replace("task_review_sha256=", "missing="),
+        local.replace("task_sha256=", "task_sha256=<PRIVATE_MARKER>"),
+        local.replace("revision=", "revision=f"),
+        local.replace("revision=c", "revision=z"),
+        format!("branch=main\n{local}"),
+        format!("goal_sha256={hash}\n{local}"),
+        format!("issue=81\nrepository=team/tool\n{local}"),
+        format!("task=factory version\n{local}"),
+    ] {
+        fs::write(p.report(), altered).unwrap();
+        let html = p.render(&["--lang", "en"], 0);
+        assert!(!html.contains("factory decide") && !html.contains("Local · 81"));
+        assert!(!html.contains("Task #81"));
+    }
+}

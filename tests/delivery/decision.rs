@@ -55,6 +55,143 @@ fn request(html: &str, choice: &str) -> String {
 }
 
 #[test]
+fn each_first_decision_resolves_only_its_proposal_after_refresh() {
+    for (choice, pt, en) in [
+        ("approve", "Aprovada", "Approved"),
+        ("decline", "Recusada", "Declined"),
+        ("changes", "Alterações pedidas", "Changes requested"),
+    ] {
+        let repo = Fixture::new();
+        let dir = repo.0.join(".factory").join(RUN);
+        let path = dir.join("report.txt");
+        let original = fs::read_to_string(&path).unwrap();
+        let report = format!("proposal_ready_utc_ms=1709164800123\n{original}");
+        fs::write(&path, &report).unwrap();
+        let pending = repo.panel("en");
+        assert!(pending.contains("Pending decisions <b>1</b>"));
+        assert!(pending.contains("<summary>Approve</summary>"));
+        assert!(pending.contains("<summary>Decline</summary>"));
+        assert!(pending.contains("<summary>Request changes</summary>"));
+        assert!(pending.contains("Proposal ready · <time data-utc=\"1709164800123\""));
+        assert!(repo.panel("pt").contains("Decisões pendentes <b>1</b>"));
+        let cmd = request(&pending, choice);
+        assert!(repo.offline(&cmd).status.success());
+        let stamp = dir.join("decision-time.tsv");
+        let first = fs::read_to_string(&stamp).unwrap();
+        assert_eq!(
+            stamp.metadata().unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!repo.offline(&cmd).status.success());
+        assert_eq!(fs::read_to_string(&stamp).unwrap(), first);
+        for (lang, label, none, needs) in [
+            ("pt", pt, "Decisões pendentes <b>0</b>", "0 a pedir atenção"),
+            ("en", en, "Pending decisions <b>0</b>", "0 need attention"),
+        ] {
+            let page = repo.panel(lang);
+            assert_eq!(page, repo.panel(lang));
+            assert!(page.contains(none) && page.contains(needs));
+            assert!(page.contains(&format!("<span class=\"status\">{label}</span>")));
+            assert!(page.contains(&format!("{label} · <time data-utc=")));
+            let prefix = if lang == "en" {
+                "Human decision"
+            } else {
+                "Decisão humana"
+            };
+            assert!(page.contains(&format!("{prefix} · {label}</b>")));
+            assert!(!page.contains("factory decide"));
+        }
+        fs::remove_file(stamp).unwrap();
+        let legacy = repo.panel("en");
+        assert!(legacy.contains(&format!("{en} · Date unavailable")));
+        assert!(legacy.contains("0 need attention"));
+        let other = repo.0.join(".factory/factory.Example124");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("report.txt"), &report).unwrap();
+        fs::File::open(&path)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+        let board = repo.offline("board --project . --lang en");
+        let page = String::from_utf8(board.stdout).unwrap();
+        assert!(page.contains("Pending decisions <b>1</b>"));
+        assert!(page.contains(&format!("{en} · Date unavailable")));
+        assert!(page.contains("factory decide --project . --run factory.Example124"));
+    }
+}
+
+#[test]
+fn copied_decisions_and_untrusted_dates_do_not_transfer_authority() {
+    let repo = Fixture::new();
+    let dir = repo.0.join(".factory").join(RUN);
+    let report = dir.join("report.txt");
+    let original = fs::read_to_string(&report).unwrap();
+    for (ms, expected) in [
+        ("253402300799999", "<time data-utc=\"253402300799999\""),
+        ("253402300800000", "Date unavailable"),
+        ("+123", "Date unavailable"),
+    ] {
+        fs::write(&report, format!("proposal_ready_utc_ms={ms}\n{original}")).unwrap();
+        assert!(
+            repo.panel("en")
+                .contains(&format!("Proposal ready · {expected}"))
+        );
+    }
+    let cmd = request(&repo.panel("en"), "changes");
+    assert!(repo.offline(&cmd).status.success());
+    let stamp = dir.join("decision-time.tsv");
+    let saved = fs::read_to_string(&stamp).unwrap();
+    let ms = saved.split('\t').nth(1).unwrap();
+    fs::write(&stamp, saved.replace(ms, "123")).unwrap();
+    let page = repo.panel("en");
+    assert!(page.contains("Changes requested · Date unavailable"));
+    assert!(page.contains("0 need attention"));
+    fs::rename(&dir, dir.with_file_name("previous")).unwrap();
+    fs::create_dir(&dir).unwrap();
+    for name in ["decision.txt", "report.txt"] {
+        fs::copy(dir.with_file_name("previous").join(name), dir.join(name)).unwrap();
+    }
+    fs::write(&stamp, saved).unwrap();
+    let copied = repo.panel("en");
+    assert!(copied.contains("Check evidence <b>1</b>"));
+    assert!(copied.contains("Invalid or stale decision"));
+    assert!(!copied.contains("factory decide") && !copied.contains("Changes requested ·"));
+    assert!(!repo.offline(&cmd).status.success());
+}
+
+#[test]
+fn stale_decisions_and_incomplete_reports_need_inspection_not_approval() {
+    let repo = Fixture::new();
+    let dir = repo.0.join(".factory").join(RUN);
+    let cmd = request(&repo.panel("en"), "approve");
+    assert!(repo.offline(&cmd).status.success());
+    let decision = dir.join("decision.txt");
+    let record = fs::read_to_string(&decision).unwrap();
+    fs::write(&decision, record.repeat(2)).unwrap();
+    for (id, report) in [
+        ("factory.Example124", "profile=Node\nstate=failed\n"),
+        ("factory.Example125", "profile=Node\nstate=review_required"),
+    ] {
+        let path = repo.0.join(".factory").join(id);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("report.txt"), report).unwrap();
+    }
+    let out = repo.offline("board --project . --lang en");
+    let page = String::from_utf8(out.stdout).unwrap();
+    for expected in [
+        "3 need attention",
+        "Pending decisions <b>0</b>",
+        "Stopped <b>1</b>",
+        "Check evidence <b>2</b>",
+        "Invalid or stale decision",
+    ] {
+        assert!(page.contains(expected), "{expected}");
+    }
+    assert!(!page.contains("factory decide") && !page.contains("Approved · <time"));
+    assert!(!repo.offline(&cmd).status.success());
+}
+
+#[test]
 fn human_approval_is_local_and_delivery_still_requires_its_own_permissions() {
     let repo = Fixture::new();
     let dir = repo.0.join(".factory").join(RUN);
@@ -269,3 +406,6 @@ fn copying_the_same_report_and_id_to_a_new_run_directory_cannot_replay_consent()
     assert_ne!(command, fresh);
     assert!(repo.offline(&fresh).status.success());
 }
+
+#[path = "decision/local.rs"]
+mod local;

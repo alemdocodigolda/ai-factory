@@ -153,6 +153,33 @@ Build with `cargo build --frozen --release` from the repository root. Check `./t
 
 For a new request, supply one standalone acceptance case in the same format as [the Rust example](examples/count.rs) or [the JavaScript example](examples/count.test.mjs). Write it so it can compile and run against the baseline. A missing Rust symbol at compile time is an invalid baseline. A failing assertion about CLI output is a usable failure. Review the failing assertion yourself to ensure it captures the intended behavior. To authorize several editable files, repeat `--file` before the goal.
 
+## Check a private local task
+
+Use the root of a trusted [Rust or Node project](#project-profiles) with Git on PATH, a first commit and a clean checkout. No remote is required. Keep `/.factory/` out of version control. The check never creates a repository, starts a worker, runs the task text or contacts a remote, even with an origin configured.
+
+From the project root, choose an unused ID and create a private file. Replace `node` with `rust` for the Rust profile.
+
+```sh
+(
+  set -eC
+  umask 077
+  mkdir -p .factory/tasks
+  cat > .factory/tasks/81.txt <<'TASK'
+title=Count distinct names
+goal=Trim the names before counting them.
+CA-01=Alice and Alice with trailing spaces count once.
+CA-02=Alice and alice count twice.
+TASK
+  factory task check --project . --profile node --local-task 81
+)
+```
+
+The filename supplies the stable ID. Use 1 to 64 lowercase ASCII letters, digits, hyphens or underscores, starting with a letter or digit. Keep the untracked file readable only by its owner (mode `600`). Use at most 2,000 UTF-8 bytes including field names and line endings. Include one nonempty title, one goal and at least one criterion numbered consecutively from `CA-01`. Use one line per field in the order shown. Task text cannot grant permissions or select commands.
+
+Review the file locally. Exit 0 prints `local_task=local:81` (distinct from GitHub issue 81), the profile, HEAD as `revision`, and SHA-256 digests of the canonical checkout path, the project snapshot and the exact task bytes. The final `review_sha256` covers those fields. Repeating the check gives the same evidence. Moving to a second checkout, editing a criterion or changing HEAD changes the review digest while preserving the ID. The report omits task text and paths. It grants no approval and cannot start a run.
+
+Exit 2 means invalid arguments, including mixed task selectors. Exit 1 stops the check. Use a clean, complete checkout without linked task files or folders, hidden Git index flags (`assume-unchanged` or `skip-worktree`), submodules or local Git clean/process filters. If you have work to preserve, use another checkout. Extra files under `src/` or `tests/` block it even when ignored. The same [eligible source limits](#plan-an-issue) apply. If HEAD moves during the check, repeat it.
+
 ## Start from a GitHub issue
 
 Use the project root of a trusted clone with Git and an authenticated GitHub CLI (`gh`) on PATH. The origin must be a single `https://github.com/OWNER/REPO.git` or `git@github.com:OWNER/REPO.git` URL. The checkout must match the default branch tip, with no tracked changes or extra files under `src/` and `tests/`. Use a clean clone if you have local work to preserve.
@@ -169,6 +196,20 @@ For example, if issue 42 asks for the agent count command described above, use
 The positive issue number replaces the final goal. The CLI uses GitHub GraphQL to read one open issue and the default branch in the same request. The title and description together have the same 2,000-byte limit as a text goal. Comments and labels stay outside the prompt. A missing issue, pull request, closed issue, inaccessible repository or revision mismatch stops the run before provider dispatch.
 
 The normal team checks and review still apply. The private report adds the repository, issue number, default branch, Git revision, goal SHA-256 and selected paths. Inspect the patch and report before taking any action. Running an issue never publishes changes or modifies the issue.
+
+## Plan a local task
+
+[Check the task](#check-a-private-local-task) first. Review the goal, worker instructions and eligible source names before sharing them with providers. Use [preview and select](preview.md#preview-a-local-plan) for a separate approval. To start both workers directly, run the following command only when authorised to make up to two potentially billable calls.
+
+```sh
+factory plan --project . --profile node --preset full --local-task 81
+```
+
+Product receives the `goal` field and proposes one observable criterion. Architecture receives that goal, the proposed criterion and the eligible paths for the selected profile. Each worker also receives its own instructions. The task title, numbered conditions, Git metadata, tests and source contents stay local. Review the proposed criterion against the conditions in the task yourself.
+
+Planning rechecks the task and checkout before Architecture and again before saving. A change, refusal, missing role or ineligible path stops planning. Use either `--local-task` or `--issue` with its own identifier. A missing local file never triggers an issue lookup.
+
+Read the private `plan.txt` at the printed path. It must start with the complete output of `factory task check` for the same ID and profile. The next line is `plan_id=` followed by the name of the original plan directory. This is part of the reviewed digest. Generate a fresh local plan if this field is missing. Check the criterion and each selected existing path. Compare `shasum -a 256` of the file with the printed `plan_sha256`. Keep `plan.txt` and `stages-v1.tsv` in the original plan directory under `.factory/`. [Preview a separate QA request](preview.md#preview-qa-for-a-local-plan) to prepare a test.
 
 ## Plan an issue
 
@@ -188,7 +229,7 @@ Inspect the printed plan path and compare `shasum -a 256` of that file to the pr
 
 ## Review a plan and test
 
-Use the directory name printed by `plan` and the SHA-256 you recorded after reading `plan.txt`. Replace the illustrative values. Confirm the QA worker, any project guidance, the live issue and the exact files you are allowed to share. Team selection is explicit at each step and is outside the plan digest.
+Use the directory name printed by `plan` and the SHA-256 you recorded after reading `plan.txt`. Replace the illustrative values. Confirm the QA worker, any project guidance, the current local task or live issue and the exact files you are allowed to share. The following direct command can start one billable worker. Use [preview and select](preview.md#preview-qa-for-a-local-plan) for a separate choice of client and destination. Team selection is explicit at each step and is outside the plan digest.
 
 ```sh
 plan=factory.Example123
@@ -196,7 +237,9 @@ plan=factory.Example123
   --plan "$plan" --approve 'PLAN_SHA256'
 ```
 
-Only the QA worker runs here. A valid `--team <path>` with a QA role can replace the full preset. The command checks the plan digest, repository, revision, current issue, profile snapshot and allowed paths before sending the goal, criterion and selected source contents to QA. It rechecks inputs after the response. It saves one private source file (up to 32 KiB) and `review.txt` alongside the plan. It never runs the generated code. The adapter must return `ACCEPTANCE` on its first line followed by plain source. Treat this as untrusted code even when generation succeeds.
+Only the QA worker runs here. A valid `--team <path>` with a QA role can replace the full preset. The command checks the exact plan digest, revision, profile snapshot and selected paths. For an issue plan it reloads the GitHub issue. For a local plan it requires the original project, task version and completed planning stages in the original directory. A local plan never triggers a GitHub lookup. Changing the task, moving the plan or editing sources requires a new plan and review.
+
+QA receives the goal, approved criterion, selected source contents and its own instructions. Unselected sources, tests, local task title, numbered conditions and Git metadata stay local. The command rechecks inputs after the response. It saves one private source file (up to 32 KiB) and `review.txt` alongside the plan. It never runs the generated code. The adapter must return `ACCEPTANCE` on its first line followed by plain source. Treat this as untrusted code even when generation succeeds.
 
 Read the whole test. Check for side effects, hidden dependencies and misleading assertions. Require one runnable case that fails for the intended reason on the base. For Node, substitute `acceptance.test.mjs` for `acceptance.rs` below.
 
@@ -207,7 +250,9 @@ shasum -a 256 ".factory/$plan/plan.txt" ".factory/$plan/acceptance.rs"
 shasum -a 256 ".factory/$plan/review.txt"
 ```
 
-Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. Only after approving **both** the plan and the test, run
+Match both file digests to the two entries in `review.txt`. Record the review file's digest separately and compare it with the printed `review_sha256`. For a local task, [preview a separate run selection](preview.md#run-a-reviewed-local-plan). The direct command below only accepts GitHub plans.
+
+For a GitHub issue, only after approving **both** the plan and the test, run
 
 ```sh
 ./target/release/factory run --project . --preset default \
@@ -268,9 +313,9 @@ CARGO_BIN_EXE_factory="$PWD/target/release/factory" rustc --edition 2024 --test 
 
 ## Record a proposal decision
 
-Open a Human review card for a team proposal from a GitHub issue. For one specific attempt, use `factory board --project . --run factory.Example123 --lang en` with its real run ID. The card gives the recorded Git revision and SHA-256 digests of the candidate and patch. The reviewer’s recommendation comes from an agent. The decision belongs to the operator.
+Open a Human review card for a [supervised local task](preview.md#preview-a-local-task-with-your-own-acceptance-test) or a GitHub issue. For one specific attempt, use `factory board --project . --run factory.Example123 --lang en` with its real run ID. The card gives the recorded Git revision and SHA-256 digests of the candidate and patch. The reviewer’s recommendation comes from an agent. The decision belongs to the operator.
 
-1. In a trusted local project, open `.factory/<run>/report.txt` as plain text with execution disabled. Check the repository, issue, target branch, revision, selected files and tests. Verify the independent test against its recorded digest.
+1. In a trusted local project, open `.factory/<run>/report.txt` as plain text with execution disabled. Check the revision, selected files and tests. For an issue, check the repository, issue number and target branch. For a local task, match the ID and 12-character task digest on the card to the full proof from `factory task check`. Compare its `review_sha256` with `task_review_sha256` in the report. Verify the original independent test against `acceptance_sha256`.
 2. Read `change.patch` as text, compare `base/` and `candidate/` in a trusted viewer and check the patch digest with `shasum -a 256 .factory/<run>/change.patch`. Do not execute files to inspect them. The board does not inspect the patch or project snapshots. The confirmation checks both.
 3. Expand **Approve**, **Decline** or **Request changes**. Inspect the displayed command and run exactly one from that project’s root with your trusted Factory executable. The following illustrates its form.
 
@@ -281,9 +326,51 @@ factory decide --project . --run factory.Example123 --gate review \
 
 The confirmation binds the selected action, gate, run ID, local directory identity and report bytes. A copied directory requires a fresh review. The command checks the local base, tested snapshots, selected files, review gates and exact patch using the delivery checks. It creates a private `decision.txt` once with only the run ID, gate, action and digest. A second answer is refused. Reopen or refresh the board to see the local decision. Treat an invalid record as a stop and start a fresh run.
 
+For a local task, keep the original private `selection-<digest>.tsv` receipt, stages, usage record and report together in the project. Confirmation checks the receipt for this attempt against the report, including the recorded test digest. For a manual case, the original test remains with the operator. For a planned run, confirmation reopens the original plan, review and generated test and checks their digests, task version and file scope. It also checks the current project, task, HEAD and working files. Changed or ambiguous evidence blocks confirmation. Local approval creates no branch or commit and cannot authorise GitHub delivery.
+
 Viewing and confirming cost no provider calls, share no data and execute no project tests. The command relies on the operator's trusted local session. A digest alone cannot authenticate a person or protect against someone able to rewrite or remove local evidence. Protect `.factory/` and saved board pages.
 
-You can record a local decision on a verified proposal even if quality checks are unavailable. A human approval cannot replace the required Rust quality checks. Declining or requesting changes blocks delivery of this run. Start a new run for a revised proposal. Approval leaves the run in human review. Delivery still requires the separate reviewed report digest and explicit commit, push and draft PR flags below. That command checks the live issue and revision again and can send code and metadata to GitHub. An existing CLI-only workflow without a recorded decision keeps its original approvals. No local decision confirms publication or merge.
+Refresh the same run in Portuguese and English. **Decisões pendentes** and **Pending decisions** should drop from one to zero. The card now shows the choice and disappears when you select **Only what needs me**. Attempt history shows when the proposal was ready and when the operator answered. A new report records `proposal_ready_utc_ms`. A separate private `decision-time.tsv` binds the optional date to the choice, report and run directory. Missing or invalid dates appear as unavailable. Neither date grants permission. Never edit a report to add a date as this would invalidate its decision.
+
+You can record a local decision on a verified proposal even if quality checks are unavailable. A human approval cannot replace the required Rust quality checks. Declining or requesting changes blocks delivery of this run. Start a new run for a revised proposal. The original report keeps `state=review_required`. For a GitHub issue, delivery still requires the separate reviewed report digest and explicit commit, push and draft PR flags below. That command checks the live issue and revision again and can send code and metadata to GitHub. An existing CLI-only workflow without a recorded decision keeps its original approvals. No local decision confirms publication or merge.
+
+## Save a local proposal on a new branch
+
+The command below creates one local branch and one commit. It never switches branches, pushes, calls GitHub, starts workers, reruns tests or integrates the change. A configured origin is ignored. Use a trusted project with a clean index and working tree. Verify the repository's own Git name and email with `git config --local --get user.name` and `git config --local --get user.email`. Local delivery ignores global and system Git settings, disables hooks and refuses an unknown identity.
+
+### Walk through a project without an origin
+
+1. In a Node project with a first commit, [create and check task 81](#check-a-private-local-task). Prepare an independent `case.mjs` for the expected behaviour in `src/a.mjs`. Keep both the test and `.factory/` private.
+2. [Preview the local run and approve the selection](preview.md#preview-a-local-task-with-your-own-acceptance-test) only after reviewing scope, recipients and costs. The selection can call providers. Preview and delivery make no provider calls.
+3. For a proposal in `review_required`, [review its files and record the approval](#record-a-proposal-decision) with the exact `factory decide` command from the board. A worker recommendation alone cannot authorise this step. Retain the original receipt, evidence and decision. Rust also needs [passing quality evidence](#check-a-rust-proposal).
+4. Inspect the report and its digest. Replace the example run ID. Keep the approved digest separately.
+
+```sh
+run=factory.Example123
+cat ".factory/$run/report.txt"
+shasum -a 256 ".factory/$run/report.txt"
+```
+
+Only after separately authorising both a new local branch and a commit, supply that exact report digest.
+
+```sh
+factory deliver --project . --run "$run" --approve 'REPORT_SHA256' --local-branch --commit
+```
+
+Success prints `branch=feat/local-<first 12 report digest characters>` and `commit=<commit ID>`. This prefix comes from the approved **report**, distinct from the task prefix on the card. Git uses a private index from the reviewed revision. The commit only changes the reviewed existing source files. The current branch, user index and working files stay in place. Local reports cannot authorise the GitHub delivery command.
+
+### Inspect or recover a local delivery
+
+Keep `.factory/<run>/delivery.txt`. Its exclusive creation reserves the run before the commit. It records the branch and then the commit ID when available. A receipt alone cannot establish that Git created the branch. Even concurrent attempts and retries after branch removal cannot reuse the reservation. After interruption, let any running command finish and inspect the evidence before taking another action.
+
+```sh
+cat ".factory/$run/delivery.txt"
+branch='feat/local-REPLACE_WITH_12_CHARACTERS'
+git log -1 --format='%H %P %s' "refs/heads/$branch"
+git diff --no-ext-diff --no-textconv "refs/heads/$branch^" "refs/heads/$branch"
+```
+
+Compare the tip with the recorded commit, its single parent with `revision` in the report, and the diff with `change.patch` and `candidate/`. If all match, keep that branch for review. If the branch is absent but a commit ID is recorded, inspect it with `git show --no-ext-diff --no-textconv <commit-id>` before local recovery. An unreferenced commit may eventually be pruned by Git. If the receipt is incomplete or a branch differs, keep both untouched and ask the project owner to reconcile the evidence. Never remove the reservation to retry. New work requires a separately approved run. Publishing and integrating the branch are separate decisions.
 
 ## Deliver an approved issue run
 

@@ -1,9 +1,11 @@
 use super::super::{
     delivery,
-    evidence::{field, read_local, require, run_dir},
-    github, project,
+    evidence::{digest, field, read_local, require, run_dir},
+    local_task, project,
+    stages::clock::project_id,
 };
-use super::{project_dir, report};
+use super::{history::timestamp, project_dir, report};
+use crate::bootstrap::utc_ms;
 use std::{
     ffi::OsString,
     fs::OpenOptions,
@@ -15,8 +17,10 @@ use std::{
 
 const CHOICES: [&str; 3] = ["approve", "decline", "changes"];
 const FILE: &str = "decision.txt";
+const DATE: &str = "decision-time.tsv";
 
 pub(super) struct Review {
+    pub ready: Option<u64>,
     pub revision: String,
     pub candidate: String,
     pub patch: String,
@@ -25,12 +29,18 @@ pub(super) struct Review {
 
 pub(super) enum Response {
     Pending(Vec<(&'static str, String)>),
-    Recorded(&'static str),
+    Recorded(&'static str, Option<u64>),
     Invalid,
 }
 
 // A copied directory can have the same ID and report. Bind this local run as well.
 fn proof(root: &Path, id: &str, choice: &str, text: &str) -> io::Result<String> {
+    if local_task::marked(text) {
+        require(
+            field(text, "project_sha256")? == project_id(root)?,
+            "Projeto diferente",
+        )?;
+    }
     let dir = run_dir(root, id)?.symlink_metadata()?;
     let binding = format!("{} {} {id} review {choice}\n{text}", dir.dev(), dir.ino());
     project::sha256(binding.as_bytes())
@@ -60,14 +70,44 @@ pub(in super::super) fn recorded(
 
 pub(in super::super) fn allows_delivery(root: &Path, id: &str, text: &str) -> io::Result<()> {
     require(
+        !local_task::marked(text),
+        "Uma tarefa local não permite a entrega no GitHub.",
+    )?;
+    require(
         matches!(recorded(root, id, text)?, None | Some("approve")),
         "Entrega recusada pelo operador",
     )
 }
 
-fn response(root: &Path, id: &str, text: &str) -> io::Result<Response> {
-    if let Some(choice) = recorded(root, id, text)? {
-        return Ok(Response::Recorded(choice));
+fn date_line(root: &Path, id: &str, choice: &str, text: &str, ms: u64) -> io::Result<String> {
+    let token = proof(root, id, &format!("time {choice} {ms}"), text)?;
+    Ok(format!("v1\t{ms}\t{token}\n"))
+}
+
+fn decision_time(root: &Path, id: &str, choice: &str, text: &str) -> Option<u64> {
+    let (line, _) = read_local(root, id, DATE).ok()?;
+    let ms = timestamp(line.split('\t').nth(1)?)?;
+    (line == date_line(root, id, choice, text, ms).ok()?).then_some(ms)
+}
+
+fn response(
+    root: &Path,
+    id: &str,
+    text: &str,
+    verified: Option<&'static str>,
+) -> io::Result<Response> {
+    // Reuse the decision already checked for progress in this snapshot.
+    let choice = match verified {
+        None => recorded(root, id, text)?,
+        Some("missing") => None,
+        Some(choice) if CHOICES.contains(&choice) => Some(choice),
+        _ => return Ok(Response::Invalid),
+    };
+    if let Some(choice) = choice {
+        return Ok(Response::Recorded(
+            choice,
+            decision_time(root, id, choice, text),
+        ));
     }
     let mut options = Vec::new();
     for choice in CHOICES {
@@ -77,8 +117,8 @@ fn response(root: &Path, id: &str, text: &str) -> io::Result<Response> {
 }
 
 pub(in super::super) fn issue_revision(text: &str) -> Option<&str> {
-    github::slug(field(text, "repository").ok()?)?;
-    github::number(field(text, "issue").ok()?)?;
+    let (_, issue) = report::task_key(text, "");
+    issue?;
     let revision = field(text, "revision").ok()?;
     let branch = field(text, "branch").ok()?;
     (!branch.trim().is_empty()
@@ -88,25 +128,35 @@ pub(in super::super) fn issue_revision(text: &str) -> Option<&str> {
 }
 
 pub(in super::super) fn reviewed_revision(text: &str) -> Option<&str> {
-    let complete = [
-        "goal_sha256",
-        "base_sha256",
-        "candidate_sha256",
-        "patch_sha256",
-    ]
-    .iter()
-    .all(|key| report::digest(text, key))
+    let revision = if local_task::marked(text) {
+        local_task::identity(text)?;
+        field(text, "revision").ok()?
+    } else {
+        digest(text, "goal_sha256").ok()?;
+        issue_revision(text)?
+    };
+    let complete = ["base_sha256", "candidate_sha256", "patch_sha256"]
+        .iter()
+        .all(|key| report::digest(text, key))
         && text.lines().any(|line| line.starts_with("file=src/"))
         && !text.lines().any(|line| line.starts_with("task="));
-    issue_revision(text).filter(|_| complete)
+    complete.then_some(revision)
 }
 
-pub(super) fn review(root: &Path, id: &str, text: &str) -> Option<Review> {
+pub(super) fn review(
+    root: &Path,
+    id: &str,
+    text: &str,
+    verified: Option<&'static str>,
+) -> Option<Review> {
     Some(Review {
         revision: reviewed_revision(text)?.into(),
+        ready: field(text, "proposal_ready_utc_ms")
+            .ok()
+            .and_then(timestamp),
         candidate: field(text, "candidate_sha256").ok()?.into(),
         patch: field(text, "patch_sha256").ok()?.into(),
-        response: response(root, id, text).unwrap_or(Response::Invalid),
+        response: response(root, id, text, verified).unwrap_or(Response::Invalid),
     })
 }
 
@@ -120,6 +170,15 @@ fn confirm(root: &Path, id: &str, choice: &str, token: &str) -> io::Result<Strin
     Ok(text)
 }
 
+fn write_once(path: &Path, line: &str) -> io::Result<()> {
+    OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(line.as_bytes())
+}
+
 fn save(root: &Path, id: &str, choice: &str, token: &str) -> io::Result<()> {
     require(project_dir(root), "Projeto inválido")?;
     let dir = run_dir(root, id)?;
@@ -127,12 +186,14 @@ fn save(root: &Path, id: &str, choice: &str, token: &str) -> io::Result<()> {
     delivery::inspect(root, &dir, &text)?;
     require(report::pending(root, id)? == text, "Relatório alterado")?;
     let line = format!("{id} review {choice} {token}\n");
-    OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .mode(0o600)
-        .open(dir.join(FILE))?
-        .write_all(line.as_bytes())
+    write_once(&dir.join(FILE), &line)?;
+    // The existing decision is authoritative even if its optional date cannot be saved.
+    if let Some(ms) = utc_ms()
+        && let Ok(date) = date_line(root, id, choice, &text, ms)
+    {
+        let _ = write_once(&dir.join(DATE), &date);
+    }
+    Ok(())
 }
 
 pub(crate) fn decide(args: &[OsString]) -> ExitCode {

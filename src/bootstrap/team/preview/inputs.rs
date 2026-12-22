@@ -25,7 +25,7 @@ fn inputs(
     Ok(plan::Inputs {
         profile,
         base: profile.snapshot(root)?,
-        issue: issue(root, number, file)?,
+        task: plan::Task::Issue(issue(root, number, file)?),
     })
 }
 
@@ -39,8 +39,26 @@ fn participants(team: Config<'_>, stage: &str) -> io::Result<Vec<Member>> {
 
 fn local_plan(root: &Path, id: &str, file: Option<&Path>) -> io::Result<(qa::Record, qa::Plan)> {
     let record = qa::Record::open(root, id)?;
-    let plan = record.bind(inputs(root, record.profile, record.number()?, file)?)?;
+    let plan = if record.is_local() {
+        require(file.is_none(), "unexpected_issue")?;
+        record.local(root, id)?
+    } else {
+        record.bind(inputs(root, record.profile, record.number()?, file)?)?
+    };
     Ok((record, plan))
+}
+
+fn planning<'a>(cmd: &'a [OsString], file: Option<&Path>) -> io::Result<(&'a Path, Job<'a>)> {
+    let (root, profile, team, source) = plan::options(cmd).ok_or(Error::other("plan_options"))?;
+    let data = match source {
+        plan::Source::Issue(n) => inputs(root, profile, n, file)?,
+        plan::Source::Local(id) => {
+            require(file.is_none(), "unexpected_issue")?;
+            plan::Inputs::local(root, profile, id)?
+        }
+    };
+    scope::inventory(&data.base)?;
+    Ok((root, Job::Plan(data, participants(team, "plan")?)))
 }
 
 fn planned<'a>(
@@ -56,7 +74,7 @@ fn planned<'a>(
     } else {
         let test = record.test(approval)?;
         Job::Run(
-            plan.execution(root, team.members()?, test, approval)?,
+            plan.execution(root, team.members()?, test, approval, Some(id))?,
             Some(id),
             protected,
         )
@@ -82,18 +100,19 @@ fn manual<'a>(
 ) -> io::Result<(&'a Path, Job<'a>)> {
     let request = super::super::parse(cmd).ok_or(Error::other("run_options"))?;
     let root = request.root;
-    let resolved = match request.goal {
-        Goal::Text(text) => {
-            require(file.is_none(), "unexpected_issue")?;
-            (text.to_owned(), None)
-        }
-        Goal::Issue(n) => {
-            let item = issue(root, n, file)?;
+    let profile = request.profile;
+    let resolve = |goal: &Goal<'_>| match (goal, file) {
+        (Goal::Text(_), None) => goal.resolve(root),
+        (Goal::Local(id), None) => super::super::local_task::input(root, profile, id)
+            .map(|(goal, evidence)| (goal, Some(evidence))),
+        (Goal::Issue(n), _) => {
+            let item = issue(root, *n, file)?;
             let evidence = item.evidence()?;
-            (item.goal, Some(evidence))
+            Ok((item.goal, Some(evidence)))
         }
+        _ => Err(Error::other("unexpected_issue")),
     };
-    let run = request.prepare(|_| Ok(resolved), None, Profile::check)?;
+    let run = request.prepare(resolve, None, Profile::check)?;
     Ok((root, Job::Run(run, None, protected)))
 }
 
@@ -105,13 +124,7 @@ impl<'a> Job<'a> {
         protected: bool,
     ) -> io::Result<(&'a Path, Self)> {
         match stage {
-            "plan" => {
-                let (root, profile, team, n) =
-                    plan::options(cmd).ok_or(Error::other("plan_options"))?;
-                let data = inputs(root, profile, n, file)?;
-                scope::inventory(&data.base)?;
-                Ok((root, Self::Plan(data, participants(team, stage)?)))
-            }
+            "plan" => planning(cmd, file),
             "run" if !cmd.get(4).is_some_and(|s| s == "--plan") => manual(cmd, file, protected),
             "qa" | "run" => planned(stage, cmd, file, protected),
             _ => Err(Error::other("stage")),
@@ -130,6 +143,14 @@ impl<'a> Job<'a> {
             Self::Run(r, _, _) => r.profile,
         }
     }
+    pub(super) fn check_limit(&self, cap: usize) -> io::Result<()> {
+        let allowed = match self {
+            Self::Qa(q, ..) if matches!(q.inputs.task, plan::Task::Local { .. }) => cap == 1,
+            _ => self.members().len() <= cap,
+        };
+        require(allowed, "call_limit")
+    }
+
     pub(super) fn fingerprint(&self) -> io::Result<String> {
         match self {
             Self::Plan(i, _) => i.header(),

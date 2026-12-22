@@ -51,6 +51,34 @@ fn run_state<'a>(s: &'a Sample<'_>) -> io::Result<&'a str> {
     Ok(state)
 }
 
+fn receipt(root: &Path, entry: std::fs::DirEntry, trace: &str) -> Option<(String, String)> {
+    let name = entry.file_name();
+    let key = name
+        .to_str()?
+        .strip_prefix("selection-")?
+        .strip_suffix(".tsv")?;
+    let text = selection::record(root, key).ok()?;
+    (field(&text, "trace").ok()? == trace).then(|| (key.to_owned(), text))
+}
+
+// The original selection binds the acceptance digest and the run ID to the completed checks.
+pub(in super::super) fn selected_run(root: &Path, id: &str, report: &str) -> io::Result<()> {
+    let plan = super::super::local_task::plan_id(report)?.unwrap_or("-");
+    let trace = format!("v1\trun\t{id}\t{plan}");
+    let mut receipts = std::fs::read_dir(root.join(".factory"))?
+        .filter_map(Result::ok)
+        .filter_map(|entry| receipt(root, entry, &trace));
+    let (key, text) = receipts
+        .next()
+        .ok_or(io::Error::other("Seleção em falta"))?;
+    require(receipts.next().is_none(), "Seleção ambígua")?;
+    let sample = selection::read(root, &key, &text)?;
+    require(
+        sample.output == report && sample.stop == "-" && run_state(&sample)? == "review_required",
+        "Seleção inválida",
+    )
+}
+
 fn completed(s: &Sample<'_>, result: &mut ResultCheck) -> io::Result<()> {
     let text = &s.output;
     if s.stop != "-" {

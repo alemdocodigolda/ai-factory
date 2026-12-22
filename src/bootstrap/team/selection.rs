@@ -60,6 +60,7 @@ fn verify(root: &Path, job: &Job<'_>) -> io::Result<()> {
         Job::Qa(task, ..) => task.inputs.verify(root),
         Job::Run(run, ..) => match &run.evidence {
             None => Ok(()),
+            Some(text) if super::local_task::marked(text) => run.verify(root, &run.base),
             Some(text) => current_issue(root, text),
         },
     }
@@ -193,7 +194,9 @@ mod tests {
         let inputs = plan::Inputs {
             profile: Profile::Node,
             base: Default::default(),
-            issue: github::parse("a/b\nmain\nabc\n1\nTest", "a/b", "abc", 1).unwrap(),
+            task: plan::Task::Issue(
+                github::parse("a/b\nmain\nabc\n1\nTest", "a/b", "abc", 1).unwrap(),
+            ),
         };
         let mut members = scope::team(&roles::template("full").unwrap()).unwrap();
         members.truncate(2);

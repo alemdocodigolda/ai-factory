@@ -66,19 +66,19 @@ pub(super) fn slug(slug: &str) -> Option<&str> {
     (component(owner) && component(name)).then_some(slug)
 }
 
-fn checkout(root: &Path) -> io::Result<String> {
+pub(super) fn checkout(inspect: impl Fn(&[&str]) -> io::Result<String>) -> io::Result<String> {
     for args in [
         &["rev-parse", "--show-prefix"][..],
         &["status", "--porcelain", "--untracked-files=no"],
         &["ls-files", "--others", "--", "src", "tests"],
     ] {
-        if !git(root, args)?.is_empty() {
+        if !inspect(args)?.is_empty() {
             return Err(Error::other(
                 "Use a raiz do projeto sem alterações ou fontes locais adicionais",
             ));
         }
     }
-    git(root, &["rev-parse", "HEAD"])
+    inspect(&["rev-parse", "HEAD"])
 }
 
 fn fetch(root: &Path, slug: &str, number: i32) -> io::Result<String> {
@@ -123,7 +123,7 @@ pub(super) fn parse(data: &str, slug: &str, revision: &str, number: i32) -> io::
         return Err(Error::other("Branch inválida"));
     }
     let goal = text.trim().replace("\r\n", "\n");
-    if !(1..=2000).contains(&goal.len()) {
+    if !(1..=super::MAX_GOAL_BYTES).contains(&goal.len()) {
         return Err(Error::other(
             "Objetivo da issue fora do limite de 1 a 2000 bytes",
         ));
@@ -138,7 +138,7 @@ pub(super) fn parse(data: &str, slug: &str, revision: &str, number: i32) -> io::
 }
 
 pub(super) fn read(root: &Path, number: i32) -> io::Result<Issue> {
-    let revision = checkout(root)?;
+    let revision = checkout(|args| git(root, args))?;
     let url = git(root, &["remote", "get-url", "--all", "origin"])?;
     let slug = repository(&url).ok_or(Error::other("É necessário um origin de github.com"))?;
     parse(&fetch(root, slug, number)?, slug, &revision, number)

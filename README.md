@@ -79,8 +79,10 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 |---|---|
 | To do | A run is starting. No worker dispatch has been recorded yet. |
 | In progress | A team member or a single agent has started work. The unfinished report is recent. |
-| Needs you | A proposal needs human review, a run stopped or evidence is incomplete. |
-| Done | The original code already met the acceptance test. |
+| Needs you | The latest attempt needs a decision, stopped, or needs inspection. Only an eligible issue proposal with no recorded answer offers decision commands. |
+| Done / Decided or done | The original code already passed, or the operator approved, declined or requested changes on this attempt. None of these choices confirms a merge. |
+
+The three counters above the board add up to **Only what needs me**. A stale decision or a proposal that only supports manual review goes under **Check evidence**. Refresh after answering. A later proposal on the same issue needs its own decision. Open the card to check earlier choices and their UTC dates. Execution metrics keep the original run result.
 
 The latest dated attempt represents each repository and issue pair. Undated attempts follow in file modification order for compatibility. Their event date stays unknown. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
 
@@ -90,7 +92,7 @@ Expand **Histórico do projeto** or **Project history** to follow a plan through
 
 The board reads regular reports, optional decisions, stage traces, dated history and usage records up to 64 KiB each in local run and plan directories. To verify a plan link it also checks the local plan, review and acceptance file under the same limit. Select the actual project directory. Links at the project root, `.factory`, run or report are rejected. The board does not query GitHub, import a remote backlog, display raw prompts or read patches. The board shows [Rust quality results](docs/teams.md#check-a-rust-proposal) for supported team proposals. Missing or unsupported evidence never counts as a pass.
 
-For a team proposal linked to an issue, the review card shows the revision and the local files to compare. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
+For a team proposal from a local task or a GitHub issue, the review card shows the revision and the local files to compare. For example, `Local · 81 · e0032d7bc394` identifies local task 81 and the first 12 characters of its task digest. [Confirm one decision from the terminal](docs/teams.md#record-a-proposal-decision) to approve, decline or request changes. Viewing stays read-only and a decision cannot start delivery.
 
 ### Follow Factory progress
 
@@ -145,6 +147,8 @@ Run [`factory feedback --project . --improve`](docs/teams.md#prioritise-recurrin
 
 [Preview a stage](docs/preview.md) with `factory preview` before deciding which roles, models and call limits to approve.
 
+With a private Git task and an independent test, [preview and approve a local proposal](docs/preview.md#preview-a-local-task-with-your-own-acceptance-test) using `--accept`, `--file` and `--local-task`. Only the approved selection can start workers. After recording human approval, [save the proposal as one commit on a new local branch](docs/teams.md#save-a-local-proposal-on-a-new-branch) with `--local-branch --commit`. No origin or checkout switch is required.
+
 [`factory recommend model`](docs/reference-cases.md#recommend-a-model-for-one-workload) checks two matched sets against the requested role, stage, workload and team. Simulations show hypothetical choices only.
 
 ## Inspect the installed roles
@@ -174,11 +178,15 @@ Use the path to your built binary in place of `factory` if it is outside PATH. T
 
 ## Give the team a task
 
+[Check a private local task](docs/teams.md#check-a-private-local-task) with `factory task check --project . --profile node --local-task 81`. This offline check binds the task to your checkout and HEAD. It needs no GitHub origin and starts no workers.
+
+[Plan a local task](docs/teams.md#plan-a-local-task) with Product and Architecture. Review the [offline preview](docs/preview.md#preview-a-local-plan) before approving any provider calls. After reviewing the private plan you can [preview one QA call](docs/preview.md#preview-qa-for-a-local-plan) and request a test for inspection. After reviewing both files, [preview the local run](docs/preview.md#run-a-reviewed-local-plan) and approve the exact selection separately.
+
 To start with an issue and no file selection, [prepare a plan](docs/teams.md#plan-an-issue) with Product and Architecture. This step shares eligible paths with Architecture and keeps source contents local.
 
-After you inspect the plan, [ask QA for an independent test](docs/teams.md#review-a-plan-and-test). `factory qa` needs the plan digest before it shares the proposed sources. Inspect the generated test, then use `factory run --plan` with the separate review digest to test the base and request a change. The manual `--accept` workflow remains available.
+After you inspect the plan, [ask QA for an independent test](docs/teams.md#review-a-plan-and-test). `factory qa` needs the plan digest before it shares the proposed sources. Inspect the generated test. For a GitHub issue plan, use `factory run --plan` with the separate review digest to test the base and request a change. The manual `--accept` workflow remains available.
 
-You can also [verify individual criteria](docs/teams.md#verify-the-acceptance-criteria) with `factory qa verify`. It compares a reviewed reference and known faulty variants in isolated copies without contacting AI providers.
+For GitHub plans you can also [verify individual criteria](docs/teams.md#verify-the-acceptance-criteria) with `factory qa verify`. It compares a reviewed reference and known faulty variants in isolated copies without contacting AI providers.
 
 For a GitHub.com project, you can replace the final goal with `--issue 42` to use the title and description of an open issue. Review the [GitHub run requirements](docs/teams.md#start-from-a-github-issue) before sharing content with providers. After inspecting a successful issue run, an operator can [publish the approved patch as a draft PR](docs/teams.md#deliver-an-approved-issue-run) with a separate `factory deliver` command.
 

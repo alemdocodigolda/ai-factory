@@ -68,7 +68,10 @@ impl Member {
 }
 
 pub(super) fn approved_note(answer: &str) -> Option<&str> {
-    let note = answer.strip_prefix("APPROVE\n")?;
+    plain_note(answer.strip_prefix("APPROVE\n")?)
+}
+
+pub(super) fn plain_note(note: &str) -> Option<&str> {
     if note.trim().is_empty() || note.len() > 1000 || note.chars().any(char::is_control) {
         return None;
     }

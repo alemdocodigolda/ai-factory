@@ -1,9 +1,11 @@
+mod local;
+
 use super::super::{Files, process::Temp};
 use super::{
     Profile,
     evidence::{digest, field, profile, require, run_dir},
     github::{self, Issue, git, invoke},
-    project, review, scope,
+    local_task, project, review, scope,
 };
 use std::{
     ffi::OsString,
@@ -13,37 +15,27 @@ use std::{
 };
 
 pub fn deliver(args: &[OsString]) -> ExitCode {
-    let [
-        project,
-        root,
-        run,
-        name,
-        approve,
-        digest,
-        commit,
-        push,
-        draft,
-    ] = args
-    else {
+    let [project, root, run, name, approve, digest, permissions @ ..] = args else {
         return ExitCode::from(2);
     };
-    if [project, run, approve, commit, push, draft].map(|s| s.to_str().unwrap_or_default())
-        != [
-            "--project",
-            "--run",
-            "--approve",
-            "--commit",
-            "--push",
-            "--draft-pr",
-        ]
+    if [project, run, approve].map(|s| s.to_str().unwrap_or_default())
+        != ["--project", "--run", "--approve"]
     {
         return ExitCode::from(2);
     }
+    let root = Path::new(root).components().as_path();
     let id = name.to_str().unwrap_or_default();
     let approval = digest.to_str().unwrap_or_default();
-    match publish(Path::new(root), id, approval) {
-        Ok(url) => {
-            println!("{url}");
+    let result = if permissions == ["--local-branch", "--commit"] {
+        local::save(root, id, approval)
+    } else if permissions == ["--commit", "--push", "--draft-pr"] {
+        publish(root, id, approval)
+    } else {
+        return ExitCode::from(2);
+    };
+    match result {
+        Ok(result) => {
+            println!("{result}");
             ExitCode::SUCCESS
         }
         Err(err) => {
@@ -210,8 +202,25 @@ fn proposal(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
     inspect(root, dir, report)
 }
 
+fn verify_local(root: &Path, dir: &Path, report: &str, profile: Profile) -> io::Result<()> {
+    let task = local_task::identity(report).ok_or(Error::other("Tarefa local inválida"))?;
+    let id = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(Error::other("Execução inválida"))?;
+    super::board::efficiency::selected_run(root, id, report)?;
+    if let Some(plan) = local_task::plan_id(report)? {
+        super::feedback::verify_plan(root, plan, report)?;
+    }
+    verify_evidence(&local_task::input(root, profile, task)?.1, report)
+}
+
 pub(super) fn inspect(root: &Path, dir: &Path, report: &str) -> io::Result<Proposal> {
-    let (base, candidate) = snapshots(root, dir, report, gates(report)?)?;
+    let profile = gates(report)?;
+    if local_task::marked(report) {
+        verify_local(root, dir, report, profile)?;
+    }
+    let (base, candidate) = snapshots(root, dir, report, profile)?;
     let changed = changes(&base, &candidate, report)?;
     let patch = verified_patch(dir, report, &base, &candidate)?;
     Ok(Proposal {
@@ -221,14 +230,14 @@ pub(super) fn inspect(root: &Path, dir: &Path, report: &str) -> io::Result<Propo
     })
 }
 
-fn verify_issue(issue: &Issue, report: &str) -> io::Result<()> {
-    for line in issue.evidence()?.lines() {
+fn verify_evidence(evidence: &str, report: &str) -> io::Result<()> {
+    for line in evidence.lines() {
         let (key, value) = line
             .split_once('=')
             .ok_or(Error::other("Evidência inválida"))?;
         require(
             field(report, key)? == value,
-            "A issue ou a revisão de destino mudou",
+            "A tarefa ou a revisão de destino mudou",
         )?;
     }
     Ok(())
@@ -238,7 +247,7 @@ fn destination(root: &Path, report: &str) -> io::Result<Issue> {
     let number =
         github::number(field(report, "issue")?).ok_or(Error::other("Número de issue inválido"))?;
     let issue = github::read(root, number)?;
-    verify_issue(&issue, report)?;
+    verify_evidence(&issue.evidence()?, report)?;
     let push = git(root, &["remote", "get-url", "--push", "--all", "origin"])?;
     require(
         github::repository(&push).is_some_and(|s| s.eq_ignore_ascii_case(&issue.repo)),
@@ -247,19 +256,23 @@ fn destination(root: &Path, report: &str) -> io::Result<Issue> {
     Ok(issue)
 }
 
-fn commit(root: &Path, issue: &Issue, proposal: &Proposal) -> io::Result<String> {
+fn commit(
+    revision: &str,
+    message: &str,
+    proposal: &Proposal,
+    git: impl Fn() -> Command,
+) -> io::Result<String> {
     // Use a private index. Neither the user's staging area nor their branch moves.
     let temp = Temp::new()?;
     let index = |args: &[&str], input: &[u8]| {
         invoke(
-            Command::new("git")
-                .current_dir(root)
+            git()
                 .env("GIT_INDEX_FILE", temp.path.join("index"))
                 .args(args),
             input,
         )
     };
-    index(&["read-tree", &issue.revision], b"")?;
+    index(&["read-tree", revision], b"")?;
     index(
         &["apply", "--cached", "--whitespace=nowarn", "-"],
         proposal.patch.as_bytes(),
@@ -275,10 +288,7 @@ fn commit(root: &Path, issue: &Issue, proposal: &Proposal) -> io::Result<String>
         )?;
     }
     let tree = index(&["write-tree"], b"")?;
-    index(
-        &["commit-tree", &tree, "-p", &issue.revision],
-        format!("feat: apply reviewed proposal for #{}\n", issue.number).as_bytes(),
-    )
+    index(&["commit-tree", &tree, "-p", revision], message.as_bytes())
 }
 
 fn send(root: &Path, issue: &Issue, branch: &str, sha: &str) -> io::Result<()> {
@@ -367,7 +377,16 @@ fn publish(root: &Path, id: &str, approval: &str) -> io::Result<String> {
     let proposal = proposal(root, &dir, &report)?;
     let issue = destination(root, &report)?;
     let branch = format!("feat/{}-factory-{}", issue.number, &approval[..12]);
-    let sha = commit(root, &issue, &proposal)?;
+    let sha = commit(
+        &issue.revision,
+        &format!("feat: apply reviewed proposal for #{}\n", issue.number),
+        &proposal,
+        || {
+            let mut git = Command::new("git");
+            git.current_dir(root);
+            git
+        },
+    )?;
     send(root, &issue, &branch, &sha)?;
     draft(root, &issue, &branch, &report)
 }
