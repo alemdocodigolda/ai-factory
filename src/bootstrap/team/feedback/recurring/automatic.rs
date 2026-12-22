@@ -139,9 +139,13 @@ fn row(root: &Path, run: &str, text: &str, modified: SystemTime) -> io::Result<(
     } = outcome(root, run, text, modified)?;
     let (stage, reason) = stop.map_or(("-", "-"), |s| (s.stage, s.reason.code()));
     let task = sha256(task.as_bytes())?;
-    let row = format!(
+    let mut row = format!(
         "run={run} task={task} profile={profile} signal={signal} stage={stage} reason={reason} human={human}"
     );
+    if let Some(fields) = history::local_fields(text) {
+        row.push(' ');
+        row.push_str(&fields.join(" "));
+    }
     Ok((task, row))
 }
 

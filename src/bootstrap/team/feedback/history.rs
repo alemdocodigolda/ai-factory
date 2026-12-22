@@ -48,6 +48,14 @@ fn checks(text: &str, rows: &mut Vec<String>) {
     }
 }
 
+pub(super) fn local_fields(text: &str) -> Option<[String; 2]> {
+    let (id, version) = local_task::version(text)?;
+    Some([
+        format!("local_task=local:{id}"),
+        format!("task_version={version}"),
+    ])
+}
+
 fn identity(text: &str, rows: &mut Vec<String>) -> io::Result<()> {
     let repo = field(text, "repository").ok().and_then(github::slug);
     let issue = field(text, "issue").ok().and_then(github::number);
@@ -60,10 +68,13 @@ fn identity(text: &str, rows: &mut Vec<String>) -> io::Result<()> {
     } else {
         rows.push("issue=missing".into());
     }
-    rows.push(format!(
-        "revision={}",
+    let revision = if let Some(local) = local_fields(text) {
+        rows.extend(local);
+        field(text, "revision")?
+    } else {
         board::issue_revision(text).unwrap_or(MISSING)
-    ));
+    };
+    rows.push(format!("revision={revision}"));
     let files = paths(text);
     rows.push(format!(
         "scope_sha256={}",

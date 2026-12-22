@@ -60,7 +60,10 @@ fn recent(runs: &mut [Verified<'_>], t: Label) -> String {
         .iter()
         .take(8)
         .map(|(r, o)| {
-            let name = r.issue.map_or_else(|| r.id.clone(), |n| format!("#{n}"));
+            let name = r.issue.map_or_else(
+                || r.local.clone().unwrap_or_else(|| r.id.clone()),
+                |n| format!("#{n}"),
+            );
             let (tone, label) = result(o, t);
             format!(r#"<li class="{tone}"><b>{name}</b><span>{label}</span></li>"#)
         })
