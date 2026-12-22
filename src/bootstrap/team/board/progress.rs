@@ -32,16 +32,17 @@ fn signal(value: &str, t: Label) -> (&'static str, &'static str) {
         ),
         "refused" => ("hold", t("Recusa de controlo", "Control refusal")),
         "already_satisfied" => ("good", t("Objetivo já cumprido", "Already satisfied")),
-        "review_required" => ("review", t("Aguarda decisão", "Awaiting decision")),
+        "review_required" => ("review", t("Proposta pronta", "Proposal ready")),
         _ => ("stop", t("Outra falha", "Other failure")),
     }
 }
 
-pub(super) fn history(run: &Attempt, t: Label) -> String {
+pub(super) fn history(run: &Attempt, t: Label, events: String) -> String {
     let Some(o) = &run.outcome else {
-        return String::new();
+        return events;
     };
     let (tone, label) = result(o, t);
+    let label = if events.is_empty() { label } else { &events };
     format!(
         r#"<span class="outcome {tone}" data-signal="{}" data-human="{}">{label}</span>"#,
         o.signal, o.human

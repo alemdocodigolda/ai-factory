@@ -631,6 +631,8 @@ fn board_counts_verified_retries_and_excludes_copied_decisions() {
     let single = p.board(&["--run", ID, "--lang", "en"]);
     assert!(single.contains(r#"data-signal="review_required""#));
     assert!(single.contains(r#"data-human="changes""#));
+    assert!(single.contains("Changes requested · Date unavailable"));
+    assert!(!single.contains("Operator requested changes"));
     assert!(!single.contains(r#"class="evolution""#));
     assert!(!single.contains("data-action="));
 

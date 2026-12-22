@@ -79,8 +79,10 @@ Without `--watch`, the command prints a self-contained HTML snapshot. To select 
 |---|---|
 | To do | A run is starting. No worker dispatch has been recorded yet. |
 | In progress | A team member or a single agent has started work. The unfinished report is recent. |
-| Needs you | A proposal needs human review, a run stopped or evidence is incomplete. |
-| Done | The original code already met the acceptance test. |
+| Needs you | The latest attempt needs a decision, stopped, or needs inspection. Only an eligible issue proposal with no recorded answer offers decision commands. |
+| Done / Decided or done | The original code already passed, or the operator approved, declined or requested changes on this attempt. None of these choices confirms a merge. |
+
+The three counters above the board add up to **Only what needs me**. A stale decision or a proposal that only supports manual review goes under **Check evidence**. Refresh after answering. A later proposal on the same issue needs its own decision. Open the card to check earlier choices and their UTC dates. Execution metrics keep the original run result.
 
 The latest dated attempt represents each repository and issue pair. Undated attempts follow in file modification order for compatibility. Their event date stays unknown. Repository names are case-insensitive. Runs without a valid pair stay separate. An unfinished report becomes uncertain after five minutes without an update. A report can be older than a merge or another human decision. Use the existing approval workflow for any decision.
 

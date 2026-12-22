@@ -20,7 +20,7 @@ use std::{
     io::{self, Error, Write},
     path::Path,
     process::ExitCode,
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use task::Task;
 pub use team::board::board;
@@ -169,11 +169,25 @@ fn run(root: &Path, job: Job, propose: Propose, check: Check) -> io::Result<()> 
     outcome(&mut report, started, result)
 }
 
+fn utc_ms() -> Option<u64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_millis()
+        .try_into()
+        .ok()
+}
+
 fn outcome(report: &mut fs::File, started: Instant, result: io::Result<&str>) -> io::Result<()> {
     let (state, signal) = match &result {
         Ok(state) => (*state, *state),
         Err(error) => ("failed", stops::failure_signal(error)),
     };
+    if state == "review_required"
+        && let Some(ms) = utc_ms()
+    {
+        writeln!(report, "proposal_ready_utc_ms={ms}")?;
+    }
     writeln!(report, "elapsed_ms={}", started.elapsed().as_millis())?;
     writeln!(report, "automatic_feedback={signal}\nstate={state}")?;
     println!("{}", result?);

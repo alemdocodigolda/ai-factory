@@ -251,6 +251,8 @@ fn invalid_history_never_dates_a_run_or_discards_valid_work() {
         valid.replace(&f.project, &"f".repeat(64)),
         valid.replace(&f.task, &"e".repeat(64)),
         valid.replace("\n25\t", "\n24\t"),
+        valid.replace("\n26\t", "\n25\t"),
+        valid.replace("\n26\t", "\n23\t"),
         format!("{valid}PRIVATE_MARKER\n"),
     ] {
         fs::write(&path, bad).unwrap();

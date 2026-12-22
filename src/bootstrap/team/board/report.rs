@@ -289,12 +289,15 @@ fn attempt(root: &Path, id: &str, metrics: &mut super::metrics::Summary) -> (Str
             .map(Acceptance::Proposal),
         (_, None) => base_result(&text).map(Acceptance::Base),
     };
+    let outcome = recurring::outcome(root, id, &text, modified).ok();
     let review = match state {
-        State::Review => super::decision::review(root, id, &text),
+        State::Review => {
+            super::decision::review(root, id, &text, outcome.as_ref().map(|o| o.human))
+        }
         _ => None,
     };
     let item = Attempt {
-        outcome: recurring::outcome(root, id, &text, modified).ok(),
+        outcome,
         quality: checks(&text, profile),
         review,
         id: id.into(),
