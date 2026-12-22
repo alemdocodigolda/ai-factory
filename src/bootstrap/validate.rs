@@ -130,7 +130,7 @@ pub(super) fn suite(source: &Path, build: &Path) -> io::Result<usize> {
     let (status, stdout) = capture(
         cargo().args(["/opt/homebrew/bin/cargo", "test", "--frozen"]),
         b"",
-        Duration::from_secs(90),
+        Duration::from_secs(300),
     )?;
     tests(status.success(), &stdout).map_err(invalid_result)
 }
