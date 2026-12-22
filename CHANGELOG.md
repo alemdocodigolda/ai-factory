@@ -14,6 +14,8 @@
 
 - Added Factory progress to the local project board in Portuguese and English. It shows verified outcomes, extra attempts, requests for changes, refusals and ranked improvement proposals. Single-run views keep project totals private.
 
+- Fixed Node checks with current Homebrew Node. The check sandbox denies its global OpenSSL file, which stopped Node before any test ran.
+
 - Team and single-agent runs now record one automatic outcome in the local report. Use `factory feedback --project <dir> --automatic` to review check failures, requests for changes, refusals, human decisions and extra attempts. Verified pilot check failures also appear in recurring feedback.
 
 - Added `factory feedback --project <dir> --improve` to rank recurring problems and suggest changes. Optional `factory compare --guidance … --track` records the first verified QA gain privately and checks new comparisons against it. A regression or unverifiable reference blocks a new approval for that comparison.

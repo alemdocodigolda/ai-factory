@@ -176,6 +176,8 @@ fn node(
         .ok_or(Error::other("Node indisponível"))?
         .canonicalize()?;
     let mut command = validate::with_runtime(source, build, &runtime);
+    // Homebrew Node reads a global OpenSSL file that the sandbox denies.
+    command.env("OPENSSL_CONF", "/dev/null");
     command.arg(runtime).args(["--test", "--test-reporter=tap"]);
     command.arg(pattern);
     capture(&mut command, b"", Duration::from_secs(90))
