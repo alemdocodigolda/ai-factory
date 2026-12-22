@@ -208,6 +208,11 @@ fn summary(text: &str) -> String {
             "review_required" | "already_satisfied" => return state.to_owned(),
             "failed" => {
                 if let Some(stop) = recorded(text) {
+                    if stop.stage == "base" {
+                        return format!(
+                            "{stop}\nPT O projeto original falhou antes de qualquer alteração. Nenhum agente foi chamado. | EN The original project failed before any change. No agent was called."
+                        );
+                    }
                     return stop.to_string();
                 }
             }

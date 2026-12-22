@@ -695,6 +695,23 @@ fn explains_only_an_explicit_failure_without_guessing_from_dispatch() {
     )
     .unwrap();
     assert!(explain().starts_with("reviewer review_refused"));
+    let note = "PT O projeto original falhou antes de qualquer alteração. Nenhum agente foi chamado. | EN The original project failed before any change. No agent was called.\n";
+    for (stage, reason, lines) in [
+        ("base", "checks_failed", 2),
+        ("base", "timeout", 2),
+        ("candidate", "checks_failed", 1),
+        ("engineer", "timeout", 1),
+    ] {
+        fs::write(
+            &path,
+            format!("stop_stage={stage}\nstop_reason={reason}\nstate=failed\n"),
+        )
+        .unwrap();
+        let text = explain();
+        assert!(text.starts_with(&format!("{stage} {reason} | ")), "{text}");
+        assert_eq!(text.lines().count(), lines, "{text}");
+        assert_eq!(text.ends_with(note), lines == 2, "{text}");
+    }
     assert_eq!(read(p.0.join("calls")), "codex\nclaude\n");
 }
 
