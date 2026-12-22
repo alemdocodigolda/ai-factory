@@ -345,6 +345,9 @@ fn planned_local_proposals_retain_reviewed_evidence_and_require_a_separate_decis
         );
         let html = result(p.cli().args(["board", "--project", "."]), 0);
         let id = run.file_name().unwrap().to_str().unwrap();
+        assert!(
+            html.contains("data-selected-qa=\"") && !html.contains("data-selected-qa=\"unknown\"")
+        );
         let prefix =
             format!("decide --project . --run {id} --gate review --choice approve --confirm ");
         let token = &html.split_once(&prefix).unwrap().1[..64];

@@ -674,3 +674,6 @@ fn feedback_rejects_mixed_local_task_origins() {
     fs::write(p.report(), local).unwrap();
     includes(&p.history(ID, &p.submit()), &["issue=missing"]);
 }
+
+#[path = "history/local.rs"]
+mod local;
