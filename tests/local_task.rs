@@ -33,7 +33,12 @@ fn result(cmd: &mut Command, code: i32) -> String {
 
 impl Repo {
     fn new() -> Self {
-        let path = result(Command::new("/usr/bin/mktemp").arg("-d"), 0);
+        let path = result(
+            Command::new("/usr/bin/mktemp")
+                .arg("-d")
+                .arg(std::env::temp_dir().join("local-task.XXXXXXXX")),
+            0,
+        );
         let repo = Self(fs::canonicalize(path.trim()).unwrap());
         for dir in ["src", "tests", "bin", ".factory/tasks"] {
             fs::create_dir_all(repo.0.join(dir)).unwrap();
@@ -66,20 +71,20 @@ esac
     }
 
     fn git(&self, args: &[&str]) -> String {
-        result(
-            Command::new("/usr/bin/git")
-                .current_dir(&self.0)
-                .env_clear()
-                .env("HOME", &self.0)
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_AUTHOR_DATE", "2024-01-01T00:00:00Z")
-                .env("GIT_COMMITTER_DATE", "2024-01-01T00:00:00Z")
-                .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
-                .args(args),
-            0,
-        )
-        .trim_end()
-        .into()
+        // The macOS git shim may warn about its cache on stderr inside the sandbox.
+        let out = Command::new("/usr/bin/git")
+            .current_dir(&self.0)
+            .env_clear()
+            .env("HOME", &self.0)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_DATE", "2024-01-01T00:00:00Z")
+            .env("GIT_COMMITTER_DATE", "2024-01-01T00:00:00Z")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap().trim_end().into()
     }
 
     fn committed() -> Self {

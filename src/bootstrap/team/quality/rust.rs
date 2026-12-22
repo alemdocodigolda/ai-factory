@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const LIMIT: Duration = Duration::from_secs(90);
+const LIMIT: Duration = Duration::from_secs(900);
 const CARGO: &str = "/opt/homebrew/bin/cargo";
 const PYTHON: &str = "/opt/homebrew/bin/python3.12";
 

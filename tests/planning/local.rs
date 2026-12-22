@@ -20,16 +20,18 @@ const PLAN: [&str; 8] = [
 ];
 
 fn git(p: &Project, args: &[&str]) -> String {
-    result(
-        Command::new("/usr/bin/git")
-            .current_dir(&p.0)
-            .env_clear()
-            .env("HOME", &p.0)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
-            .args(args),
-        0,
-    )
+    // The macOS git shim may warn about its cache on stderr inside the sandbox.
+    let out = Command::new("/usr/bin/git")
+        .current_dir(&p.0)
+        .env_clear()
+        .env("HOME", &p.0)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.test"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
 }
 
 fn repo() -> Project {
