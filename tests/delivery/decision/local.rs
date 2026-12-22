@@ -251,3 +251,6 @@ fn copied_projects_mixed_origins_and_ambiguous_receipts_cannot_grant_approval() 
     p.decide(&approve, 1);
     assert!(!dir.join("decision.txt").exists());
 }
+
+#[path = "local/delivery.rs"]
+mod delivery;

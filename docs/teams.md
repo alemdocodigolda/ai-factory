@@ -332,6 +332,44 @@ Viewing and confirming cost no provider calls, share no data and execute no proj
 
 You can record a local decision on a verified proposal even if quality checks are unavailable. A human approval cannot replace the required Rust quality checks. Declining or requesting changes blocks delivery of this run. Start a new run for a revised proposal. Approval leaves the run in human review. For a GitHub issue, delivery still requires the separate reviewed report digest and explicit commit, push and draft PR flags below. That command checks the live issue and revision again and can send code and metadata to GitHub. An existing CLI-only workflow without a recorded decision keeps its original approvals. No local decision confirms publication or merge.
 
+## Save a local proposal on a new branch
+
+The command below creates one local branch and one commit. It never switches branches, pushes, calls GitHub, starts workers, reruns tests or integrates the change. A configured origin is ignored. Use a trusted project with a clean index and working tree. Verify the repository's own Git name and email with `git config --local --get user.name` and `git config --local --get user.email`. Local delivery ignores global and system Git settings, disables hooks and refuses an unknown identity.
+
+### Walk through a project without an origin
+
+1. In a Node project with a first commit, [create and check task 81](#check-a-private-local-task). Prepare an independent `case.mjs` for the expected behaviour in `src/a.mjs`. Keep both the test and `.factory/` private.
+2. [Preview the local run and approve the selection](preview.md#preview-a-local-task-with-your-own-acceptance-test) only after reviewing scope, recipients and costs. The selection can call providers. Preview and delivery make no provider calls.
+3. For a proposal in `review_required`, [review its files and record the approval](#record-a-proposal-decision) with the exact `factory decide` command from the board. A worker recommendation alone cannot authorise this step. Retain the original receipt, evidence and decision. Rust also needs [passing quality evidence](#check-a-rust-proposal).
+4. Inspect the report and its digest. Replace the example run ID. Keep the approved digest separately.
+
+```sh
+run=factory.Example123
+cat ".factory/$run/report.txt"
+shasum -a 256 ".factory/$run/report.txt"
+```
+
+Only after separately authorising both a new local branch and a commit, supply that exact report digest.
+
+```sh
+factory deliver --project . --run "$run" --approve 'REPORT_SHA256' --local-branch --commit
+```
+
+Success prints `branch=feat/local-<first 12 report digest characters>` and `commit=<commit ID>`. This prefix comes from the approved **report**, distinct from the task prefix on the card. Git uses a private index from the reviewed revision. The commit only changes the reviewed existing source files. The current branch, user index and working files stay in place. Local reports cannot authorise the GitHub delivery command.
+
+### Inspect or recover a local delivery
+
+Keep `.factory/<run>/delivery.txt`. Its exclusive creation reserves the run before the commit. It records the branch and then the commit ID when available. A receipt alone cannot establish that Git created the branch. Even concurrent attempts and retries after branch removal cannot reuse the reservation. After interruption, let any running command finish and inspect the evidence before taking another action.
+
+```sh
+cat ".factory/$run/delivery.txt"
+branch='feat/local-REPLACE_WITH_12_CHARACTERS'
+git log -1 --format='%H %P %s' "refs/heads/$branch"
+git diff --no-ext-diff --no-textconv "refs/heads/$branch^" "refs/heads/$branch"
+```
+
+Compare the tip with the recorded commit, its single parent with `revision` in the report, and the diff with `change.patch` and `candidate/`. If all match, keep that branch for review. If the branch is absent but a commit ID is recorded, inspect it with `git show --no-ext-diff --no-textconv <commit-id>` before local recovery. An unreferenced commit may eventually be pruned by Git. If the receipt is incomplete or a branch differs, keep both untouched and ask the project owner to reconcile the evidence. Never remove the reservation to retry. New work requires a separately approved run. Publishing and integrating the branch are separate decisions.
+
 ## Deliver an approved issue run
 
 Only an issue run ending in `review_required` is eligible. A role's approval does not grant Git or GitHub permissions. Keep `.factory/` private. Use a trusted local machine, repository, Git configuration, hooks and executables. The checks detect drift in reviewed data. A local user who can forge artifacts and supply a new approval can bypass that trust boundary.

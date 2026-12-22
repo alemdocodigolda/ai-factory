@@ -145,7 +145,7 @@ Run [`factory feedback --project . --improve`](docs/teams.md#prioritise-recurrin
 
 [Preview a stage](docs/preview.md) with `factory preview` before deciding which roles, models and call limits to approve.
 
-With a private Git task and an independent test, [preview and approve a local proposal](docs/preview.md#preview-a-local-task-with-your-own-acceptance-test) using `--accept`, `--file` and `--local-task`. Only the approved selection can start workers.
+With a private Git task and an independent test, [preview and approve a local proposal](docs/preview.md#preview-a-local-task-with-your-own-acceptance-test) using `--accept`, `--file` and `--local-task`. Only the approved selection can start workers. After recording human approval, [save the proposal as one commit on a new local branch](docs/teams.md#save-a-local-proposal-on-a-new-branch) with `--local-branch --commit`. No origin or checkout switch is required.
 
 [`factory recommend model`](docs/reference-cases.md#recommend-a-model-for-one-workload) checks two matched sets against the requested role, stage, workload and team. Simulations show hypothetical choices only.
 
