@@ -672,7 +672,7 @@ For two reviewable proposals with passing checks and comparable quality, `observ
 
 ## Explain a stop
 
-After an interrupted team command, inspect its short PT and EN explanation. To read a saved run use `factory explain --project . --run <id>`. It reads only the selected local report. This read-only command exits 0 for a readable report, 1 for an unreadable one and 2 for invalid arguments. It cannot retry work or approve anything.
+After an interrupted team command, inspect its short PT and EN explanation. To read a saved run use `factory explain --project . --run <id>`. It reads only the selected local report. This read-only command exits 0 for a readable report, 1 for an unreadable one and 2 for invalid arguments. It cannot retry work or approve anything. When the stop stage is `base`, a second line says that the original project failed before any change and that no agent was called.
 
 | Code | Evidence |
 |---|---|

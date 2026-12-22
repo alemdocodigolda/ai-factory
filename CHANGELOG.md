@@ -18,6 +18,8 @@
 
 - Added `factory feedback --project <dir> --improve` to rank recurring problems and suggest changes. Optional `factory compare --guidance … --track` records the first verified QA gain privately and checks new comparisons against it. A regression or unverifiable reference blocks a new approval for that comparison.
 
+- `factory explain` now says when the original project failed before any change and no agent was called.
+
 - Added `factory replay --all` to check the full offline catalogue, report worker and control results separately and identify the first case to investigate when a change fails verification.
 
 - Added `factory align` to review and save project decisions locally. Supervised previews and selections can opt in with `--alignment` to constrain destinations and security review and include approved guidance.
