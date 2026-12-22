@@ -112,6 +112,84 @@ fn denies_non_sources_links_and_inline_tests() {
     assert!(Profile::Node.snapshot(&root).is_err());
 }
 
+const CODE: &str = "fn two() -> u8 {\n    2\n}\n";
+const HIDDEN: &str = "\n#[cfg(test)]\nmod tests;\n\n#[cfg(test)]\nmod more_tests {\n    #[test]\n    fn two() {}\n}\n";
+
+fn embedded(text: &str) -> Files {
+    Files::from([("src/unit.rs".into(), text.into())])
+}
+
+#[test]
+fn hides_trailing_test_modules_and_restores_them_unchanged() {
+    let base = embedded(&format!("{CODE}{HIDDEN}"));
+    let selected = scope::select(&base, &["src/unit.rs"]).unwrap();
+    assert_eq!(selected, embedded(CODE));
+    assert_eq!(scope::inventory(&base).unwrap(), "src/unit.rs");
+    let context = scope::context(&selected);
+    assert_eq!(context, format!("FILE src/unit.rs\n{CODE}END FILE\n"));
+    let task = scope::task_context(&base, &selected);
+    assert!(task.starts_with(&context) && task.contains("Test modules are omitted."));
+    assert_eq!(scope::task_context(&selected, &selected), context);
+    let answer = context.trim_end();
+    assert!(scope::candidate(&base, &selected, answer).is_err());
+    let changed = scope::candidate(&base, &selected, &answer.replace('2', "1 + 1")).unwrap();
+    let expected = format!("{}{HIDDEN}", CODE.replace('2', "1 + 1"));
+    assert_eq!(changed, embedded(&expected));
+    let long = embedded(&format!(
+        "{CODE}\n#[cfg(test)]\nmod tests {{\n{}}}\n",
+        "    // x\n".repeat(5000)
+    ));
+    assert_eq!(scope::select(&long, &["src/unit.rs"]).unwrap(), selected);
+}
+
+#[test]
+fn refuses_tests_that_cannot_be_separated() {
+    for text in [
+        HIDDEN.into(),
+        format!("{CODE}{HIDDEN}{CODE}"),
+        format!("{CODE}\n#[cfg(test)]\nfn helper() {{}}\n"),
+        format!("{CODE}\n#[cfg(test)]\nmod tests; fn helper() {{}}\n"),
+        format!("{CODE}\n#[cfg(test)]\nmod tests {{\n"),
+        format!("{CODE}\n#[cfg(test)]\n"),
+        format!("#[test]\n{CODE}{HIDDEN}"),
+        format!("{CODE}\n    #[cfg(test)]\n    mod tests;\n{HIDDEN}"),
+    ] {
+        let result = scope::select(&embedded(&text), &["src/unit.rs"]);
+        assert!(result.is_err(), "{text}");
+    }
+}
+
+#[test]
+fn refuses_new_code_that_detects_a_test_build() {
+    let reply = |extra: &str| format!("FILE src/unit.rs\n{extra}{CODE}END FILE");
+    let check = |old: &str, extra: &str| {
+        let base = embedded(&format!("{old}{CODE}{HIDDEN}"));
+        let selected = scope::select(&base, &["src/unit.rs"]).unwrap();
+        scope::candidate(&base, &selected, &reply(extra)).is_ok()
+    };
+    for extra in [
+        "#[test]\n",
+        "#[cfg(test)]\n",
+        "#[ cfg ( test ) ]\n",
+        "#[cfg(not(test))]\n",
+        "#[cfg(any(not(unix), test))]\n",
+        "#[cfg_attr(test, inline)]\n",
+        "const FAKE: bool = cfg!(test);\n",
+    ] {
+        assert!(!check("", extra), "{extra}");
+    }
+    for extra in [
+        "#[cfg(unix)]\nconst A: u8 = run(test);\n",
+        "const A: u8 = run(test);\n",
+        "// latest\n",
+    ] {
+        assert!(check("", extra), "{extra}");
+    }
+    let old = "const REAL: bool = cfg!(test);\n";
+    assert!(check(old, &format!("{old}// kept\n")));
+    assert!(!check(old, &format!("{old}{old}")));
+}
+
 #[test]
 fn bounds_context_and_response_sizes() {
     let base = Files::from([("src/a.mjs".into(), "x".repeat(32768))]);

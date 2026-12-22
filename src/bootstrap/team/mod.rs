@@ -380,7 +380,7 @@ impl Run<'_> {
         trace: &mut Trace,
         protected: bool,
     ) -> io::Result<Files> {
-        let context = scope::context(&self.selected);
+        let context = scope::task_context(&self.base, &self.selected);
         for member in members {
             let data = if member.role.id == "product" {
                 ""
