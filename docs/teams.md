@@ -111,10 +111,10 @@ Use trusted executables on PATH and review the team file. The clients run in fre
 |---|---|---|
 | Product Engineer | None | Observable acceptance criterion or a stop for unclear scope |
 | Software Architect | Selected sources | Compatible design suggestion or a stop for missing context |
-| Software Engineer, required | Selected sources | Scoped line edits |
+| Software Engineer, required | Selected sources, approved new paths and, on a retry, the previous refusal | Scoped line edits and new files |
 | QA Engineer | Tested diff | Proposed regression scenario with an input and expected output |
 | Security Engineer | Tested diff | Assessment of permissions, input validation and data exposure |
-| Code Reviewer, required | Tested diff | Exact `APPROVE` or stop |
+| Code Reviewer, required | Tested diff | Exact `APPROVE`, or `REQUEST_CHANGES` with an optional one-line reason |
 | Release Engineer | Tested diff | Release note with impact and rollback for human review |
 
 During `factory run`, the existing suite must pass before any provider call. If the independent acceptance test already passes, the run stops with zero calls. Otherwise the selected roles run in order. The factory checks the engineer's proposal against the authorized files and reruns the suite and acceptance case before sharing a diff. The diff includes unchanged context lines. The test stays local during execution. QA suggests a scenario for a human to assess. It cannot change or replace the acceptance test.
@@ -152,6 +152,33 @@ Build with `cargo build --frozen --release` from the repository root. Check `./t
 ```
 
 For a new request, supply one standalone acceptance case in the same format as [the Rust example](examples/count.rs) or [the JavaScript example](examples/count.test.mjs). Write it so it can compile and run against the baseline. A missing Rust symbol at compile time is an invalid baseline. A failing assertion about CLI output is a usable failure. Review the failing assertion yourself to ensure it captures the intended behavior. To authorize several editable files, repeat `--file` before the goal.
+
+### Create new files
+
+Add `--create src/<path>` after the first `--file` for each file the engineer may create. The path must be new, sit under `src/` and use the project's language extension. A name that differs from an existing path only in letter case is refused. A Rust module also needs an editable file that declares it.
+
+```sh
+./target/release/factory run --project . --preset default --retry \
+  --accept case.rs --file src/lib.rs --create src/limit.rs "Reject starts later than 2000 ms."
+```
+
+The engineer may leave an approved file out, but any other new path stops the run. New files cannot contain tests or test conditions. Reports for issues and local tasks list each approved path as `create=`, and delivery accepts only those paths. A plan written by the architect still selects existing files only.
+
+### Retry one refused reply
+
+`--retry` goes immediately after the team, or after `--require-security`, and allows one correction. Without it every run stops at the first failure. The correction is a new attempt with its own directory. Its report names the first one in `retry_of`. The base checks run again and every worker is called again, so the call ceiling is twice the size of the team.
+
+| First failure | What the engineer receives |
+|---|---|
+| The reply cannot be applied | The reason, such as a missing or repeated quote |
+| The project does not compile | Up to 20 compiler errors, one line each, without the source around them |
+| A project test fails | The names of the failed tests |
+| The acceptance test fails | A notice that the goal is not met. The test and its output stay local |
+| The reviewer requests changes | The reviewer's reason, one plain line |
+
+The engineer also receives its previous reply when it has at most 32 KiB. Compiler errors and test names can mention names and paths outside the selected files, and a reviewer's reason passes to the engineer's provider. Leave `--retry` out if that is not acceptable.
+
+A path outside the scope, a refusal from another role, an unavailable client, a timeout or a failing base is never retried. The reason stays in the private `failure.txt` of the failed attempt, with or without `--retry`. `factory preview` and `factory select` do not accept `--retry`, so a local task run through a selection keeps one attempt.
 
 ## Check a private local task
 

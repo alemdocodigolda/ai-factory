@@ -12,6 +12,7 @@ pub(super) mod plan;
 pub(super) mod preview;
 mod quality;
 pub(super) mod replay;
+mod retry;
 mod scope;
 pub(super) mod selection;
 mod stages;
@@ -20,8 +21,10 @@ use stages::{Call, Trace};
 
 use super::{Adapter, Files, Propose, ResultSet, project, review, roles};
 use checks::Profile;
+use retry::Refusal;
 use scope::Member;
 use std::{
+    cell::RefCell,
     ffi::OsString,
     fs,
     io::{self, Error, Write},
@@ -58,6 +61,7 @@ struct Request<'a> {
     test: &'a Path,
     profile: Profile,
     files: Vec<&'a str>,
+    created: Vec<&'a str>,
     goal: Goal<'a>,
 }
 
@@ -121,40 +125,67 @@ fn parse(args: &[OsString]) -> Option<Request<'_>> {
     }
     let test = Path::new(test);
     let (others, goal) = goal(others, last)?;
+    let (files, created) = paths(first, others)?;
     Some(Request {
         root: Path::new(root),
         config: Config::parse(team, config)?,
         test,
         profile: Profile::from_test(test)?,
-        files: paths(first, others)?,
+        files,
+        created,
         goal,
     })
 }
 
-fn paths<'a>(first: &'a OsString, rest: &'a [OsString]) -> Option<Vec<&'a str>> {
-    let mut names = vec![first.to_str()?];
+type Paths<'a> = (Vec<&'a str>, Vec<&'a str>);
+
+fn paths<'a>(first: &'a OsString, rest: &'a [OsString]) -> Option<Paths<'a>> {
+    let mut files = vec![first.to_str()?];
+    let mut created = Vec::new();
     for pair in rest.chunks(2) {
         let [flag, file] = pair else { return None };
-        if flag != "--file" {
-            return None;
-        }
-        names.push(file.to_str()?);
+        let list = match flag.to_str()? {
+            "--file" => &mut files,
+            "--create" => &mut created,
+            _ => return None,
+        };
+        list.push(file.to_str()?);
     }
-    Some(names)
+    Some((files, created))
+}
+
+/// Choices that apply to the whole run, given right after the team.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Mode {
+    protected: bool,
+    retry: bool,
+}
+
+impl Mode {
+    fn take(args: &mut Vec<OsString>) -> Self {
+        let mut flag = |name: &str| {
+            let given = args.get(4).is_some_and(|arg| arg == name);
+            if given {
+                args.remove(4);
+            }
+            given
+        };
+        Self {
+            protected: flag("--require-security"),
+            retry: flag("--retry"),
+        }
+    }
 }
 
 pub(super) fn start(mut args: Vec<OsString>) -> ExitCode {
-    let protected = args.get(4).is_some_and(|s| s == "--require-security");
-    if protected {
-        args.remove(4);
-    }
+    let mode = Mode::take(&mut args);
     if args.get(4).is_some_and(|arg| arg == "--plan") {
-        return plan::qa::start(&args, plan::qa::Step::Run { protected });
+        return plan::qa::start(&args, plan::qa::Step::Run(mode));
     }
     let Some(request) = parse(&args) else {
         return ExitCode::from(2);
     };
-    match run(request, protected, None, Profile::check) {
+    match run(request, mode, None, Profile::check) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("Execução interrompida. {}", stops::describe(&e));
@@ -176,18 +207,21 @@ struct Run<'a> {
     selected: Files,
     simulate: Option<Propose>,
     check: Check,
+    // Why the current attempt was refused, then the refusal the next one corrects.
+    refusal: RefCell<Refusal>,
+    previous: Option<Refusal>,
 }
 
 fn run(
     request: Request<'_>,
-    protected: bool,
+    mode: Mode,
     simulate: Option<Propose>,
     check: Check,
 ) -> io::Result<()> {
     let root = request.root;
     request
         .prepare(|goal| goal.resolve(root), simulate, check)?
-        .start(None, protected, None)
+        .attempt(None, mode)
 }
 
 impl<'a> Request<'a> {
@@ -200,7 +234,7 @@ impl<'a> Request<'a> {
         let members = self.config.members()?;
         let test = project::regular(self.test)?;
         let base = self.profile.snapshot(self.root)?;
-        let selected = scope::select(&base, &self.files).map_err(|_| stops::SCOPE.error())?;
+        let selected = self.scope(&base).map_err(|_| stops::SCOPE.error())?;
         let endings = ['\r', '\n'];
         if matches!(self.goal, Goal::Local(_))
             && selected
@@ -221,7 +255,22 @@ impl<'a> Request<'a> {
             selected,
             simulate,
             check,
+            refusal: RefCell::default(),
+            previous: None,
         })
+    }
+
+    fn scope(&self, base: &Files) -> io::Result<Files> {
+        let mut selected = scope::select(base, &self.files)?;
+        let ext = std::ffi::OsStr::new(self.profile.extension());
+        evidence::require(
+            self.created
+                .iter()
+                .all(|name| Path::new(name).extension() == Some(ext)),
+            "Ficheiro novo fora do perfil",
+        )?;
+        scope::create(base, &mut selected, &self.created)?;
+        Ok(selected)
     }
 }
 
@@ -246,7 +295,8 @@ impl Run<'_> {
             .and_then(|_| Trace::run(&dir, plan))
             .map(|trace| trace.dated(self.root, task))
             .and_then(|trace| trace.selected(selection))
-            .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected));
+            .and_then(|mut trace| self.execute(&dir, &mut report, &mut trace, protected))
+            .or_else(|error| self.keep(&dir).and(Err(error)));
         if let Err(error) = &result {
             stops::record(&mut report, error)?;
         }
@@ -264,14 +314,16 @@ impl Run<'_> {
         Ok(true)
     }
 
-    fn describe(&self, report: &mut impl Write) -> io::Result<()> {
-        writeln!(report, "profile={:?}", self.profile)?;
-        if let Some(evidence) = &self.evidence {
-            report.write_all(evidence.as_bytes())?;
-            for name in self.selected.keys() {
-                writeln!(report, "file={}", name.display())?;
-            }
+    fn describe_scope(&self, report: &mut impl Write) -> io::Result<()> {
+        for name in self.selected.keys() {
+            let known = self.base.contains_key(name);
+            let key = if known { "file" } else { "create" };
+            writeln!(report, "{key}={}", name.display())?;
         }
+        Ok(())
+    }
+
+    fn describe_team(&self, report: &mut impl Write) -> io::Result<()> {
         for member in &self.members {
             let role = member.role.id;
             writeln!(
@@ -280,6 +332,19 @@ impl Run<'_> {
                 member.name, member.adapter.id, member.adapter.provider
             )?;
         }
+        Ok(())
+    }
+
+    fn describe(&self, report: &mut impl Write) -> io::Result<()> {
+        writeln!(report, "profile={:?}", self.profile)?;
+        if let Some(evidence) = &self.evidence {
+            report.write_all(evidence.as_bytes())?;
+            self.describe_scope(report)?;
+        }
+        if let Some(refusal) = &self.previous {
+            refusal.describe(report)?;
+        }
+        self.describe_team(report)?;
         writeln!(report, "base_sha256={}", project::digest(&self.base)?)?;
         writeln!(
             report,
@@ -364,10 +429,13 @@ impl Run<'_> {
         report: &mut fs::File,
         baseline: usize,
     ) -> io::Result<()> {
-        let after = self.assess(dir, "candidate", files, report)?;
+        let after = self
+            .assess(dir, "candidate", files, report)
+            .map_err(|error| self.failed(error))?;
+        self.met(after.satisfied)?;
         evidence::require(
-            after.satisfied && after.passed == baseline,
-            "Critérios da proposta não cumpridos",
+            after.passed == baseline,
+            "O número de testes do projeto mudou",
         )?;
         self.quality(files, after.passed, report)
     }
@@ -388,9 +456,13 @@ impl Run<'_> {
                 &context
             };
             if member.role.id == "engineer" {
+                let previous = self.previous.as_ref().map(Refusal::context);
+                let data = format!("{data}{}", previous.unwrap_or_default());
                 return trace.worker(member, |call| {
-                    let answer = self.dispatch(call, data, report)?;
-                    scope::edits(&self.base, &self.selected, &answer).map_err(stops::invalid)
+                    let answer = self.dispatch(call, &data, report)?;
+                    self.replied(&answer);
+                    scope::edits(&self.base, &self.selected, &answer)
+                        .map_err(|error| self.unusable(error))
                 });
             }
             self.decide(dir, member, data, report, trace, protected)?;
@@ -409,6 +481,9 @@ impl Run<'_> {
     ) -> io::Result<()> {
         trace.worker(member, |call| {
             let answer = self.request_review(call, context, report, protected)?;
+            if member.role.id == "reviewer" {
+                self.reviewed(&answer);
+            }
             dispatch::decision(member, &answer, dir, report)
         })
     }

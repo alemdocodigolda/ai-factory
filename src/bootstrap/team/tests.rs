@@ -1,4 +1,7 @@
-use super::super::{Adapter, process::Temp};
+mod continuation;
+
+use super::super::{Adapter, process::Temp, validate::Failure};
+
 use super::*;
 
 const TEAM: &str = "engineer dev-1 claude\nreviewer qa-1 codex\n";
@@ -340,7 +343,15 @@ fn exercise_team(
         fs::write(&args[3], config).unwrap();
     }
     let original = Profile::Node.snapshot(&root).unwrap();
-    let result = run(parse(&args).unwrap(), protected, Some(agent), check);
+    let result = run(
+        parse(&args).unwrap(),
+        Mode {
+            protected,
+            ..Mode::default()
+        },
+        Some(agent),
+        check,
+    );
     assert_eq!(result.is_err(), expected == "failed");
     assert_eq!(Profile::Node.snapshot(&root).unwrap(), original);
     let dir = fs::read_dir(root.join(".factory"))
@@ -399,7 +410,7 @@ fn excludes_local_feedback_from_future_worker_requests() {
     fs::write(dir.join("note.txt"), "PRIVATE note").unwrap();
     fs::write(dir.join("feedback.tsv"), "observed=PRIVATE feedback\n").unwrap();
     // Both worker prompts go through ask(), which rejects the PRIVATE sentinel.
-    run(parse(&args).unwrap(), false, Some(ask), assess).unwrap();
+    run(parse(&args).unwrap(), Mode::default(), Some(ask), assess).unwrap();
 }
 
 #[test]
@@ -635,7 +646,7 @@ fn invalid_team_never_creates_a_run() {
     assert!(
         run(
             parse(&args).unwrap(),
-            false,
+            Mode::default(),
             Some(|_, _| panic!("unexpected dispatch")),
             assess
         )
@@ -717,7 +728,7 @@ fn history_counter_failure_preserves_calls_and_review() {
     let parent = project::factory_dir(&root).unwrap();
     let path = parent.join("history-sequence-v1");
     std::os::unix::fs::symlink(&args[3], &path).unwrap();
-    run(parse(&args).unwrap(), false, Some(ask), assess).unwrap();
+    run(parse(&args).unwrap(), Mode::default(), Some(ask), assess).unwrap();
     assert_eq!(fs::read_to_string(path).unwrap(), TEAM);
     let ids = board::ids(&root).unwrap();
     assert_eq!(ids.len(), 1);
@@ -738,17 +749,17 @@ fn stage_records_are_private_ordered_and_separate_from_delivery() {
             satisfied: true,
         })
     };
-    run(parse(&args).unwrap(), false, Some(ask), assess).unwrap();
+    run(parse(&args).unwrap(), Mode::default(), Some(ask), assess).unwrap();
     run(
         parse(&args).unwrap(),
-        false,
+        Mode::default(),
         Some(|_, _| panic!("unexpected worker")),
         check,
     )
     .unwrap();
     run(
         parse(&args).unwrap(),
-        false,
+        Mode::default(),
         Some(|_, _| Err(Error::other("PRIVATE"))),
         assess,
     )

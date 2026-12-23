@@ -115,6 +115,8 @@ fn definition<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run
         test: test.into(),
         simulate: Some(fixtures::team_reply),
         check: checked,
+        refusal: Default::default(),
+        previous: None,
     })
 }
 

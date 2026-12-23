@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Supervised runs can create files. Each new path needs its own `--create`, and anything else is refused.
+
+- Added `--retry` to `factory run`. After a reply that cannot be applied, does not compile, fails a check or is refused by the reviewer, the engineer gets the reason and one new attempt. The reason stays in the private `failure.txt` of the failed attempt even without the flag.
+
 - Supervised engineers now return only the lines they change instead of complete files. The coordinator applies each edit when its quoted lines appear exactly once, keeps every other line as it was, and refuses missing, repeated or overlapping quotes.
 
 - Supervised runs can now edit Rust sources that end with embedded test modules. Workers receive only the code above the tests, and the original tests are added back unchanged.

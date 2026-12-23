@@ -232,7 +232,7 @@ pub(super) fn measure(run: &Run<'_>, files: &Files, passed: usize) -> io::Result
     let out = Temp::new()?;
     let changed = files
         .keys()
-        .filter(|path| run.base[*path] != files[*path])
+        .filter(|path| run.base.get(*path) != files.get(*path))
         .collect::<Vec<_>>();
     require(!changed.is_empty(), "Sem alterações")?;
     let input = prepare(&work.path, run, files)?;
@@ -292,7 +292,8 @@ uncovered = 0
 for name in sys.argv[1:]:
     path = root/name
     source = path.read_bytes().decode()
-    lines = changes((work/'base'/name).read_text(), source)
+    before = work/'base'/name
+    lines = changes(before.read_text() if before.exists() else '', source)
     changed[name] = lines
     hits = lcov[str(path)]
     bundle = CoverageBundle(lcov={name:hits})

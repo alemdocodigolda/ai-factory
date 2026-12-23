@@ -39,12 +39,12 @@ impl Profile {
         }
     }
 
+    pub(super) fn extension(self) -> &'static str {
+        if self == Self::Rust { "rs" } else { "mjs" }
+    }
+
     pub fn snapshot(self, root: &Path) -> io::Result<Files> {
-        let ext = match self {
-            Self::Rust => "rs",
-            Self::Node => "mjs",
-        };
-        project::collect(root, ext, self.manifests())
+        project::collect(root, self.extension(), self.manifests())
     }
 
     pub fn check(self, source: &Path, test: &str) -> io::Result<ResultSet> {
@@ -60,10 +60,7 @@ impl Profile {
         let build = Temp::new()?;
         let passed = match self {
             Self::Rust => validate::suite(source, &build.path)?,
-            Self::Node => {
-                let (status, out) = node(source, &build.path, "tests/**/*.test.mjs")?;
-                tap(status.code(), &out, false)?.0
-            }
+            Self::Node => node_suite(source, &build.path)?,
         };
         let satisfied = self.acceptance(self.snapshot(source)?, test, assertion)?;
         Ok(ResultSet { passed, satisfied })
@@ -183,6 +180,25 @@ fn node(
     capture(&mut command, b"", Duration::from_secs(90))
 }
 
+fn node_suite(source: &Path, build: &Path) -> io::Result<usize> {
+    let (status, out) = node(source, build, "tests/**/*.test.mjs")?;
+    if status.code() == Some(1) {
+        return Err(validate::Failure::error(
+            "Testes Node falharam",
+            failed_names(&out),
+        ));
+    }
+    Ok(tap(status.code(), &out, false)?.0)
+}
+
+fn failed_names(output: &str) -> String {
+    let failed = output
+        .lines()
+        .map(str::trim_start)
+        .filter(|line| line.starts_with("not ok "));
+    validate::listed(failed, "The project tests failed.")
+}
+
 fn tap_count(output: &str, key: &str) -> io::Result<usize> {
     output
         .lines()
@@ -271,6 +287,13 @@ mod tests {
         ] {
             assert!(tap(Some(0), &bad, false).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn failed_node_tests_are_named_without_their_diagnostics() {
+        let out = "    not ok 1 - inner\n      error: PRIVATE\nnot ok 1 - outer\nok 2 - fine";
+        assert_eq!(failed_names(out), "not ok 1 - inner\nnot ok 1 - outer");
+        assert_eq!(failed_names(""), "The project tests failed.");
     }
 
     #[test]

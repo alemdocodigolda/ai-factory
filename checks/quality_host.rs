@@ -59,30 +59,30 @@ impl Fixture {
             ),
             ("claude", "APPROVE"),
         ] {
-            let path = root.join("bin").join(name);
-            fs::write(
-                &path,
-                format!("#!/bin/sh\n/bin/cat >/dev/null\nprintf '%s' '{answer}'\n"),
-            )
-            .unwrap();
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+            client(
+                &root,
+                name,
+                &format!("/bin/cat >/dev/null\nprintf '%s' '{answer}'"),
+            );
         }
         Self(root)
     }
-    fn run(&self, home: &std::path::Path) -> String {
-        let output = Command::new(env!("CARGO_BIN_EXE_factory"))
+    fn command(&self, home: &std::path::Path) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_factory"));
+        command
             .current_dir(&self.0)
             .env_clear()
             .envs(std::env::vars_os().filter(|(k, _)| k == "LLVM_PROFILE_FILE"))
             .env("PYTHONPATH", &self.0)
             .env("PATH", self.0.join("bin"))
             .env("HOME", home)
+            .args(["run", "--project", ".", "--preset", "default"]);
+        command
+    }
+    fn run(&self, home: &std::path::Path) -> String {
+        let output = self
+            .command(home)
             .args([
-                "run",
-                "--project",
-                ".",
-                "--preset",
-                "default",
                 "--accept",
                 "independent.rs",
                 "--file",
@@ -114,6 +114,66 @@ impl Fixture {
         report
     }
 }
+
+fn client(root: &std::path::Path, name: &str, script: &str) {
+    let path = root.join("bin").join(name);
+    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[test]
+fn a_new_file_is_reviewed_after_one_retry_fixes_a_real_compiler_error() {
+    let fixture = Fixture::new();
+    // The second reply depends on the compiler error reaching the engineer.
+    client(
+        &fixture.0,
+        "codex",
+        r#"case "$(/bin/cat)" in
+*'Your previous reply was refused.'*'src/lib.rs:2:'*'error[E0425]'*) name=allows ;;
+*) name=missing ;;
+esac
+printf 'EDIT src/lib.rs\npub fn starts(ms:u32)->bool { ms <= 3000 }\nWITH\nmod limit;\npub fn starts(ms:u32)->bool { limit::%s(ms) }\nEND EDIT\nCREATE src/limit.rs\npub fn allows(ms:u32)->bool { ms <= 2000 }\nEND EDIT' "$name""#,
+    );
+    let output = fixture
+        .command(&std::env::home_dir().unwrap())
+        .args(["--retry", "--accept", "independent.rs"])
+        .args(["--file", "src/lib.rs", "--create", "src/limit.rs", "limit"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let mut runs = fs::read_dir(fixture.0.join(".factory"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect::<Vec<_>>();
+    assert_eq!(runs.len(), 2);
+    runs.sort_by_key(|dir| !dir.join("failure.txt").exists());
+    let text = |dir: &PathBuf, name: &str| fs::read_to_string(dir.join(name)).unwrap();
+    let error = text(&runs[0], "failure.txt");
+    assert!(error.starts_with("src/lib.rs:2:") && error.contains("error[E0425]"));
+    assert!(!error.contains("pub fn") && !error.contains("/private/"));
+    assert!(text(&runs[0], "report.txt").ends_with("state=failed\n"));
+    let report = text(&runs[1], "report.txt");
+    let first = runs[0].file_name().unwrap().to_str().unwrap();
+    assert!(report.contains(&format!("retry_of={first}\n")));
+    assert!(report.contains("quality=passed\n"), "{report}");
+    assert!(report.contains("quality_functions=2\n"), "{report}");
+    assert!(report.ends_with("state=review_required\n"));
+    let patch = text(&runs[1], "change.patch");
+    assert!(patch.contains("--- /dev/null") && patch.contains("+++ b/src/limit.rs"));
+    let applied = Command::new("/usr/bin/git")
+        .current_dir(runs[1].join("base"))
+        .args(["apply", "--unsafe-paths", "../change.patch"])
+        .output()
+        .unwrap();
+    assert!(applied.status.success(), "{applied:?}");
+    assert_eq!(
+        text(&runs[1], "base/src/limit.rs"),
+        text(&runs[1], "candidate/src/limit.rs")
+    );
+    assert!(!fixture.0.join("src/limit.rs").exists());
+}
+
 #[test]
 fn rust_quality_uses_only_current_evidence() {
     let report = Fixture::new().run(&std::env::home_dir().unwrap());

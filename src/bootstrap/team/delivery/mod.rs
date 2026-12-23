@@ -138,15 +138,19 @@ fn approved(dir: &Path, approval: &str) -> io::Result<String> {
 }
 
 fn changes(base: &Files, next: &Files, report: &str) -> io::Result<Vec<String>> {
-    let names = report
-        .lines()
-        .filter_map(|s| s.strip_prefix("file="))
-        .collect::<Vec<_>>();
-    let allowed = scope::select(base, &names)?;
-    require(base.keys().eq(next.keys()), "O conjunto de ficheiros mudou")?;
+    let named = |key: &str| -> Vec<&str> {
+        let lines = report.lines();
+        lines.filter_map(|s| s.strip_prefix(key)).collect()
+    };
+    let mut allowed = scope::select(base, &named("file="))?;
+    scope::create(base, &mut allowed, &named("create="))?;
+    require(
+        base.keys().all(|path| next.contains_key(path)),
+        "O conjunto de ficheiros mudou",
+    )?;
     let mut changed = Vec::new();
     for (path, text) in next {
-        if base[path] != *text {
+        if base.get(path) != Some(text) {
             require(allowed.contains_key(path), "Alteração fora do âmbito")?;
             changed.push(path.to_string_lossy().into_owned());
         }

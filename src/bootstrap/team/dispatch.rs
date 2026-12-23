@@ -47,10 +47,10 @@ impl Member {
     pub(super) fn dispatch_prompt(&self, goal: &str, context: &str) -> String {
         let format = match self.role.id {
             "engineer" => {
-                "Implement the goal. Return only the lines that change, as one or more edits. Each edit is a line EDIT path, the current lines copied exactly, a line WITH, the new lines, then a line END EDIT. Copy whole lines and enough of them to appear only once in that file. To insert, repeat the neighbouring line in both parts. Edits must not overlap. No tests, commands, markdown or explanation."
+                "Implement the goal. Return only the lines that change, as one or more edits. Each edit is a line EDIT path, the current lines copied exactly, a line WITH, the new lines, then a line END EDIT. Copy whole lines and enough of them to appear only once in that file. To insert, repeat the neighbouring line in both parts. Edits must not overlap. To write a file listed as new, use a line CREATE path, its complete content, then a line END EDIT. No tests, commands, markdown or explanation."
             }
             "reviewer" => {
-                "Review the proposed diff. The suite and the independent acceptance test passed. Reply only APPROVE if acceptable, otherwise REQUEST_CHANGES."
+                "Review the proposed diff. The suite and the independent acceptance test passed. If acceptable, reply only APPROVE. Otherwise reply REQUEST_CHANGES on line one and the reason on line two (one line of plain text, up to 1000 UTF-8 bytes)."
             }
             _ => {
                 "If blocked, reply REQUEST_CHANGES. Otherwise reply APPROVE on line one and one actionable plain text note on line two (up to 1000 UTF-8 bytes)."

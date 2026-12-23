@@ -82,8 +82,16 @@ fn limits_edits_to_existing_authorized_source_files() {
     next.insert("src/a.rs".into(), "new".into());
     assert_eq!(changes(&base, &next, report).unwrap(), ["src/a.rs"]);
     assert!(changes(&base, &next, "file=src/b.rs").is_err());
-    next.remove(Path::new("src/b.rs"));
+    next.insert("src/c.rs".into(), "new".into());
     assert!(changes(&base, &next, report).is_err());
+    let created = "file=src/a.rs\ncreate=src/c.rs";
+    assert_eq!(
+        changes(&base, &next, created).unwrap(),
+        ["src/a.rs", "src/c.rs"]
+    );
+    assert!(changes(&base, &next, "file=src/a.rs\ncreate=src/b.rs").is_err());
+    next.remove(Path::new("src/b.rs"));
+    assert!(changes(&base, &next, created).is_err());
 }
 
 #[test]

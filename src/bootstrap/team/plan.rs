@@ -256,7 +256,7 @@ fn save(
     Ok(digest)
 }
 
-fn save_private(path: &Path, text: &str) -> io::Result<()> {
+pub(super) fn save_private(path: &Path, text: &str) -> io::Result<()> {
     fs::File::options()
         .write(true)
         .create_new(true)

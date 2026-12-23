@@ -1,3 +1,4 @@
+mod create;
 mod edits;
 
 use super::super::{
@@ -9,6 +10,7 @@ use std::{
     path::Path,
 };
 
+pub use create::create;
 pub use edits::edits;
 
 pub struct Member {
@@ -216,11 +218,20 @@ pub fn context(selected: &Files) -> String {
 }
 
 pub fn task_context(base: &Files, selected: &Files) -> String {
-    let mut prompt = context(selected);
-    if selected.iter().any(|(path, code)| base[path] != *code) {
+    let (known, new): (Files, Files) = selected
+        .clone()
+        .into_iter()
+        .partition(|(path, _)| base.contains_key(path));
+    let mut prompt = context(&known);
+    if known.iter().any(|(path, code)| base[path] != *code) {
         prompt.push_str(
             "Test modules are omitted. Keep items that look unused and do not add tests.\n",
         );
+    }
+    if !new.is_empty() {
+        let names = new.keys().map(|path| path.to_string_lossy());
+        let names = names.collect::<Vec<_>>().join(", ");
+        prompt.push_str(&format!("New files you may create: {names}\n"));
     }
     prompt
 }

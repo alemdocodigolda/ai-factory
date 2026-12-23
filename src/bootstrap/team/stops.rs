@@ -114,9 +114,19 @@ pub(super) fn provider(error: Error) -> Error {
     }
 }
 
+// A reviewer may add one plain line that says why.
+pub(super) fn review_reason(answer: &str) -> Option<String> {
+    let rest = answer.strip_prefix("REQUEST_CHANGES")?;
+    if rest.is_empty() {
+        return Some(" without a reason.".into());
+    }
+    let note = super::dispatch::plain_note(rest.strip_prefix('\n')?)?;
+    Some(format!(": {note}"))
+}
+
 pub(super) fn refusal(answer: &str, role: &str) -> Error {
     match (answer, role) {
-        ("REQUEST_CHANGES", "reviewer") => REVIEW.error(),
+        (_, "reviewer") if review_reason(answer).is_some() => REVIEW.error(),
         ("REQUEST_CHANGES", _) => APPROVAL.error(),
         _ => INVALID.error(),
     }
