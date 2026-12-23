@@ -1,4 +1,5 @@
-use super::*;
+use super::super::{board, evidence::read_report, feedback::recurring};
+use super::{record::reports, *};
 use crate::bootstrap::{Adapter, ResultSet, process::Temp, validate::Failure};
 
 const PLAN: &str = "\
@@ -166,10 +167,54 @@ fn parts_run_in_order_on_the_accumulated_project() {
     assert!(report.ends_with("state=review_required\n"));
     assert!(report.contains("parts=2\nfile=src/a.mjs\nfile=src/b.mjs\ncreate=src/new.mjs\n"));
     assert_eq!(fixture.calls(&root), 1);
+    assert_eq!(signal(&root), "review_required");
+    assert_eq!(signal(&fixture.step(0)), "review_required");
+    let (_, first) = &reports(&fixture.step(0)).unwrap()[0];
+    assert!(first.contains("\npart=01\n"));
     let patch = project::regular(&dir.join("change.patch")).unwrap();
     assert!(patch.contains("+new a") && patch.contains("+new b") && patch.contains("+shared"));
     assert!(!patch.contains("factory_part"));
     fixture.run(never).unwrap();
+}
+
+// The board and automatic feedback read the outcome of the final run from the same evidence.
+fn signal(root: &Path) -> &'static str {
+    let id = board::ids(root).unwrap().remove(0);
+    let (text, modified) = read_report(root, &id).unwrap();
+    let outcome = recurring::outcome(root, &id, &text, modified);
+    outcome.unwrap().signal
+}
+
+#[test]
+fn other_runs_and_unfinished_directories_do_not_count_as_calls() {
+    let fixture = Fixture::new();
+    let directory = |root: &Path, id: &str, text: &str| {
+        let dir = root.join(".factory").join(id);
+        fs::create_dir_all(&dir).unwrap();
+        if !text.is_empty() {
+            fs::write(dir.join("report.txt"), text).unwrap();
+        }
+    };
+    directory(&fixture.root(), "factory.aaaaaaaaaa", "dispatch=engineer\n");
+    directory(&fixture.root(), "factory.bbbbbbbbbb", "");
+    fixture.run(good).unwrap();
+    assert_eq!(fixture.calls(&fixture.root()), 2);
+}
+
+#[test]
+fn limits_are_inclusive() {
+    assert!(within(MAX_PATCH).is_ok() && within(MAX_PATCH + 1).is_err());
+    let fixture = Fixture::new();
+    let accepted = |size: usize| {
+        let text = "x".repeat(size);
+        let plan = PLAN
+            .replace("The first value changes", &text)
+            .replace("The second value follows the first", &text);
+        fixture.write("plan", &plan);
+        fixture.with(never, |_| Ok(())).is_ok()
+    };
+    // Each criterion also counts its name, as in `CA-01: `.
+    assert!(accepted(993) && !accepted(994));
 }
 
 #[test]
@@ -227,6 +272,7 @@ fn a_refused_final_review_is_not_repeated() {
     };
     assert!(fixture.error(refusing).starts_with("Conjunto."));
     assert!(fixture.error(never).contains("já foi gasta"));
+    assert_eq!(signal(&fixture.root()), "changes_requested");
 }
 
 #[test]
@@ -234,7 +280,8 @@ fn a_whole_test_that_still_fails_stops_before_the_final_review() {
     let fixture = Fixture::new();
     fixture.write("whole.mjs", "src/c.mjs=other\n");
     assert!(fixture.error(good).starts_with("Conjunto."));
-    assert_eq!(fixture.calls(&fixture.root()), 0);
+    let root = fixture.root();
+    assert_eq!((fixture.calls(&root), signal(&root)), (0, "checks_failed"));
 }
 
 #[test]
@@ -321,6 +368,12 @@ fn the_call_ceiling_counts_one_retry_per_part_and_the_final_review() {
     let fixture = Fixture::new();
     let ceiling = |chain: Chain| Ok(chain.max_calls(&scope::team(&chain.team)?));
     assert_eq!(fixture.with(never, ceiling).unwrap(), 9);
+    // A larger team has more calls per part, and one shared provider before the engineer.
+    fixture.write(
+        "team",
+        "product po-1 claude\nengineer dev-1 claude\nqa qa-1 claude\nreviewer lead-1 codex\n",
+    );
+    assert_eq!(fixture.with(never, ceiling).unwrap(), 18);
 }
 
 #[test]
@@ -333,9 +386,13 @@ fn a_team_from_one_provider_is_refused() {
 #[test]
 fn reserved_test_names_are_refused_before_any_call() {
     let fixture = Fixture::new();
-    let taken = fixture.root().join("tests/factory_part_08.test.mjs");
-    fs::write(taken, "src/a.mjs=old a\n").unwrap();
-    assert!(fixture.error(never).contains("nome reservado"));
+    for part in ["01", "08"] {
+        let name = format!("tests/factory_part_{part}.test.mjs");
+        let taken = fixture.root().join(name);
+        fs::write(&taken, "src/a.mjs=old a\n").unwrap();
+        assert!(fixture.error(never).contains("nome reservado"));
+        fs::remove_file(taken).unwrap();
+    }
 }
 
 #[test]
@@ -343,7 +400,11 @@ fn incomplete_or_ambiguous_plans_are_refused() {
     let fixture = Fixture::new();
     let part = &PLAN[PLAN.find("PART 02").unwrap()..];
     let many = (3..=9).map(|i| part.replace("PART 02", &format!("PART {i:02}")));
+    let headless = &PLAN[PLAN.find("PART 01").unwrap()..];
+    let uncovered = PLAN.replace("covers=CA-01", "covers=CA-02");
     let refused = [
+        ("goal= uma única vez", headless.into()),
+        ("precisa de uma parte", uncovered),
         ("oito partes", format!("{PLAN}{}", many.collect::<String>())),
         ("oito partes", "goal=x\n".into()),
         (

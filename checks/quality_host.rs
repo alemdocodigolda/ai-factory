@@ -198,7 +198,10 @@ printf 'EDIT src/lib.rs\npub fn starts(ms:u32)->bool { %s }\nWITH\npub fn starts
     for (name, body) in [
         ("late.rs", late.to_string()),
         ("zero.rs", zero.to_string()),
-        ("whole.rs", format!("{late}{zero}")),
+        (
+            "whole.rs",
+            format!("{late}{zero}assert!(limits::starts(1));assert!(limits::starts(2000));"),
+        ),
     ] {
         let test = format!("#[test] fn limit() {{ {body} }}");
         fs::write(fixture.0.join(name), test).unwrap();

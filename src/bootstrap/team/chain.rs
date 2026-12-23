@@ -1,13 +1,15 @@
 //! Runs the parts of one approved plan in order. The only state is the evidence on disk, so an
 //! interrupted chain continues at the first part without an accepted run.
 mod plan;
+mod record;
 
 use super::{
-    Check, Config, Files, Member, Mode, Profile, Propose, Run, board, eligibility,
-    evidence::{bounded, field, open_regular, read_report, require},
+    Check, Config, Files, Member, Mode, Profile, Propose, Run, eligibility,
+    evidence::{bounded, open_regular, require},
     project, review, scope, stops,
 };
 use plan::Plan;
+use record::{accepted, spent, step};
 use std::{
     ffi::OsString,
     fs::{self, File},
@@ -45,37 +47,53 @@ struct Chain<'a> {
     hooks: Hooks,
 }
 
-pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
+struct Request<'a> {
+    root: &'a Path,
+    config: Config<'a>,
+    plan: &'a Path,
+    approval: Option<&'a OsString>,
+}
+
+fn parse(args: &[OsString]) -> Option<Request<'_>> {
     let [project, root, flag, team, key, path, rest @ ..] = args else {
-        return ExitCode::from(2);
+        return None;
     };
     let approval = match rest {
         [] => None,
         [approve, digest] if approve == "--approve" => Some(digest),
-        _ => return ExitCode::from(2),
+        _ => return None,
     };
-    let Some(config) =
-        Config::parse(flag, team).filter(|_| project == "--project" && key == "--plan")
-    else {
-        return ExitCode::from(2);
-    };
+    let config = Config::parse(flag, team)?;
+    (project == "--project" && key == "--plan").then_some(Request {
+        root: Path::new(root),
+        config,
+        plan: Path::new(path),
+        approval,
+    })
+}
+
+fn approve(request: &Request<'_>) -> io::Result<()> {
     let hooks = Hooks {
         simulate: None,
         check: Profile::check,
         probe,
     };
-    let chain = Chain::read(Path::new(root), &config, Path::new(path), hooks);
-    let result = chain.and_then(|chain| match approval {
-        None => chain.describe(),
-        Some(digest) => {
-            require(
-                digest == chain.digest.as_str(),
-                "O plano, os testes, a equipa ou o projeto mudaram. Reveja o plano outra vez.",
-            )?;
-            chain.run()
-        }
-    });
-    match result {
+    let chain = Chain::read(request.root, &request.config, request.plan, hooks)?;
+    let Some(digest) = request.approval else {
+        return chain.describe();
+    };
+    require(
+        digest == chain.digest.as_str(),
+        "O plano, os testes, a equipa ou o projeto mudaram. Reveja o plano outra vez.",
+    )?;
+    chain.run()
+}
+
+pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
+    let Some(request) = parse(args) else {
+        return ExitCode::from(2);
+    };
+    match approve(&request) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Encadeamento interrompido. {error}");
@@ -95,12 +113,49 @@ fn after_engineer(members: &[Member]) -> usize {
     rest.count()
 }
 
-fn independent(members: &[Member]) -> bool {
+fn independent(team: &str) -> io::Result<()> {
+    let members = scope::team(team)?;
     let provider = |role| {
         let found = members.iter().find(|m| m.role.id == role);
         found.map(|m| m.adapter.provider)
     };
-    provider("engineer") != provider("reviewer")
+    require(
+        provider("engineer") != provider("reviewer"),
+        "Quem escreve e quem revê têm de ser de fornecedores diferentes.",
+    )
+}
+
+// The acceptance case of each part, then the one for the whole change.
+fn tests(plan: &Plan, folder: &Path) -> io::Result<(Profile, Vec<String>, String)> {
+    let profile =
+        Profile::from_test(Path::new(&plan.test)).ok_or(Error::other("Use testes .rs ou .mjs."))?;
+    let load = |name: &String| {
+        require(
+            Profile::from_test(Path::new(name)) == Some(profile),
+            "Use a mesma linguagem em todos os testes.",
+        )?;
+        project::regular(&folder.join(name))
+    };
+    let parts = plan.parts.iter().map(|part| load(&part.test));
+    let parts = parts.collect::<io::Result<_>>()?;
+    Ok((profile, parts, load(&plan.test)?))
+}
+
+fn project_files(root: &Path, profile: Profile, plan: &Plan) -> io::Result<Files> {
+    let base = profile.snapshot(root)?;
+    plan.validate(profile, &base)?;
+    require(
+        (0..plan::MAX_PARTS).all(|i| !base.contains_key(&kept_test(profile, i))),
+        "O projeto já usa o nome reservado tests/factory_part_.",
+    )?;
+    Ok(base)
+}
+
+fn within(size: usize) -> io::Result<()> {
+    require(
+        size <= MAX_PATCH,
+        "A alteração total passa dos 64 KiB. Separe a tarefa em duas.",
+    )
 }
 
 impl<'a> Chain<'a> {
@@ -108,33 +163,13 @@ impl<'a> Chain<'a> {
         let text = bounded(&open_regular(path, File::options().read(true))?, MAX_PLAN)?;
         let plan = Plan::parse(&text)?;
         let folder = path.parent().unwrap_or(Path::new(""));
-        let profile = Profile::from_test(Path::new(&plan.test))
-            .ok_or(Error::other("Use testes .rs ou .mjs."))?;
-        let load = |name: &String| {
-            require(
-                Profile::from_test(Path::new(name)) == Some(profile),
-                "Use a mesma linguagem em todos os testes.",
-            )?;
-            project::regular(&folder.join(name))
-        };
-        let tests = plan.parts.iter().map(|part| load(&part.test));
-        let tests = tests.collect::<io::Result<Vec<_>>>()?;
-        let whole = load(&plan.test)?;
+        let (profile, tests, whole) = tests(&plan, folder)?;
         let team = config.text()?;
-        require(
-            independent(&scope::team(&team)?),
-            "Quem escreve e quem revê têm de ser de fornecedores diferentes.",
-        )?;
-        let base = profile.snapshot(root)?;
-        plan.validate(profile, &base)?;
-        require(
-            (0..plan::MAX_PARTS).all(|i| !base.contains_key(&kept_test(profile, i))),
-            "O projeto já usa o nome reservado tests/factory_part_.",
-        )?;
+        independent(&team)?;
         let mut chain = Self {
             root,
             profile,
-            base,
+            base: project_files(root, profile, &plan)?,
             team,
             plan,
             tests,
@@ -169,8 +204,8 @@ impl<'a> Chain<'a> {
         let members = scope::team(&self.team)?;
         for (index, part) in self.plan.parts.iter().enumerate() {
             println!(
-                "part={:02} edit={} create={} read={}",
-                index + 1,
+                "part={} edit={} create={} read={}",
+                plan::number(index),
                 part.edit.join(","),
                 part.create.join(","),
                 part.read.join(",")
@@ -194,7 +229,8 @@ impl<'a> Chain<'a> {
         Ok(project::factory_dir(self.root)?.join(format!("chain-{}", self.digest)))
     }
 
-    fn run(&self) -> io::Result<()> {
+    // Only one process may work on a plan. The lock lasts as long as the returned file.
+    fn open(&self) -> io::Result<(PathBuf, File)> {
         let dir = self.dir()?;
         if !dir.exists() {
             use std::os::unix::fs::DirBuilderExt;
@@ -203,6 +239,11 @@ impl<'a> Chain<'a> {
         let lock = File::create(dir.join("lock"))?;
         lock.try_lock()
             .map_err(|_| Error::other("Este plano já está a correr."))?;
+        Ok((dir, lock))
+    }
+
+    fn run(&self) -> io::Result<()> {
+        let (dir, _lock) = self.open()?;
         if !dir.join("00").exists() {
             self.preflight()?;
         }
@@ -210,7 +251,7 @@ impl<'a> Chain<'a> {
         for index in 0..self.plan.parts.len() {
             let at = step(&dir, self.profile, index, &files)?;
             files = self.advance(index, &at, &files)?;
-            println!("Parte {:02} concluída.", index + 1);
+            println!("Parte {} concluída.", plan::number(index));
         }
         let last = self.plan.parts.len();
         step(&dir, self.profile, last, &files)?;
@@ -275,7 +316,7 @@ impl<'a> Chain<'a> {
                 files.clone(),
                 self.plan.part_goal(index),
                 self.tests[index].clone(),
-                format!("part={:02}\n", index + 1),
+                format!("part={}\n", plan::number(index)),
                 selected,
             )?
         };
@@ -285,8 +326,8 @@ impl<'a> Chain<'a> {
         };
         run.attempt(None, mode).map_err(|error| {
             Error::other(format!(
-                "Parte {:02}. {}",
-                index + 1,
+                "Parte {}. {}",
+                plan::number(index),
                 stops::describe(&error)
             ))
         })
@@ -331,10 +372,7 @@ impl<'a> Chain<'a> {
         project::save(&work.join("candidate"), &next)?;
         let size = review::diff(&work, &self.base, &next)?.len();
         fs::remove_dir_all(&work)?;
-        require(
-            size <= MAX_PATCH,
-            "A alteração total passa dos 64 KiB. Separe a tarefa em duas.",
-        )
+        within(size)
     }
 
     // One normal run on the project itself shows the whole change to the human reviewer.
@@ -380,74 +418,7 @@ fn kept_test(profile: Profile, index: usize) -> PathBuf {
         Profile::Rust => "rs",
         Profile::Node => "test.mjs",
     };
-    format!("tests/factory_part_{:02}.{end}", index + 1).into()
-}
-
-/// The accumulated project before a part. A finished copy is checked and never rewritten.
-fn step(dir: &Path, profile: Profile, index: usize, files: &Files) -> io::Result<PathBuf> {
-    let path = dir.join(format!("{index:02}"));
-    if !path.exists() {
-        let partial = dir.join("partial");
-        if partial.exists() {
-            fs::remove_dir_all(&partial)?;
-        }
-        project::save(&partial, files)?;
-        fs::rename(&partial, &path)?;
-    }
-    require(
-        profile.snapshot(&path)? == *files,
-        "A cópia acumulada mudou. Prepare um plano novo.",
-    )?;
-    Ok(path)
-}
-
-fn reports(root: &Path) -> io::Result<Vec<(PathBuf, String)>> {
-    if !root.join(".factory").exists() {
-        return Ok(Vec::new());
-    }
-    let mut found = Vec::new();
-    for id in board::ids(root)? {
-        match read_report(root, &id) {
-            Ok((text, _)) => found.push((root.join(".factory").join(id), text)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(found)
-}
-
-// The report names a worker before calling it, so an interrupted call counts as spent.
-fn spent(root: &Path, ours: impl Fn(&str) -> bool) -> io::Result<usize> {
-    let called = |text: &str| text.lines().any(|line| line.starts_with("dispatch="));
-    let reports = reports(root)?;
-    Ok(reports.iter().filter(|(_, s)| ours(s) && called(s)).count())
-}
-
-/// Find a finished run that still matches this exact input, test and result.
-fn accepted(root: &Path, profile: Profile, base: &Files, test: &str) -> io::Result<Option<Files>> {
-    let input = [
-        ("base_sha256", project::digest(base)?),
-        ("acceptance_sha256", project::sha256(test.as_bytes())?),
-    ];
-    for (dir, text) in reports(root)? {
-        let state = text.lines().last().unwrap_or_default();
-        let same = input
-            .iter()
-            .all(|(key, digest)| field(&text, key).is_ok_and(|value| value == digest));
-        if same && state == "state=already_satisfied" {
-            return Ok(Some(base.clone()));
-        }
-        if same && state == "state=review_required" {
-            let files = profile.snapshot(&dir.join("candidate"))?;
-            require(
-                field(&text, "review")? == "approved"
-                    && field(&text, "candidate_sha256")? == project::digest(&files)?,
-                "O registo de uma parte mudou. Prepare um plano novo.",
-            )?;
-            return Ok(Some(files));
-        }
-    }
-    Ok(None)
+    format!("tests/factory_part_{}.{end}", plan::number(index)).into()
 }
 
 #[cfg(test)]

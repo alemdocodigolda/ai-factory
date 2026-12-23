@@ -8,6 +8,11 @@ use std::{
 
 pub(super) const MAX_PARTS: usize = 8;
 
+/// Parts and criteria are numbered from 01.
+pub(super) fn number(index: usize) -> String {
+    format!("{:02}", index + 1)
+}
+
 pub(super) struct Plan {
     goal: String,
     criteria: Vec<String>,
@@ -68,7 +73,7 @@ fn references(text: &str, prefix: &str, limit: usize) -> io::Result<Vec<usize>> 
     let mut found = Vec::new();
     for item in text.split(',') {
         let index = (0..limit)
-            .find(|i| item == format!("{prefix}{:02}", i + 1))
+            .find(|i| item == format!("{prefix}{}", number(*i)))
             .ok_or(Error::other(format!("Referência inválida: {item}")))?;
         require(!found.contains(&index), "Referência repetida.")?;
         found.push(index);
@@ -76,21 +81,20 @@ fn references(text: &str, prefix: &str, limit: usize) -> io::Result<Vec<usize>> 
     Ok(found)
 }
 
+fn dependencies(after: &[String], index: usize) -> io::Result<Vec<usize>> {
+    if after.is_empty() {
+        return Ok(Vec::new());
+    }
+    references(&after.join(","), "", index)
+}
+
 impl Part {
     fn read(lines: &[&str], index: usize, criteria: usize) -> io::Result<Self> {
-        let title = format!("PART {:02}", index + 1);
-        let (header, body) = lines.split_first().ok_or(Error::other("Parte vazia."))?;
-        require(*header == title, "Numere as partes a partir de PART 01.")?;
-        let mut fields = Fields::read(body)?;
-        let after = fields.many("after").join(",");
+        let mut fields = Self::fields(lines, index)?;
         let part = Self {
             goal: fields.one("goal")?,
             covers: references(&fields.one("covers")?, "CA-", criteria)?,
-            after: if after.is_empty() {
-                Vec::new()
-            } else {
-                references(&after, "", index)?
-            },
+            after: dependencies(&fields.many("after"), index)?,
             edit: fields.many("edit"),
             create: fields.many("create"),
             read: fields.many("read"),
@@ -98,8 +102,17 @@ impl Part {
             contract: fields.one("contract")?,
         };
         fields.end()?;
-        require(!part.edit.is_empty(), "Cada parte edita um ficheiro.")?;
         Ok(part)
+    }
+
+    fn fields<'a>(lines: &[&'a str], index: usize) -> io::Result<Fields<'a>> {
+        let title = format!("PART {}", number(index));
+        let (header, body) = lines.split_first().ok_or(Error::other("Parte vazia."))?;
+        require(*header == title, "Numere as partes a partir de PART 01.")?;
+        let fields = Fields::read(body)?;
+        let edits = fields.0.iter().any(|(key, _)| *key == "edit");
+        require(edits, "Cada parte edita um ficheiro.")?;
+        Ok(fields)
     }
 
     /// Check the paths against the project as the earlier parts leave it.
@@ -200,7 +213,7 @@ impl Plan {
 fn criteria(mut fields: Fields<'_>) -> io::Result<Vec<String>> {
     let mut found = Vec::new();
     while !fields.0.is_empty() {
-        let key = format!("CA-{:02}", found.len() + 1);
+        let key = format!("CA-{}", number(found.len()));
         let text = fields.one(&key)?;
         found.push(format!("{key}: {text}"));
     }
