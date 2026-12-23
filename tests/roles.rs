@@ -115,7 +115,7 @@ fn explicit_presets_reach_preflight_and_unknown_ones_are_rejected() {
         assert!(
             help.lines()
                 .any(|line| line.starts_with("factory run --project <dir>")
-                    && line.contains(&format!("[--require-security] {selector}")))
+                    && line.contains(&format!("[--require-security] [--retry] {selector}")))
         );
     }
 }

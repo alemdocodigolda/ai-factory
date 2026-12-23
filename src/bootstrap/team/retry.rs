@@ -9,7 +9,7 @@ const MAX_REPLY: usize = 32768;
 const UNMET: &str = "The project builds and its tests pass, but the goal is not met yet. Check every condition in it again.";
 
 /// What the engineer of a failed attempt needs to correct its own reply.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(super) struct Refusal {
     run: String,
     reply: String,
@@ -98,5 +98,23 @@ impl Run<'_> {
         );
         self.previous = Some(refusal);
         self.start(plan, mode.protected, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reply_at_the_limit_is_sent_back_and_a_longer_one_is_not() {
+        let included = |size: usize| {
+            let refusal = Refusal {
+                reply: "y".repeat(size),
+                ..Refusal::default()
+            };
+            refusal.context().contains("PREVIOUS REPLY\nyyy")
+        };
+        assert!(included(MAX_REPLY));
+        assert!(!included(MAX_REPLY + 1));
     }
 }

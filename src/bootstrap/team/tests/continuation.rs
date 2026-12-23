@@ -315,3 +315,21 @@ fn run_flags_follow_the_team_once_and_in_order() {
     assert_eq!(flags(&["--retry", "--require-security"]), None);
     assert_eq!(flags(&["--retry", "--retry"]), None);
 }
+
+#[test]
+fn a_tracked_task_reports_existing_and_new_paths_separately() {
+    let tmp = Temp::new().unwrap();
+    let (_, args) = request(&tmp, &["--create", "src/new.mjs"]);
+    let run = parse(&args)
+        .unwrap()
+        .prepare(
+            |_| Ok(("goal".into(), Some("issue=1\n".into()))),
+            None,
+            assess,
+        )
+        .unwrap();
+    let mut report = Vec::new();
+    run.describe(&mut report).unwrap();
+    let report = String::from_utf8(report).unwrap();
+    assert!(report.contains("issue=1\nfile=src/a.mjs\ncreate=src/new.mjs\nengineer="));
+}

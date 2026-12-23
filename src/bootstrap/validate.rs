@@ -1,10 +1,11 @@
-use super::process::{Temp, capture, capture_errors};
+use super::process::{Temp, capture, output};
 use super::task::Task;
 use std::{
     fmt,
+    fs::{self, File},
     io::{self, Error},
     path::Path,
-    process::Command,
+    process::{Command, ExitStatus},
     time::Duration,
 };
 
@@ -168,6 +169,18 @@ fn registration(code: Option<i32>, out: &str) -> io::Result<bool> {
             "claude: ausente (Anthropic)" | "claude: disponível (Anthropic)"
         )
     }))
+}
+
+/// Capture the output and the error stream separately.
+fn capture_errors(
+    command: &mut Command,
+    limit: Duration,
+) -> io::Result<(ExitStatus, String, String)> {
+    let temp = Temp::new()?;
+    let path = temp.path.join("errors");
+    let (status, out) = output(command.stderr(File::create_new(&path)?), b"", limit)?;
+    let errors = String::from_utf8_lossy(&fs::read(path)?).into_owned();
+    Ok((status, out, errors))
 }
 
 pub(super) fn suite(source: &Path, build: &Path) -> io::Result<usize> {

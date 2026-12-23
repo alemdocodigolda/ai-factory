@@ -39,19 +39,8 @@ pub fn capture(
     output(command.stderr(Stdio::null()), input, limit)
 }
 
-/// Capture the output and the error stream separately.
-pub fn capture_errors(
-    command: &mut Command,
-    limit: Duration,
-) -> io::Result<(ExitStatus, String, String)> {
-    let temp = Temp::new()?;
-    let path = temp.path.join("errors");
-    let (status, out) = output(command.stderr(fs::File::create_new(&path)?), b"", limit)?;
-    let errors = String::from_utf8_lossy(&fs::read(path)?).into_owned();
-    Ok((status, out, errors))
-}
-
-fn output(
+/// Run with the error stream the caller has set.
+pub fn output(
     command: &mut Command,
     input: &[u8],
     limit: Duration,

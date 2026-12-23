@@ -314,18 +314,20 @@ impl Run<'_> {
         Ok(true)
     }
 
+    fn describe_scope(&self, report: &mut impl Write) -> io::Result<()> {
+        for name in self.selected.keys() {
+            let known = self.base.contains_key(name);
+            let key = if known { "file" } else { "create" };
+            writeln!(report, "{key}={}", name.display())?;
+        }
+        Ok(())
+    }
+
     fn describe(&self, report: &mut impl Write) -> io::Result<()> {
         writeln!(report, "profile={:?}", self.profile)?;
         if let Some(evidence) = &self.evidence {
             report.write_all(evidence.as_bytes())?;
-            for name in self.selected.keys() {
-                let key = if self.base.contains_key(name) {
-                    "file"
-                } else {
-                    "create"
-                };
-                writeln!(report, "{key}={}", name.display())?;
-            }
+            self.describe_scope(report)?;
         }
         if let Some(refusal) = &self.previous {
             refusal.describe(report)?;
