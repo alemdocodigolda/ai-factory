@@ -1,3 +1,5 @@
+mod edits;
+
 use super::super::{
     AGENTS, Adapter, Files,
     roles::{ROLES, Role},
@@ -6,6 +8,8 @@ use std::{
     io::{self, Error},
     path::Path,
 };
+
+pub use edits::edits;
 
 pub struct Member {
     pub role: &'static Role,
@@ -221,6 +225,14 @@ pub fn task_context(base: &Files, selected: &Files) -> String {
     prompt
 }
 
+fn editable<'a>(name: &'a str, allowed: &Files) -> io::Result<&'a Path> {
+    let path = Path::new(name);
+    if !safe_path(name) || !allowed.contains_key(path) {
+        return Err(super::stops::SCOPE.error());
+    }
+    Ok(path)
+}
+
 fn block<'a>(input: &'a str, allowed: &Files) -> io::Result<(&'a Path, &'a str)> {
     let (header, content) = input
         .split_once('\n')
@@ -228,10 +240,11 @@ fn block<'a>(input: &'a str, allowed: &Files) -> io::Result<(&'a Path, &'a str)>
     let name = header
         .strip_prefix("FILE ")
         .ok_or(Error::other("Cabeçalho inválido"))?;
-    if !safe_path(name) || !allowed.contains_key(Path::new(name)) || content.trim().is_empty() {
+    let path = editable(name, allowed)?;
+    if content.trim().is_empty() {
         return Err(super::stops::SCOPE.error());
     }
-    Ok((Path::new(name), content))
+    Ok((path, content))
 }
 
 fn restore(source: &str, original: &str, code: &str) -> io::Result<String> {
@@ -239,10 +252,10 @@ fn restore(source: &str, original: &str, code: &str) -> io::Result<String> {
         return Err(super::stops::SCOPE.error());
     }
     let (_, tests) = split(source)?;
-    Ok(format!("{code}\n{tests}"))
+    Ok(format!("{code}{tests}"))
 }
 
-pub fn candidate(base: &Files, selected: &Files, answer: &str) -> io::Result<Files> {
+fn bounded(answer: &str) -> io::Result<()> {
     if answer.len() > 65536
         || answer
             .chars()
@@ -250,6 +263,12 @@ pub fn candidate(base: &Files, selected: &Files, answer: &str) -> io::Result<Fil
     {
         return Err(Error::other("Resposta inválida"));
     }
+    Ok(())
+}
+
+/// Read complete files from an operator's case sheet. Engineers reply with `edits`.
+pub fn candidate(base: &Files, selected: &Files, answer: &str) -> io::Result<Files> {
+    bounded(answer)?;
     let body = answer
         .strip_suffix("\nEND FILE")
         .ok_or(Error::other("Proposta incompleta"))?;
@@ -258,7 +277,10 @@ pub fn candidate(base: &Files, selected: &Files, answer: &str) -> io::Result<Fil
     for input in body.split("\nEND FILE\n") {
         let (path, code) = block(input, &remaining)?;
         let original = remaining.remove(path).unwrap_or_default();
-        files.insert(path.into(), restore(&base[path], &original, code)?);
+        files.insert(
+            path.into(),
+            restore(&base[path], &original, &format!("{code}\n"))?,
+        );
     }
     if files == *base {
         return Err(Error::other("Proposta sem alterações"));

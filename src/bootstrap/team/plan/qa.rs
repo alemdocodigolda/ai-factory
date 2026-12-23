@@ -490,7 +490,7 @@ mod tests {
             assert!(!prompt.contains("PRIVATE"));
             assert!(prompt.contains("Count names\nAcceptance criterion: three names"));
             Ok(if adapter.id == "codex" {
-                "FILE src/a.mjs\nnew\nEND FILE"
+                "EDIT src/a.mjs\nold\nWITH\nnew\nEND EDIT"
             } else {
                 "APPROVE"
             }

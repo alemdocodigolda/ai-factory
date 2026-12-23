@@ -5,7 +5,7 @@ use super::*;
 
 const TEST: &str = "import test from 'node:test'; import assert from 'node:assert/strict'; import {value} from '../src/a.mjs'; test('check',()=>assert.equal(value,1));";
 const BEFORE: &str = "export const value = 0;\n";
-const CHANGE: &str = "FILE src/a.mjs\nexport const value = 1;\nEND FILE";
+const CHANGE: &str = "EDIT src/a.mjs\nexport const value = 0;\nWITH\nexport const value = 1;\nEND EDIT";
 
 #[test]
 fn aligned_run_keeps_role_notes_and_separate_human_review() {

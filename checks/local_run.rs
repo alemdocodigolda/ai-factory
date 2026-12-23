@@ -74,7 +74,11 @@ fn local_proposals_retain_scope_and_test_proof_without_disclosing_the_case() {
         let head = git(&p, &["rev-parse", "HEAD"]);
         let after = before.replace('0', "1");
         let args = local(source, test);
-        let (hash, mut cmd) = start(&p, &args, &format!("FILE {source}\n{after}END FILE"));
+        let (hash, mut cmd) = start(
+            &p,
+            &args,
+            &format!("EDIT {source}\n{before}WITH\n{after}END EDIT"),
+        );
         result(&mut cmd, 0);
         result(&mut command(&p, &hash, &args), 1);
         let text = report(&p, &hash);
@@ -290,7 +294,10 @@ fn planned_local_proposals_retain_reviewed_evidence_and_require_a_separate_decis
         assert_eq!(read(p.0.join("calls")), "codex\nclaude\ncodex\n");
         result(
             command(&p, &hash, &args)
-                .env("CODEX", format!("FILE {source}\n{after}END FILE"))
+                .env(
+                    "CODEX",
+                    format!("EDIT {source}\n{before}WITH\n{after}END EDIT"),
+                )
                 .env("SECURITY", "APPROVE\nNo issues")
                 .env("CLAUDE", "APPROVE"),
             0,

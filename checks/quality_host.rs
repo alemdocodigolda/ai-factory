@@ -55,7 +55,7 @@ impl Fixture {
         for (name, answer) in [
             (
                 "codex",
-                "FILE src/lib.rs\npub fn starts(ms:u32)->bool { ms <= 2000 }\nEND FILE",
+                "EDIT src/lib.rs\npub fn starts(ms:u32)->bool { ms <= 3000 }\nWITH\npub fn starts(ms:u32)->bool { ms <= 2000 }\nEND EDIT",
             ),
             ("claude", "APPROVE"),
         ] {

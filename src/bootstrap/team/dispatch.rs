@@ -47,7 +47,7 @@ impl Member {
     pub(super) fn dispatch_prompt(&self, goal: &str, context: &str) -> String {
         let format = match self.role.id {
             "engineer" => {
-                "Implement the goal. Return only complete changed files in the exact FILE path / END FILE format below. No tests, commands, markdown or explanation."
+                "Implement the goal. Return only the lines that change, as one or more edits. Each edit is a line EDIT path, the current lines copied exactly, a line WITH, the new lines, then a line END EDIT. Copy whole lines and enough of them to appear only once in that file. To insert, repeat the neighbouring line in both parts. Edits must not overlap. No tests, commands, markdown or explanation."
             }
             "reviewer" => {
                 "Review the proposed diff. The suite and the independent acceptance test passed. Reply only APPROVE if acceptable, otherwise REQUEST_CHANGES."

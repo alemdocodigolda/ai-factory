@@ -111,7 +111,7 @@ Use trusted executables on PATH and review the team file. The clients run in fre
 |---|---|---|
 | Product Engineer | None | Observable acceptance criterion or a stop for unclear scope |
 | Software Architect | Selected sources | Compatible design suggestion or a stop for missing context |
-| Software Engineer, required | Selected sources | Scoped file replacements |
+| Software Engineer, required | Selected sources | Scoped line edits |
 | QA Engineer | Tested diff | Proposed regression scenario with an input and expected output |
 | Security Engineer | Tested diff | Assessment of permissions, input validation and data exposure |
 | Code Reviewer, required | Tested diff | Exact `APPROVE` or stop |
@@ -421,7 +421,19 @@ Reserve the acceptance filename in each profile. The runner inserts the case onl
 
 The input goal can contain 1 to 2,000 UTF-8 bytes after trimming. Select existing files under `src/` only, up to 32 KiB of content in total. Use ASCII letters, digits, dot, underscore and hyphen in each path component. Hidden components, duplicate paths and links in captured sources are refused. A Rust source can end with `#[cfg(test)]` modules in standard rustfmt layout. The workers receive only the code above them and are told that tests are omitted. The coordinator adds the original modules back unchanged, and only the shared code counts towards the size limit. A source with `#[test]` or `#[cfg(test)]` anywhere else, or with code after its test modules, is refused. So is a Rust reply with new conditions that detect a test build, such as `cfg!(test)`. This text guard cannot recognize every inline test or prove semantic preservation.
 
-The engineer returns complete replacement files bounded by `FILE src/path` and `END FILE` lines. The response is limited to 64 KiB. Only a nonempty change within the selected set can reach validation. The model cannot select commands, change the test file or edit the original checkout. Build and test processes run under the macOS sandbox with a cleared environment, read-only snapshot, temporary build area and no network permission. The existing Rust test suite has a 300-second limit. The Rust build, the acceptance test and each Node check have a 90-second limit. Each provider invocation has a 180-second limit. This profile depends on the macOS sandbox and installed toolchain. It is intended for trusted projects. It does not provide a VM, a resource quota or protection against a malicious local user.
+The engineer returns only the lines that change. Each edit names one selected file, quotes the current lines and gives the new ones. For example, this reply changes a limit and leaves the rest of the file as it was.
+
+```text
+EDIT src/a.mjs
+export const starts = ms => ms <= 3000;
+WITH
+export const starts = ms => ms <= 2000;
+END EDIT
+```
+
+The quoted text must match whole lines, including indentation, and appear exactly once in the original file. The coordinator refuses a missing or repeated quote, overlapping edits, an edit without changes and any text outside the edits. It never guesses a position. An empty part after `WITH` removes the quoted lines. A quoted or new line that contains only `WITH` or `END EDIT` cannot be expressed and stops the run. Complete `FILE` blocks remain valid only in the [case sheet](#verify-the-acceptance-criteria).
+
+The response is limited to 64 KiB. Only a nonempty change within the selected set can reach validation. The model cannot select commands, change the test file or edit the original checkout. Build and test processes run under the macOS sandbox with a cleared environment, read-only snapshot, temporary build area and no network permission. The existing Rust test suite has a 300-second limit. The Rust build, the acceptance test and each Node check have a 90-second limit. Each provider invocation has a 180-second limit. This profile depends on the macOS sandbox and installed toolchain. It is intended for trusted projects. It does not provide a VM, a resource quota or protection against a malicious local user.
 
 ## Check a Rust proposal
 

@@ -117,13 +117,22 @@ pub(super) fn baseline(case: Input<'_>, profile: Profile) -> Files {
     files
 }
 
+// Quote the whole supplied file, so the reviewed variant replaces all of it.
+fn rewrite(prompt: &str, path: &str, code: &str) -> io::Result<String> {
+    let (_, source) = prompt
+        .split_once(&format!("FILE {path}\n"))
+        .ok_or(Error::other("Fonte em falta"))?;
+    let (old, _) = source
+        .split_once("END FILE\n")
+        .ok_or(Error::other("Fonte incompleta"))?;
+    Ok(format!("EDIT {path}\n{old}WITH\n{code}END EDIT"))
+}
+
 pub(super) fn team_reply(adapter: &Adapter, prompt: &str) -> io::Result<String> {
     match adapter.id {
-        "codex" if prompt.contains("FILE src/main.rs\n") => {
-            Ok(format!("FILE src/main.rs\n{RUST_A}END FILE"))
-        }
+        "codex" if prompt.contains("FILE src/main.rs\n") => rewrite(prompt, "src/main.rs", RUST_A),
         "codex" if prompt.contains("FILE src/catalog.mjs\n") => {
-            Ok(format!("FILE src/catalog.mjs\n{NODE_B}END FILE"))
+            rewrite(prompt, "src/catalog.mjs", NODE_B)
         }
         "claude" if prompt.starts_with("Role: Code Reviewer\n") => Ok("APPROVE".into()),
         _ => Err(Error::other("Simulador indisponível")),

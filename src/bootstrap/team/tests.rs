@@ -2,7 +2,7 @@ use super::super::{Adapter, process::Temp};
 use super::*;
 
 const TEAM: &str = "engineer dev-1 claude\nreviewer qa-1 codex\n";
-const ANSWER: &str = "FILE src/a.mjs\nnew\nEND FILE";
+const ANSWER: &str = "EDIT src/a.mjs\nold\nWITH\nnew\nEND EDIT";
 
 fn fixture(root: &Path) -> Vec<OsString> {
     let source = Files::from([
@@ -57,24 +57,28 @@ fn permits_only_explicit_normalized_sources_and_distinct_blocks() {
     let base = Profile::Node.snapshot(&root).unwrap();
     let selected = scope::select(&base, &["src/a.mjs"]).unwrap();
     for invalid in [
-        "FILE src/a.mjs\nold\nEND FILE",
-        "FILE src/a.mjs\n \nEND FILE",
-        "FILE src/b.mjs\nbad\nEND FILE",
-        "FILE src/./a.mjs\nbad\nEND FILE",
-        "FILE src/a.mjs\nbad",
-        "FILE src/a.mjs\nbad\x1b\nEND FILE",
-        "FILE tests/example.test.mjs\nbad\nEND FILE",
-        "x\nEND FILE",
-        "bad\nx\nEND FILE",
+        "EDIT src/a.mjs\nold\nWITH\nold\nEND EDIT",
+        "EDIT src/a.mjs\nold\nWITH\n \nEND EDIT",
+        "EDIT src/b.mjs\nPRIVATE\nWITH\nbad\nEND EDIT",
+        "EDIT src/./a.mjs\nold\nWITH\nbad\nEND EDIT",
+        "EDIT src/a.mjs\nold\nWITH\nbad",
+        "EDIT src/a.mjs\nold\nWITH\nbad\x1b\nEND EDIT",
+        "EDIT tests/example.test.mjs\nPRIVATE\nWITH\nbad\nEND EDIT",
+        "FILE src/a.mjs\nbad\nEND FILE",
+        "x\nEND EDIT",
+        "bad\nx\nEND EDIT",
     ] {
-        assert!(scope::candidate(&base, &selected, invalid).is_err());
+        assert!(
+            scope::edits(&base, &selected, invalid).is_err(),
+            "{invalid}"
+        );
     }
-    assert!(scope::candidate(&base, &selected, &format!("{ANSWER}\n{ANSWER}")).is_err());
+    assert!(scope::edits(&base, &selected, &format!("{ANSWER}\n{ANSWER}")).is_err());
     args.splice(8..8, ["--file".into(), "src/b.mjs".into()]);
     let request = parse(&args).unwrap();
     let both = scope::select(&base, &request.files).unwrap();
-    let reply = format!("{ANSWER}\nFILE src/b.mjs\nnext\nEND FILE");
-    let changed = scope::candidate(&base, &both, &reply).unwrap();
+    let reply = format!("{ANSWER}\nEDIT src/b.mjs\nPRIVATE\nWITH\nnext\nEND EDIT");
+    let changed = scope::edits(&base, &both, &reply).unwrap();
     assert_eq!(changed[Path::new("src/b.mjs")], "next\n");
     assert_eq!(changed[Path::new("src/a.mjs")], "new\n");
     assert_eq!(changed[Path::new("tests/example.test.mjs")], "PRIVATE");
@@ -130,9 +134,8 @@ fn hides_trailing_test_modules_and_restores_them_unchanged() {
     let task = scope::task_context(&base, &selected);
     assert!(task.starts_with(&context) && task.contains("Test modules are omitted."));
     assert_eq!(scope::task_context(&selected, &selected), context);
-    let answer = context.trim_end();
-    assert!(scope::candidate(&base, &selected, answer).is_err());
-    let changed = scope::candidate(&base, &selected, &answer.replace('2', "1 + 1")).unwrap();
+    let answer = "EDIT src/unit.rs\n    2\nWITH\n    1 + 1\nEND EDIT";
+    let changed = scope::edits(&base, &selected, answer).unwrap();
     let expected = format!("{}{HIDDEN}", CODE.replace('2', "1 + 1"));
     assert_eq!(changed, embedded(&expected));
     let long = embedded(&format!(
@@ -161,11 +164,11 @@ fn refuses_tests_that_cannot_be_separated() {
 
 #[test]
 fn refuses_new_code_that_detects_a_test_build() {
-    let reply = |extra: &str| format!("FILE src/unit.rs\n{extra}{CODE}END FILE");
     let check = |old: &str, extra: &str| {
+        let reply = format!("EDIT src/unit.rs\n{old}{CODE}WITH\n{extra}{CODE}END EDIT");
         let base = embedded(&format!("{old}{CODE}{HIDDEN}"));
         let selected = scope::select(&base, &["src/unit.rs"]).unwrap();
-        scope::candidate(&base, &selected, &reply(extra)).is_ok()
+        scope::edits(&base, &selected, &reply).is_ok()
     };
     for extra in [
         "#[test]\n",
@@ -196,9 +199,97 @@ fn bounds_context_and_response_sizes() {
     assert!(scope::select(&base, &["src/a.mjs"]).is_ok());
     let huge = Files::from([("src/a.mjs".into(), "x".repeat(32769))]);
     assert!(scope::select(&huge, &["src/a.mjs"]).is_err());
+    let small = Files::from([("src/a.mjs".into(), "old\n".into())]);
     let response = ANSWER.replace("new", &"y".repeat(65536 - ANSWER.len() + 3));
-    assert!(scope::candidate(&base, &base, &response).is_ok());
-    assert!(scope::candidate(&base, &base, &response.replacen('y', "yy", 1)).is_err());
+    assert!(scope::edits(&small, &small, &response).is_ok());
+    assert!(scope::edits(&small, &small, &response.replacen('y', "yy", 1)).is_err());
+}
+
+fn edited(source: &str, answer: &str) -> io::Result<String> {
+    let base = embedded(source);
+    let answer = answer.replace("@", "EDIT src/unit.rs");
+    let mut files = scope::edits(&base, &base, &answer)?;
+    Ok(files.remove(Path::new("src/unit.rs")).unwrap())
+}
+
+#[test]
+fn edits_change_only_the_quoted_lines() {
+    let source = "a\n\n  b\nc\n  b2\nd\n\n";
+    for (answer, expected) in [
+        (
+            "@\n  b\nWITH\n  x\n  y\nEND EDIT",
+            "a\n\n  x\n  y\nc\n  b2\nd\n\n",
+        ),
+        ("@\nc\nWITH\nEND EDIT", "a\n\n  b\n  b2\nd\n\n"),
+        (
+            "@\na\nWITH\na\nnew\nEND EDIT",
+            "a\nnew\n\n  b\nc\n  b2\nd\n\n",
+        ),
+        (
+            "@\nd\nWITH\nc\nEND EDIT\n@\nc\nWITH\nd\nEND EDIT",
+            "a\n\n  b\nd\n  b2\nc\n\n",
+        ),
+        (
+            "@\na\n\nWITH\nz\nEND EDIT\n@\n  b\nWITH\ny\nEND EDIT",
+            "z\ny\nc\n  b2\nd\n\n",
+        ),
+    ] {
+        assert_eq!(edited(source, answer).unwrap(), expected, "{answer}");
+    }
+    assert_eq!(edited("a\nb", "@\nb\nWITH\nc\nEND EDIT").unwrap(), "a\nc\n");
+}
+
+#[test]
+fn edits_refuse_missing_repeated_overlapping_or_ambiguous_quotes() {
+    let source = "a\nb\na\nb\nlong line\nx\nx\nx\nWITH\ny\n";
+    for bad in [
+        "@\nabsent\nWITH\nz\nEND EDIT",
+        "@\na\nWITH\nz\nEND EDIT",
+        "@\nx\nx\nWITH\nz\nEND EDIT",
+        "@\nlong\nWITH\nz\nEND EDIT",
+        "@\n long line\nWITH\nz\nEND EDIT",
+        "@\nWITH\nz\nEND EDIT",
+        "@\n\nWITH\nz\nEND EDIT",
+        "@\nWITH\ny\nWITH\nz\nEND EDIT",
+        "@\nlong line\nz\nEND EDIT",
+        "@\nb\nlong line\nWITH\nz\nEND EDIT\n@\nlong line\nWITH\nq\nEND EDIT",
+        "@\nlong line\nWITH\nz\nEND EDIT\nexplanation",
+        "Sure:\n@\nlong line\nWITH\nz\nEND EDIT",
+    ] {
+        assert!(edited(source, bad).is_err(), "{bad}");
+    }
+    let change = "@\na\nWITH\nz\nEND EDIT";
+    assert!(edited("a\n\nb\n", change).is_ok());
+    for bad in [
+        "@\n\nWITH\nz\nEND EDIT",
+        "@\nb\nWITH\nb\nEND EDIT\n@\na\nWITH\nz\nEND EDIT",
+        "@\na\n\nb\nWITH\nEND EDIT",
+        // Each edit changes its lines, but together they restore the original.
+        "@\na\n\nWITH\na\nEND EDIT\n@\nb\nWITH\n\nb\nEND EDIT",
+    ] {
+        assert!(edited("a\n\nb\n", bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn case_sheets_accept_only_complete_changed_files() {
+    let base = embedded("old\n");
+    let sheet = |text: &str| scope::candidate(&base, &base, text);
+    assert_eq!(
+        sheet("FILE src/unit.rs\nnew\nEND FILE").unwrap(),
+        embedded("new\n")
+    );
+    for bad in [
+        "FILE src/unit.rs\nold\nEND FILE",
+        "FILE src/unit.rs\n \nEND FILE",
+        "FILE src/other.rs\nnew\nEND FILE",
+        "FILE src/unit.rs\nnew",
+        "x\nEND FILE",
+        "bad\nx\nEND FILE",
+        "EDIT src/unit.rs\nold\nWITH\nnew\nEND EDIT",
+    ] {
+        assert!(sheet(bad).is_err(), "{bad}");
+    }
 }
 
 fn ask(adapter: &Adapter, prompt: &str) -> io::Result<String> {
@@ -206,6 +297,7 @@ fn ask(adapter: &Adapter, prompt: &str) -> io::Result<String> {
     assert!(prompt.contains("free goal"));
     if adapter.id == "claude" {
         assert!(prompt.contains("FILE src/a.mjs\nold\nEND FILE"));
+        assert!(prompt.contains("a line EDIT path") && prompt.contains("a line END EDIT"));
         Ok(ANSWER.into())
     } else {
         assert!(prompt.contains("+++ b/src/a.mjs"));
@@ -863,7 +955,7 @@ fn stops_depend_on_the_actual_failed_stage_and_never_repeat_work() {
             1,
         ),
         (
-            |_, _| Ok("FILE src/b.mjs\nPRIVATE\nEND FILE".into()),
+            |_, _| Ok("EDIT src/b.mjs\nPRIVATE\nWITH\nPRIVATE_NEW\nEND EDIT".into()),
             assess,
             "engineer",
             "scope_refused",

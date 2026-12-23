@@ -237,7 +237,7 @@ mod tests {
             let tmp = Temp::new().unwrap();
             let mut trace = Trace::run(&tmp.path, None).unwrap();
             let mut calls = 0;
-            let source = "FILE src/a.mjs\nPRIVATE_SOURCE\nEND FILE";
+            let source = "EDIT src/a.mjs\nbefore\nWITH\nPRIVATE_SOURCE\nEND EDIT";
             let proposal = trace
                 .worker(&team[0], |call| {
                     calls += 1;
@@ -249,7 +249,7 @@ mod tests {
                     ];
                     let reply =
                         call.complete(Ok(source.to_string()), if known { &facts } else { &[] })?;
-                    scope::candidate(&base, &base, &reply)
+                    scope::edits(&base, &base, &reply)
                 })
                 .unwrap();
             assert_eq!(proposal[Path::new("src/a.mjs")], "PRIVATE_SOURCE\n");
