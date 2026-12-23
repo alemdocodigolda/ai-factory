@@ -323,6 +323,18 @@ impl Run<'_> {
         Ok(())
     }
 
+    fn describe_team(&self, report: &mut impl Write) -> io::Result<()> {
+        for member in &self.members {
+            let role = member.role.id;
+            writeln!(
+                report,
+                "{role}={} {} {}",
+                member.name, member.adapter.id, member.adapter.provider
+            )?;
+        }
+        Ok(())
+    }
+
     fn describe(&self, report: &mut impl Write) -> io::Result<()> {
         writeln!(report, "profile={:?}", self.profile)?;
         if let Some(evidence) = &self.evidence {
@@ -332,14 +344,7 @@ impl Run<'_> {
         if let Some(refusal) = &self.previous {
             refusal.describe(report)?;
         }
-        for member in &self.members {
-            let role = member.role.id;
-            writeln!(
-                report,
-                "{role}={} {} {}",
-                member.name, member.adapter.id, member.adapter.provider
-            )?;
-        }
+        self.describe_team(report)?;
         writeln!(report, "base_sha256={}", project::digest(&self.base)?)?;
         writeln!(
             report,
