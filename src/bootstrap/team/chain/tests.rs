@@ -285,13 +285,24 @@ fn a_whole_test_that_still_fails_stops_before_the_final_review() {
 }
 
 #[test]
-fn tests_that_pass_or_cannot_run_stop_before_any_call() {
-    let fixture = Fixture::new();
-    fixture.write("two.mjs", "src/b.mjs=old b\n");
-    assert!(fixture.error(never).contains("two.mjs já passa"));
-    fixture.write("two.mjs", "src/absent.mjs=x\n");
-    assert!(fixture.error(never).contains("two.mjs não é válido"));
-    assert!(!fixture.step(0).exists());
+fn unusable_tests_and_teams_stop_before_any_call() {
+    let one_provider = "engineer dev-1 codex\nreviewer qa-1 codex\n";
+    for (name, text, reason) in [
+        ("two.mjs", "src/b.mjs=old b\n", "two.mjs já passa"),
+        ("two.mjs", "src/absent.mjs=x\n", "two.mjs não é válido"),
+        ("team", one_provider, "fornecedores diferentes"),
+    ] {
+        let fixture = Fixture::new();
+        fixture.write(name, text);
+        assert!(fixture.error(never).contains(reason), "{reason}");
+        let started = fs::read_dir(fixture.root().join(".factory"));
+        let copies = started.into_iter().flatten().flatten();
+        assert!(
+            copies
+                .into_iter()
+                .all(|dir| !dir.path().join("00").exists())
+        );
+    }
 }
 
 #[test]
@@ -374,13 +385,6 @@ fn the_call_ceiling_counts_one_retry_per_part_and_the_final_review() {
         "product po-1 claude\nengineer dev-1 claude\nqa qa-1 claude\nreviewer lead-1 codex\n",
     );
     assert_eq!(fixture.with(never, ceiling).unwrap(), 18);
-}
-
-#[test]
-fn a_team_from_one_provider_is_refused() {
-    let fixture = Fixture::new();
-    fixture.write("team", "engineer dev-1 codex\nreviewer qa-1 codex\n");
-    assert!(fixture.error(never).contains("fornecedores diferentes"));
 }
 
 #[test]
