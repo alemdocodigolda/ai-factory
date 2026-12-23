@@ -258,6 +258,38 @@ fn edits_refuse_missing_repeated_overlapping_or_ambiguous_quotes() {
     ] {
         assert!(edited(source, bad).is_err(), "{bad}");
     }
+    let change = "@\na\nWITH\nz\nEND EDIT";
+    assert!(edited("a\n\nb\n", change).is_ok());
+    for bad in [
+        "@\n\nWITH\nz\nEND EDIT",
+        "@\nb\nWITH\nb\nEND EDIT\n@\na\nWITH\nz\nEND EDIT",
+        "@\na\n\nb\nWITH\nEND EDIT",
+        // Each edit changes its lines, but together they restore the original.
+        "@\na\n\nWITH\na\nEND EDIT\n@\nb\nWITH\n\nb\nEND EDIT",
+    ] {
+        assert!(edited("a\n\nb\n", bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn case_sheets_accept_only_complete_changed_files() {
+    let base = embedded("old\n");
+    let sheet = |text: &str| scope::candidate(&base, &base, text);
+    assert_eq!(
+        sheet("FILE src/unit.rs\nnew\nEND FILE").unwrap(),
+        embedded("new\n")
+    );
+    for bad in [
+        "FILE src/unit.rs\nold\nEND FILE",
+        "FILE src/unit.rs\n \nEND FILE",
+        "FILE src/other.rs\nnew\nEND FILE",
+        "FILE src/unit.rs\nnew",
+        "x\nEND FILE",
+        "bad\nx\nEND FILE",
+        "EDIT src/unit.rs\nold\nWITH\nnew\nEND EDIT",
+    ] {
+        assert!(sheet(bad).is_err(), "{bad}");
+    }
 }
 
 fn ask(adapter: &Adapter, prompt: &str) -> io::Result<String> {

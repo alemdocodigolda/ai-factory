@@ -63,7 +63,9 @@ fn same_engineering_proposal_and_review_with_both_transports() {
         (
             report
                 .lines()
-                .filter(|s| !s.starts_with("elapsed_ms="))
+                .filter(|s| {
+                    !s.starts_with("elapsed_ms=") && !s.starts_with("proposal_ready_utc_ms=")
+                })
                 .collect::<Vec<_>>()
                 .join("\n"),
             read(dir.join("change.patch")),

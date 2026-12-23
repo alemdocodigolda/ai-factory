@@ -71,9 +71,7 @@ fn apply(source: &str, edits: &[Edit]) -> io::Result<String> {
     Ok(code)
 }
 
-/// Apply an engineer's reply. Every line outside the quoted ones stays as it was.
-pub fn edits(base: &Files, selected: &Files, answer: &str) -> io::Result<Files> {
-    bounded(answer)?;
+fn grouped<'a>(answer: &'a str, selected: &Files) -> io::Result<BTreeMap<&'a Path, Vec<Edit<'a>>>> {
     let lines = answer.lines().collect::<Vec<_>>();
     let body = lines
         .strip_suffix(&[END])
@@ -83,15 +81,24 @@ pub fn edits(base: &Files, selected: &Files, answer: &str) -> io::Result<Files> 
         let edit = parse(block, selected)?;
         changes.entry(edit.path).or_default().push(edit);
     }
+    Ok(changes)
+}
+
+fn rewrite(source: &str, original: &str, edits: &[Edit]) -> io::Result<String> {
+    let text = format!("{}\n", original.strip_suffix('\n').unwrap_or(original));
+    let code = apply(&text, edits)?;
+    if code.trim().is_empty() {
+        return Err(Error::other("Ficheiro vazio"));
+    }
+    restore(source, original, &code)
+}
+
+/// Apply an engineer's reply. Every line outside the quoted ones stays as it was.
+pub fn edits(base: &Files, selected: &Files, answer: &str) -> io::Result<Files> {
+    bounded(answer)?;
     let mut files = base.clone();
-    for (path, edits) in changes {
-        let original = &selected[path];
-        let source = format!("{}\n", original.strip_suffix('\n').unwrap_or(original));
-        let code = apply(&source, &edits)?;
-        if code.trim().is_empty() {
-            return Err(Error::other("Ficheiro vazio"));
-        }
-        files.insert(path.into(), restore(&base[path], original, &code)?);
+    for (path, edits) in grouped(answer, selected)? {
+        files.insert(path.into(), rewrite(&base[path], &selected[path], &edits)?);
     }
     if files == *base {
         return Err(Error::other("Proposta sem alterações"));
