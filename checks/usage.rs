@@ -31,12 +31,12 @@ fn same_engineering_proposal_and_review_with_both_transports() {
         ]);
         if structured {
             cmd.env("FACTORY_USAGE","structured").env("CODEX",r#"{"type":"turn.started"}
-{"type":"item.completed","item":{"type":"agent_message","text":"FILE src/a.mjs\nexport const value = 1;\nEND FILE"}}
+{"type":"item.completed","item":{"type":"agent_message","text":"EDIT src/a.mjs\nexport const value = 0;\nWITH\nexport const value = 1;\nEND EDIT"}}
 {"type":"turn.completed","usage":{"input_tokens":12,"cached_input_tokens":9,"output_tokens":4}}"#)
                 .env("CLAUDE",r#"{"type":"result","subtype":"success","is_error":false,"result":"APPROVE","usage":{"input_tokens":0,"output_tokens":3},"modelUsage":{"claude-sonnet-4-6":{"outputTokens":3}}}"#);
         } else {
             cmd.env("FACTORY_USAGE", "text")
-                .env("CODEX", "FILE src/a.mjs\nexport const value = 1;\nEND FILE")
+                .env("CODEX", "EDIT src/a.mjs\nexport const value = 0;\nWITH\nexport const value = 1;\nEND EDIT")
                 .env("CLAUDE", "APPROVE");
         }
         let out = cmd.output().unwrap();

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Supervised engineers now return only the lines they change instead of complete files. The coordinator applies each edit when its quoted lines appear exactly once, keeps every other line as it was, and refuses missing, repeated or overlapping quotes.
+
 - Supervised runs can now edit Rust sources that end with embedded test modules. Workers receive only the code above the tests, and the original tests are added back unchanged.
 
 - Added supervised execution for reviewed local plans and generated tests. The private proposal retains its plan, test and task evidence for a separate decision.

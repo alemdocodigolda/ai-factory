@@ -84,7 +84,7 @@ fn host_planned_limits_match_real_dispatch_and_an_already_satisfied_base_stops()
         p.stage("run", DEFAULT, dir)
             .env(
                 "CODEX",
-                "FILE src/lib.rs\npub fn count(x:u8)->u8 { x * 2 }\nEND FILE",
+                "EDIT src/lib.rs\npub fn count(x:u8)->u8 { x }\nWITH\npub fn count(x:u8)->u8 { x * 2 }\nEND EDIT",
             )
             .env("CLAUDE", "APPROVE")
             .args(["--approve", &review]),

@@ -32,7 +32,7 @@ use std::{
 };
 
 // Recompute only after reviewing the bundled simulators, source variants and manifests.
-const REVIEWED: &str = "b59e5006e47420b50a06f8ac81a9a820a99272bb6d76f6f7fb3da6f30f2158ec";
+const REVIEWED: &str = "fe6e831bcf1823bc57107163393409097260a6628555d7cd535ce6d5c3b5affc";
 
 fn configuration() -> io::Result<String> {
     let source = [

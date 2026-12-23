@@ -390,7 +390,7 @@ impl Run<'_> {
             if member.role.id == "engineer" {
                 return trace.worker(member, |call| {
                     let answer = self.dispatch(call, data, report)?;
-                    scope::candidate(&self.base, &self.selected, &answer).map_err(stops::invalid)
+                    scope::edits(&self.base, &self.selected, &answer).map_err(stops::invalid)
                 });
             }
             self.decide(dir, member, data, report, trace, protected)?;

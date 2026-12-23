@@ -305,7 +305,9 @@ fn trial_engineering_uses_one_external_worker_even_with_a_matching_reviewer_adap
         replay::trial::client(
             &w,
             "claude",
-            &format!("/bin/cat <<'EOF'\nFILE {path}\n{proposal}END FILE\nEOF"),
+            &format!(
+                "echo 'EDIT {path}'\n/usr/bin/sed -n '\\#^FILE {path}$#,/^END FILE$/p' \"$0.input\" | /usr/bin/sed '1d;$d'\n/bin/cat <<'EOF'\nWITH\n{proposal}END EDIT\nEOF"
+            ),
         );
         let (report, stages) = replay::trial::run(&w, &args, exit);
         let attempt = report
