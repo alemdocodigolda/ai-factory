@@ -1,4 +1,5 @@
 pub(super) mod board;
+pub(super) mod chain;
 mod checks;
 pub(super) mod delivery;
 pub(super) mod discover;
@@ -47,11 +48,15 @@ impl<'a> Config<'a> {
         }
     }
 
-    fn members(&self) -> io::Result<Vec<Member>> {
+    fn text(&self) -> io::Result<String> {
         match self {
-            Self::File(path) => scope::team(&project::regular(path)?),
-            Self::Preset(config) => scope::team(config),
+            Self::File(path) => project::regular(path),
+            Self::Preset(config) => Ok(config.clone()),
         }
+    }
+
+    fn members(&self) -> io::Result<Vec<Member>> {
+        scope::team(&self.text()?)
     }
 }
 
@@ -210,6 +215,9 @@ struct Run<'a> {
     // Why the current attempt was refused, then the refusal the next one corrects.
     refusal: RefCell<Refusal>,
     previous: Option<Refusal>,
+    // Read-only context for a part of a chain, and the finished parts for its last review.
+    reference: String,
+    assembled: Option<Files>,
 }
 
 fn run(
@@ -234,7 +242,10 @@ impl<'a> Request<'a> {
         let members = self.config.members()?;
         let test = project::regular(self.test)?;
         let base = self.profile.snapshot(self.root)?;
-        let selected = self.scope(&base).map_err(|_| stops::SCOPE.error())?;
+        let selected = self
+            .profile
+            .scope(&base, &self.files, &self.created)
+            .map_err(|_| stops::SCOPE.error())?;
         let endings = ['\r', '\n'];
         if matches!(self.goal, Goal::Local(_))
             && selected
@@ -257,20 +268,9 @@ impl<'a> Request<'a> {
             check,
             refusal: RefCell::default(),
             previous: None,
+            reference: String::new(),
+            assembled: None,
         })
-    }
-
-    fn scope(&self, base: &Files) -> io::Result<Files> {
-        let mut selected = scope::select(base, &self.files)?;
-        let ext = std::ffi::OsStr::new(self.profile.extension());
-        evidence::require(
-            self.created
-                .iter()
-                .all(|name| Path::new(name).extension() == Some(ext)),
-            "Ficheiro novo fora do perfil",
-        )?;
-        scope::create(base, &mut selected, &self.created)?;
-        Ok(selected)
     }
 }
 
@@ -448,7 +448,11 @@ impl Run<'_> {
         trace: &mut Trace,
         protected: bool,
     ) -> io::Result<Files> {
-        let context = scope::task_context(&self.base, &self.selected);
+        if let Some(files) = &self.assembled {
+            members.find(|member| member.role.id == "engineer");
+            return Ok(files.clone());
+        }
+        let context = scope::task_context(&self.base, &self.selected) + &self.reference;
         for member in members {
             let data = if member.role.id == "product" {
                 ""

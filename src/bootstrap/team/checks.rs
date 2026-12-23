@@ -43,6 +43,19 @@ impl Profile {
         if self == Self::Rust { "rs" } else { "mjs" }
     }
 
+    /// Existing files to send, plus the new paths of this language that may be created.
+    pub(super) fn scope(self, base: &Files, files: &[&str], new: &[&str]) -> io::Result<Files> {
+        let mut selected = super::scope::select(base, files)?;
+        let ext = std::ffi::OsStr::new(self.extension());
+        super::evidence::require(
+            new.iter()
+                .all(|name| Path::new(name).extension() == Some(ext)),
+            "Ficheiro novo fora do perfil",
+        )?;
+        super::scope::create(base, &mut selected, new)?;
+        Ok(selected)
+    }
+
     pub fn snapshot(self, root: &Path) -> io::Result<Files> {
         project::collect(root, self.extension(), self.manifests())
     }

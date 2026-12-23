@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory chain` to run a larger change as one to eight parts from a plan you write. One approval covers the plan, tests, team and call ceiling. Later parts build on accepted ones, earlier tests keep running, an interrupted chain resumes without repeating finished parts, and the complete diff gets a final test and review.
+
 - Supervised runs can create files. Each new path needs its own `--create`, and anything else is refused.
 
 - Added `--retry` to `factory run`. After a reply that cannot be applied, does not compile, fails a check or is refused by the reviewer, the engineer gets the reason and one new attempt. The reason stays in the private `failure.txt` of the failed attempt even without the flag.

@@ -68,6 +68,9 @@ impl Fixture {
         Self(root)
     }
     fn command(&self, home: &std::path::Path) -> Command {
+        self.factory(home, "run")
+    }
+    fn factory(&self, home: &std::path::Path, name: &str) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_factory"));
         command
             .current_dir(&self.0)
@@ -76,7 +79,7 @@ impl Fixture {
             .env("PYTHONPATH", &self.0)
             .env("PATH", self.0.join("bin"))
             .env("HOME", home)
-            .args(["run", "--project", ".", "--preset", "default"]);
+            .args([name, "--project", ".", "--preset", "default"]);
         command
     }
     fn run(&self, home: &std::path::Path) -> String {
@@ -172,6 +175,66 @@ printf 'EDIT src/lib.rs\npub fn starts(ms:u32)->bool { ms <= 3000 }\nWITH\nmod l
         text(&runs[1], "candidate/src/limit.rs")
     );
     assert!(!fixture.0.join("src/limit.rs").exists());
+}
+
+#[test]
+fn a_chain_keeps_earlier_parts_working_and_resumes_without_new_calls() {
+    let fixture = Fixture::new();
+    let home = std::env::home_dir().unwrap();
+    // Part 2 first undoes part 1. Only the retry keeps both limits.
+    client(
+        &fixture.0,
+        "codex",
+        r#"echo call >> "${0%/bin/codex}/calls"
+case "$(/bin/cat)" in
+*'This is part 1 of 2'*) old='ms <= 3000' new='ms <= 2000' ;;
+*'Your previous reply was refused.'*) old='ms <= 2000' new='ms > 0 && ms <= 2000' ;;
+*) old='ms <= 2000' new='ms > 0' ;;
+esac
+printf 'EDIT src/lib.rs\npub fn starts(ms:u32)->bool { %s }\nWITH\npub fn starts(ms:u32)->bool { %s }\nEND EDIT' "$old" "$new""#,
+    );
+    let late = "assert!(!limits::starts(2001));";
+    let zero = "assert!(!limits::starts(0));";
+    for (name, body) in [
+        ("late.rs", late.to_string()),
+        ("zero.rs", zero.to_string()),
+        ("whole.rs", format!("{late}{zero}")),
+    ] {
+        let test = format!("#[test] fn limit() {{ {body} }}");
+        fs::write(fixture.0.join(name), test).unwrap();
+    }
+    fs::write(
+        fixture.0.join("plan.txt"),
+        "goal=Limit when a start is valid\ntest=whole.rs\nCA-01=Late starts are refused\nCA-02=Zero is refused\n\nPART 01\ngoal=Refuse starts after 2000 ms\ncovers=CA-01\nedit=src/lib.rs\ntest=late.rs\ncontract=Starts after 2000 ms are refused.\n\nPART 02\ngoal=Refuse zero\ncovers=CA-02\nafter=01\nedit=src/lib.rs\ntest=zero.rs\ncontract=Zero is refused.\n",
+    )
+    .unwrap();
+    let chain = |extra: &[&str]| {
+        let mut command = fixture.factory(&home, "chain");
+        let output = command.args(["--plan", "plan.txt"]).args(extra).output();
+        let output = output.unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let review = chain(&[]);
+    assert!(review.contains("parts=2 max_calls=9\n"), "{review}");
+    assert!(!fixture.0.join("calls").exists());
+    let digest = review.trim_end().rsplit_once("review_sha256=").unwrap().1;
+    let calls = || fs::read_to_string(fixture.0.join("calls")).unwrap();
+    chain(&["--approve", digest]);
+    assert_eq!(calls().lines().count(), 3);
+    chain(&["--approve", digest]);
+    assert_eq!(calls().lines().count(), 3);
+    let run = fs::read_dir(fixture.0.join(".factory"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| path.join("report.txt").is_file())
+        .unwrap();
+    let report = fs::read_to_string(run.join("report.txt")).unwrap();
+    assert!(report.contains("quality=passed\n"), "{report}");
+    assert!(report.ends_with("state=review_required\n"));
+    let patch = fs::read_to_string(run.join("change.patch")).unwrap();
+    assert!(patch.contains("+pub fn starts(ms:u32)->bool { ms > 0 && ms <= 2000 }"));
+    assert!(!patch.contains("factory_part"));
 }
 
 #[test]

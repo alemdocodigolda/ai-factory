@@ -180,6 +180,64 @@ The engineer also receives its previous reply when it has at most 32 KiB. Compil
 
 A path outside the scope, a refusal from another role, an unavailable client, a timeout or a failing base is never retried. The reason stays in the private `failure.txt` of the failed attempt, with or without `--retry`. `factory preview` and `factory select` do not accept `--retry`, so a local task run through a selection keeps one attempt.
 
+### Chain the parts of a larger change
+
+Use `factory chain` when a change does not fit in one 32 KiB run. You write the plan and its tests. Each part runs as a normal supervised attempt on a private copy that already contains the earlier parts. Keep the plan and tests outside `src/` and `tests/`, for example in `.factory/tasks/`.
+
+```text
+goal=Export the attempt history
+test=whole.mjs
+CA-01=The history is readable from code
+CA-02=The export has one line per attempt
+
+PART 01
+goal=Read the history
+covers=CA-01
+edit=src/catalog.mjs
+create=src/history.mjs
+test=history.mjs
+contract=readHistory(dir) returns one object per attempt, oldest first.
+
+PART 02
+goal=Export the history as CSV
+covers=CA-02
+after=01
+edit=src/export.mjs
+read=src/history.mjs
+test=export.mjs
+contract=exportHistory(dir) returns one line per attempt, with a header.
+```
+
+| Field | Rule |
+|---|---|
+| `goal`, `test`, `CA-01`, `CA-02`… | Start the plan. Every criterion needs at least one part |
+| `PART 01`, `PART 02`… | One to eight parts, in the order they run |
+| `covers`, `after` | Criteria of the part, and the earlier parts it depends on. Separate several with commas |
+| `edit`, `create`, `read` | One path per line. A part edits at least one file. All its existing code fits in 32 KiB |
+| `test` | One standalone acceptance case, relative to the plan. It must compile and fail on the current project |
+| `contract` | One line that later parts can rely on |
+
+First review the parts, workers, destinations and call ceiling. This step calls no worker and writes nothing.
+
+```sh
+factory chain --project . --preset default --plan .factory/tasks/export.plan
+```
+
+Then approve that exact plan with the digest it printed. The digest covers the plan, every test, the team, the worker instructions, the project path and its files.
+
+```sh
+factory chain --project . --preset default --plan .factory/tasks/export.plan \
+  --approve '<review-sha256>'
+```
+
+The engineer and reviewer must come from different providers. Workers receive the overall goal, the goal and criteria of the current part, the contracts named in `after` and the listed files. Notes and replies from earlier parts, tests and unlisted files are not sent.
+
+A part is accepted after its own test, the project suite, the tests of all earlier parts and the review pass. Each part has one correction, under the same rules as [`--retry`](#retry-one-refused-reply). After the last part, the whole test runs against the assembled change and the reviewer sees the complete diff, limited to 64 KiB. The result is an ordinary run in `.factory/` with `change.patch`, and your project stays as it was.
+
+If the chain stops, run the same approved command again. It checks the saved copies and continues at the first unfinished part. An interrupted call counts as spent. A part that used both attempts, a refused final review, or any change to the project, plan, tests or team needs a new plan or a new approval.
+
+The attempts of each part stay under `.factory/chain-<review-sha256>/`, so the board and `factory usage` show only the final run. `factory deliver` does not accept a chain yet. Inspect the patch and apply it yourself.
+
 ## Check a private local task
 
 Use the root of a trusted [Rust or Node project](#project-profiles) with Git on PATH, a first commit and a clean checkout. No remote is required. Keep `/.factory/` out of version control. The check never creates a repository, starts a worker, runs the task text or contacts a remote, even with an origin configured.

@@ -35,6 +35,7 @@ use validate::ResultSet;
 
 pub fn approval(command: &str, args: &[OsString]) -> ExitCode {
     match command {
+        "chain" => team::chain::start(args),
         "align" => team::discover::align::start(args),
         "guidance" => team::replay::guidance::start(args),
         "decide" => team::board::decide(args),

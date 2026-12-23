@@ -315,6 +315,8 @@ impl Plan {
             check: Profile::check,
             refusal: Default::default(),
             previous: None,
+            reference: String::new(),
+            assembled: None,
         })
     }
 }
