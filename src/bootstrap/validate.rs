@@ -1,6 +1,7 @@
-use super::process::{Temp, capture};
+use super::process::{Temp, capture, capture_errors};
 use super::task::Task;
 use std::{
+    fmt,
     io::{self, Error},
     path::Path,
     process::Command,
@@ -66,6 +67,61 @@ pub(super) fn tests(success: bool, output: &str) -> io::Result<usize> {
     Ok(count)
 }
 
+/// A failed suite. The detail names compiler errors or tests and never quotes source.
+#[derive(Debug)]
+pub struct Failure {
+    summary: &'static str,
+    detail: String,
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(self.summary)
+    }
+}
+impl std::error::Error for Failure {}
+
+impl Failure {
+    pub fn error(summary: &'static str, detail: String) -> Error {
+        Error::new(io::ErrorKind::InvalidData, Self { summary, detail })
+    }
+
+    pub fn detail(error: &Error) -> Option<&str> {
+        let failure = error.get_ref()?.downcast_ref::<Self>()?;
+        Some(&failure.detail)
+    }
+}
+
+const MAX_DETAIL_LINES: usize = 20;
+const MAX_DETAIL_CHARS: usize = 300;
+
+/// Keep a few short lines, or the general cause when none applies.
+pub(super) fn listed<'a>(lines: impl Iterator<Item = &'a str>, otherwise: &str) -> String {
+    let kept = lines
+        .take(MAX_DETAIL_LINES)
+        .map(|line| line.chars().take(MAX_DETAIL_CHARS).collect())
+        .collect::<Vec<String>>();
+    if kept.is_empty() {
+        return otherwise.into();
+    }
+    kept.join("\n")
+}
+
+// Cargo's short format gives one line per error, without the source around it.
+fn compiler_errors(stderr: &str) -> String {
+    let found = stderr.lines().filter(|line| {
+        (line.starts_with("src/") || line.starts_with("tests/")) && line.contains(": error")
+    });
+    listed(found, "The project no longer compiles.")
+}
+
+fn suite_errors(stdout: &str, stderr: &str) -> String {
+    let failed = stdout
+        .lines()
+        .filter(|line| line.starts_with("test ") && line.ends_with(" ... FAILED"));
+    listed(failed, &compiler_errors(stderr))
+}
+
 #[derive(Debug, PartialEq)]
 pub struct ResultSet {
     pub passed: usize,
@@ -116,23 +172,32 @@ fn registration(code: Option<i32>, out: &str) -> io::Result<bool> {
 
 pub(super) fn suite(source: &Path, build: &Path) -> io::Result<usize> {
     let cargo = || isolated(source, build);
-    let (built, _) = capture(
-        cargo().args(["/opt/homebrew/bin/cargo", "build", "--frozen"]),
-        b"",
+    let short = ["--frozen", "--message-format", "short"];
+    let (built, _, errors) = capture_errors(
+        cargo()
+            .args(["/opt/homebrew/bin/cargo", "build"])
+            .args(short),
         Duration::from_secs(90),
     )?;
     if !built.success() {
-        return Err(Error::new(
-            io::ErrorKind::InvalidData,
+        return Err(Failure::error(
             "Compilação isolada falhou",
+            compiler_errors(&errors),
         ));
     }
-    let (status, stdout) = capture(
-        cargo().args(["/opt/homebrew/bin/cargo", "test", "--frozen"]),
-        b"",
+    let (status, stdout, errors) = capture_errors(
+        cargo()
+            .args(["/opt/homebrew/bin/cargo", "test"])
+            .args(short),
         Duration::from_secs(300),
     )?;
-    tests(status.success(), &stdout).map_err(invalid_result)
+    if !status.success() {
+        return Err(Failure::error(
+            "Testes isolados falharam",
+            suite_errors(&stdout, &errors),
+        ));
+    }
+    tests(true, &stdout).map_err(invalid_result)
 }
 
 fn version(code: Option<i32>, out: &str) -> io::Result<bool> {
@@ -145,6 +210,24 @@ fn version(code: Option<i32>, out: &str) -> io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn errors_name_the_cause_without_source_or_private_paths() {
+        let stderr = "   Compiling a v1.0.0 (/private/tmp/x)\nsrc/a.rs:1:2: warning: unused\nsrc/a.rs:3:5: error[E0308]: mismatched types\nerror: could not compile `a` (/private/tmp/x)\ntests/b.rs:1:1: error: missing";
+        let compiler =
+            "src/a.rs:3:5: error[E0308]: mismatched types\ntests/b.rs:1:1: error: missing";
+        assert_eq!(compiler_errors(stderr), compiler);
+        assert_eq!(compiler_errors(""), "The project no longer compiles.");
+        let stdout = "test a ... ok\ntest b::c ... FAILED\n---- b::c stdout ----\nPRIVATE\ntest result: FAILED.";
+        assert_eq!(suite_errors(stdout, stderr), "test b::c ... FAILED");
+        assert_eq!(suite_errors("", stderr), compiler);
+        let long = format!("src/a.rs: error {}\n", "é".repeat(400)).repeat(30);
+        let short = compiler_errors(&long);
+        assert_eq!(short.lines().count(), 20);
+        assert!(short.lines().all(|line| line.chars().count() == 300));
+    }
+
     #[test]
     fn rejects_empty_failed_and_partial_suites() {
         let line = "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.0s";

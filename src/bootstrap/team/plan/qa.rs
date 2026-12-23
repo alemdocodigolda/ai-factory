@@ -1,7 +1,7 @@
 mod verify;
 
 use super::super::{
-    Run,
+    Mode, Run,
     evidence::{field, profile, read_local, require, run_dir},
     stages::reader,
     stops,
@@ -16,7 +16,7 @@ use std::{
 
 pub enum Step {
     Generate,
-    Run { protected: bool },
+    Run(Mode),
 }
 
 pub fn start(args: &[OsString], step: Step) -> ExitCode {
@@ -189,11 +189,9 @@ fn resume(root: &Path, team: Config<'_>, id: &str, approval: &str, step: Step) -
                 .generation(root, id)?
                 .generate(root, &record.path, qa, None)
         }
-        Step::Run { protected } => {
-            record
-                .reviewed_run(root, members, approval)?
-                .start(Some(id), protected, None)
-        }
+        Step::Run(mode) => record
+            .reviewed_run(root, members, approval)?
+            .attempt(Some(id), mode),
     }
 }
 
@@ -315,6 +313,8 @@ impl Plan {
             selected: self.selected,
             simulate: None,
             check: Profile::check,
+            refusal: Default::default(),
+            previous: None,
         })
     }
 }
