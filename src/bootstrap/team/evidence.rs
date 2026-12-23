@@ -25,6 +25,11 @@ pub(super) fn digest<'a>(report: &'a str, name: &str) -> io::Result<&'a str> {
     Ok(hash)
 }
 
+/// The last run of a chain reviews finished parts, so it calls no worker up to the engineer.
+pub(super) fn assembled(report: &str) -> bool {
+    digest(report, "chain_sha256").is_ok() && field(report, "parts").is_ok()
+}
+
 pub(super) fn profile(report: &str) -> io::Result<Profile> {
     match field(report, "profile")? {
         "Rust" => Ok(Profile::Rust),
