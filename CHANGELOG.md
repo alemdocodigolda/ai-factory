@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Supervised runs can now edit Rust sources that end with embedded test modules. Workers receive only the code above the tests, and the original tests are added back unchanged.
+
 - Added supervised execution for reviewed local plans and generated tests. The private proposal retains its plan, test and task evidence for a separate decision.
 
 - Fixed the Kanban attention filter and totals after a local decision. Cards show the choice, keep dated proposal and decision history when available, and separate pending decisions from stopped runs and evidence to inspect.

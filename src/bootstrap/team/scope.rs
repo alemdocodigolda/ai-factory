@@ -95,6 +95,69 @@ fn safe_path(name: &str) -> bool {
         })
 }
 
+const TESTS: &str = "#[cfg(test)]";
+
+fn is_module(line: &str) -> bool {
+    line.strip_prefix("mod ").is_some_and(|name| {
+        name.strip_suffix(';')
+            .or(name.strip_suffix(" {"))
+            .is_some_and(|name| name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
+    })
+}
+
+fn only_test_modules(text: &str) -> bool {
+    let mut lines = text.lines().filter(|line| !line.is_empty());
+    while let Some(line) = lines.next() {
+        let Some(module) = lines.next().filter(|module| is_module(module)) else {
+            return false;
+        };
+        if line != TESTS || module.ends_with('{') && !lines.any(|line| line == "}") {
+            return false;
+        }
+    }
+    true
+}
+
+// Relies on rustfmt layout. Any other layout is refused, never guessed.
+fn split(source: &str) -> io::Result<(&str, &str)> {
+    let Some(start) = source.find(&format!("\n{TESTS}\n")) else {
+        return Ok((source, ""));
+    };
+    let end = source[..start].trim_end_matches('\n').len();
+    if source[..end].trim().is_empty() || !only_test_modules(&source[start..]) {
+        return Err(Error::other("Separe os testes do código a editar"));
+    }
+    Ok(source.split_at(end + 1))
+}
+
+fn predicate(text: &str) -> &str {
+    let mut depth = 1;
+    let end = text.find(|c| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    });
+    &text[..end.unwrap_or(text.len())]
+}
+
+// Code that detects a test build could pass the checks and behave differently later.
+fn test_conditions(code: &str) -> usize {
+    let text: String = code.split_whitespace().collect();
+    let conditions = ["cfg(", "cfg!(", "cfg_attr("]
+        .iter()
+        .flat_map(|key| text.split(key).skip(1))
+        .filter(|rest| {
+            predicate(rest)
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .any(|word| word == "test")
+        })
+        .count();
+    conditions + text.matches("#[test]").count()
+}
+
 pub fn select(base: &Files, names: &[&str]) -> io::Result<Files> {
     let mut selected = Files::new();
     for &name in names {
@@ -105,10 +168,11 @@ pub fn select(base: &Files, names: &[&str]) -> io::Result<Files> {
         if !safe_path(name) || selected.contains_key(path) {
             return Err(Error::other("Seleção inválida"));
         }
-        if source.contains("#[test]") || source.contains("#[cfg(test)]") {
+        let (code, _) = split(source)?;
+        if code.contains("#[test]") || code.contains(TESTS) {
             return Err(Error::other("Separe os testes do código a editar"));
         }
-        selected.insert(path.into(), source.clone());
+        selected.insert(path.into(), code.into());
     }
     if selected.values().map(String::len).sum::<usize>() > 32768 {
         return Err(Error::other("Contexto demasiado grande"));
@@ -147,6 +211,16 @@ pub fn context(selected: &Files) -> String {
     prompt
 }
 
+pub fn task_context(base: &Files, selected: &Files) -> String {
+    let mut prompt = context(selected);
+    if selected.iter().any(|(path, code)| base[path] != *code) {
+        prompt.push_str(
+            "Test modules are omitted. Keep items that look unused and do not add tests.\n",
+        );
+    }
+    prompt
+}
+
 fn block<'a>(input: &'a str, allowed: &Files) -> io::Result<(&'a Path, &'a str)> {
     let (header, content) = input
         .split_once('\n')
@@ -158,6 +232,14 @@ fn block<'a>(input: &'a str, allowed: &Files) -> io::Result<(&'a Path, &'a str)>
         return Err(super::stops::SCOPE.error());
     }
     Ok((Path::new(name), content))
+}
+
+fn restore(source: &str, original: &str, code: &str) -> io::Result<String> {
+    if test_conditions(code) > test_conditions(original) {
+        return Err(super::stops::SCOPE.error());
+    }
+    let (_, tests) = split(source)?;
+    Ok(format!("{code}\n{tests}"))
 }
 
 pub fn candidate(base: &Files, selected: &Files, answer: &str) -> io::Result<Files> {
@@ -175,8 +257,8 @@ pub fn candidate(base: &Files, selected: &Files, answer: &str) -> io::Result<Fil
     let mut files = base.clone();
     for input in body.split("\nEND FILE\n") {
         let (path, code) = block(input, &remaining)?;
-        remaining.remove(path);
-        files.insert(path.into(), format!("{code}\n"));
+        let original = remaining.remove(path).unwrap_or_default();
+        files.insert(path.into(), restore(&base[path], &original, code)?);
     }
     if files == *base {
         return Err(Error::other("Proposta sem alterações"));
