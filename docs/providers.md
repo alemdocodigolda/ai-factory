@@ -22,6 +22,8 @@ The CLI name is the executable name. The adapter definition provides its provide
 
 Each adapter receives the same task-specific prompt on stdin in an empty working directory. The factory accepts plain output and strips a single Rust code fence when present. A missing executable, timeout, nonzero exit or invalid proposal terminates the task without switching providers. The report stores the agent ID and provider, the task type, source digests and evaluation results. The attempt counter records an attempted dispatch, including an unavailable executable. Each invocation has its own report.
 
+On macOS, each client also starts inside a system sandbox. It can use the network and read its own state, but cannot read anything else in `/Users` or `/Volumes`, including your projects and its own past sessions. It cannot change anything there, not even its own state, so a sign-in that needs renewing has to be renewed outside Factory. Claude can also read the login keychain, where it keeps its sign-in. This limit does not depend on the client's options. Other folders, such as `/Applications`, `/opt` and the temporary directory, stay readable. A client installed in a personal folder can only open its own executable, and custom state folders are not supported. In both cases an unsupported setup stops the call.
+
 ## Per-invocation usage
 
 Team planning, QA and execution default to plain text. For an already authorised invocation, set `FACTORY_USAGE=structured` on that command only. Leave it unset or use `FACTORY_USAGE=text` for the original arguments. Other values stop the adapter. The single-agent pilot remains text-only. Changing the output protocol never authorises a request.

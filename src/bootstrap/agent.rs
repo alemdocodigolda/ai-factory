@@ -1,9 +1,12 @@
 mod structured;
-use super::process::{Temp, capture};
+use super::{
+    barrier,
+    process::{Temp, capture},
+};
 use std::{
     io::{self, Error},
     path::PathBuf,
-    process::{Command, ExitStatus},
+    process::ExitStatus,
     time::Duration,
 };
 
@@ -85,7 +88,7 @@ impl Adapter {
         args: &[&str],
     ) -> io::Result<(ExitStatus, String)> {
         let temp = Temp::new()?;
-        let mut cmd = Command::new(program);
+        let mut cmd = barrier::command(self.id, &program, &temp.path)?;
         cmd.current_dir(&temp.path).args(args);
         capture(&mut cmd, prompt.as_bytes(), Duration::from_secs(180))
     }

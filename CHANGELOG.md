@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Codex and Claude Code now start inside a macOS sandbox that closes personal and external folders. Each client can read its own state but not change it. Your other projects stay out of reach even if a client ignores its options.
+
 - Added `factory chain` to run a larger change as one to eight parts from a plan you write. One approval covers the plan, tests, team and call ceiling. Later parts build on accepted ones, earlier tests keep running, an interrupted chain resumes without repeating finished parts, and the complete diff gets a final test and review.
 
 - Supervised runs can create files. Each new path needs its own `--create`, and anything else is refused.

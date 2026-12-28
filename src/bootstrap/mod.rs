@@ -1,4 +1,5 @@
 mod agent;
+mod barrier;
 mod catalogue;
 mod change;
 mod process;
