@@ -106,7 +106,6 @@ fn the_project_goes_where_each_command_expects_it() {
     let fixture = Fixture::new("position");
     fs::create_dir(fixture.0.join("one/.factory")).unwrap();
     fixture.factory(&["setup", "--project", "one"]);
-    let verify = ["qa", "verify", "--project", "one", "--plan", "x"];
     for (short, long) in [
         (
             &["task", "check", "--profile", "node", "--local-task", "81"][..],
@@ -118,6 +117,21 @@ fn the_project_goes_where_each_command_expects_it() {
             1,
         ),
         (&["board"], 1),
+        (
+            &[
+                "qa",
+                "verify",
+                "--plan",
+                "x",
+                "--approve",
+                "y",
+                "--case",
+                "z",
+                "--approve-case",
+                "w",
+            ],
+            2,
+        ),
     ] {
         let mut full = short.to_vec();
         full.splice(long..long, ["--project", "one"]);
@@ -125,8 +139,6 @@ fn the_project_goes_where_each_command_expects_it() {
         assert_eq!(result, fixture.factory(&full), "{short:?}");
         assert_ne!(result.0, Some(2), "{short:?}");
     }
-    let short = [&verify[..2], &verify[4..]].concat();
-    assert_eq!(fixture.factory(&short), fixture.factory(&verify));
 }
 
 #[test]
@@ -234,8 +246,13 @@ fn an_issue_from_another_repository_is_refused_before_github() {
             .output()
             .unwrap()
     };
-    assert_eq!(request("config").status.code(), Some(1));
-    assert!(!called.exists());
+    let refused = request("config");
+    let error = String::from_utf8(refused.stderr).unwrap();
+    assert!(refused.status.code() == Some(1) && !called.exists());
+    assert!(
+        error.contains("Repositório fora da configuração"),
+        "{error}"
+    );
     // The same request reaches GitHub once the setup names that repository.
     fixture.factory(&["setup", "--project", "one", "--replace"]);
     assert_eq!(request("config").status.code(), Some(1));

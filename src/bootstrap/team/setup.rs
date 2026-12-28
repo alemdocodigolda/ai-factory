@@ -1,5 +1,5 @@
 //! The one project and repository this installation may work on, chosen once by its operator.
-use super::{evidence, github, plan::save_private};
+use super::{evidence, github, plan::save_private, stops};
 use std::{
     env,
     ffi::OsString,
@@ -43,20 +43,11 @@ impl Setup {
             Path::new(&top).canonicalize()? == root,
             "Use a raiz do projeto Git",
         )?;
-        let remotes = github::git(&root, &["remote"])?;
-        let repository = if remotes.lines().any(|name| name == "origin") {
-            let url = github::git(&root, &["remote", "get-url", "--all", "origin"])?;
-            let slug = github::repository(&url);
-            slug.ok_or(Error::other("O origin não é um repositório de github.com"))?
-                .to_owned()
-        } else {
-            NONE.into()
-        };
         let project = root.to_str().filter(|s| !s.contains(char::is_control));
         let project = project.ok_or(Error::other("Caminho do projeto inválido"))?;
         Ok(Self {
             project: project.into(),
-            repository,
+            repository: origin(&root)?,
         })
     }
 
@@ -64,6 +55,16 @@ impl Setup {
         root.canonicalize()
             .is_ok_and(|root| root == Path::new(&self.project))
     }
+}
+
+fn origin(root: &Path) -> io::Result<String> {
+    let remotes = github::git(root, &["remote"])?;
+    if !remotes.lines().any(|name| name == "origin") {
+        return Ok(NONE.into());
+    }
+    let url = github::git(root, &["remote", "get-url", "--all", "origin"])?;
+    let slug = github::repository(&url).map(str::to_owned);
+    slug.ok_or(Error::other("O origin não é um repositório de github.com"))
 }
 
 fn file() -> Option<PathBuf> {
@@ -88,7 +89,9 @@ fn current() -> io::Result<Option<Setup>> {
 /// Refuse a repository other than the configured one before any request to GitHub.
 pub(super) fn repository(slug: &str) -> io::Result<()> {
     let allowed = current()?.is_none_or(|setup| setup.repository.eq_ignore_ascii_case(slug));
-    evidence::require(allowed, "Repositório fora da configuração da factory")
+    allowed
+        .then_some(())
+        .ok_or_else(|| stops::REPOSITORY.error())
 }
 
 // Where each command expects `--project`. Other commands keep it explicit.

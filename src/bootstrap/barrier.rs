@@ -31,13 +31,17 @@ const PROFILE: &str = r#"
 const KEYCHAIN: &str = r#"(allow file-read-data file-read-xattr (subpath (param "KEYCHAIN")))"#;
 
 /// The operator's sandbox for the checks already closes these folders, and sandboxes cannot nest.
-fn closed() -> bool {
-    fs::read_dir("/Users").is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
+fn closed(users: &Path) -> bool {
+    fs::read_dir(users).is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
 }
 
 /// Start `program` behind the barrier. Only macOS provides one, and only macOS can run the checks.
 pub(super) fn command(id: &str, program: &Path, work: &Path) -> io::Result<Command> {
-    if !cfg!(target_os = "macos") || closed() {
+    within(id, program, work, Path::new("/Users"))
+}
+
+fn within(id: &str, program: &Path, work: &Path, users: &Path) -> io::Result<Command> {
+    if !cfg!(target_os = "macos") || closed(users) {
         return Ok(Command::new(program));
     }
     let home = std::env::home_dir().ok_or(Error::other("Sem diretório pessoal"))?;
@@ -89,6 +93,19 @@ mod tests {
             assert!(!profile.contains("allow file-read*"));
             assert!(!args.iter().any(|arg| arg.contains(&format!(".{other}"))));
         }
+    }
+
+    #[test]
+    fn folders_that_are_already_closed_need_no_second_barrier() {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = super::super::process::Temp::new().unwrap();
+        assert!(!closed(&temp.path) && !closed(&temp.path.join("absent")));
+        let users = temp.path.join("users");
+        fs::create_dir(&users).unwrap();
+        fs::set_permissions(&users, fs::Permissions::from_mode(0o000)).unwrap();
+        let program = Path::new("/bin/ls");
+        let started = within("codex", program, &temp.path, &users).unwrap();
+        assert_eq!(started.get_program(), program);
     }
 
     #[test]

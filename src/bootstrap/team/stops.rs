@@ -26,6 +26,11 @@ pub(super) const INVALID: Reason = Reason(
     "Invalid response.",
 );
 pub(super) const SCOPE: Reason = Reason("scope_refused", "Âmbito recusado.", "Scope refused.");
+pub(super) const REPOSITORY: Reason = Reason(
+    "scope_refused",
+    "Repositório fora da configuração da factory.",
+    "Repository outside the factory setup.",
+);
 pub(super) const APPROVAL: Reason = Reason(
     "approval_refused",
     "Aprovação recusada ou desatualizada.",
