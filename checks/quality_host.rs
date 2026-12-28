@@ -79,6 +79,7 @@ impl Fixture {
             .env("PYTHONPATH", &self.0)
             .env("PATH", self.0.join("bin"))
             .env("HOME", home)
+            .env("FACTORY_CONFIG_DIR", self.0.join("no-setup"))
             .args([name, "--project", ".", "--preset", "default"]);
         command
     }

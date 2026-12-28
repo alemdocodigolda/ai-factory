@@ -30,6 +30,7 @@ pub use team::eligibility::{eligible, recommend};
 pub use team::feedback;
 pub use team::local_task;
 pub use team::plan::plan;
+pub use team::setup;
 use team::stops;
 pub use team::stops::explain;
 use validate::ResultSet;

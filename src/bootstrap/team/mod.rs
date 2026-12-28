@@ -16,6 +16,7 @@ pub(super) mod replay;
 mod retry;
 mod scope;
 pub(super) mod selection;
+pub mod setup;
 mod stages;
 pub(super) mod stops;
 use stages::{Call, Trace};

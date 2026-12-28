@@ -1,0 +1,3 @@
+# Tests use projects of their own, so they never read the operator's setup.
+[env]
+FACTORY_CONFIG_DIR = { value = "target/no-setup", relative = true }

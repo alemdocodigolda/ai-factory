@@ -14,6 +14,24 @@ The old pilot recognizes two phrases and one manifest. The new path must take an
 
 Scope includes CLI routing, role configuration, scoped proposals, isolated checks, reports, tests and operator instructions. Use the existing Codex and Claude Code clients with their session defaults. The initial team uses Codex for engineering and Claude Code for review. Each run allows at most one call per role. No new dependencies, arbitrary shell commands, automatic retries, self-specific rules, governance edits or automatic integration. Support is limited to trusted, dependency-free projects with the layouts below. Remote sessions may consume quota. All provider output needs human review.
 
+## Limit an installation to one project
+
+Run this once after installing, from the root of the project's own clone.
+
+```sh
+factory setup --project .
+```
+
+It stores the full path of the folder and the GitHub repository of its `origin` in `~/.config/factory/setup.txt`, readable only by you. From then on:
+
+- Commands that take `--project` as a direct argument use that folder when you leave it out. `preview`, `select` and `compare` still need it written.
+- Any other `--project` is refused before the command starts.
+- A GitHub issue or delivery is refused if the clone's `origin` is no longer that repository. A project without an `origin` stays local.
+
+`factory setup` shows the current choice and `factory setup --project <dir> --replace` changes it. An unreadable setup stops every command that could use it. Without a setup, each command accepts the folder you give it, as before.
+
+The setup limits what Factory works on. Test and plan paths that you pass on the command line can still be outside the project. The [provider sandbox](providers.md#provider-contract) separately keeps Codex and Claude Code out of your folders. To use another setup in one shell, for example to run the host checks, set `FACTORY_CONFIG_DIR`.
+
 ## V0.8 · Choose a team
 
 The executable contains [the catalogue](../src/bootstrap/roles.rs). No initialization step, generated project files or account access is needed to inspect it. Use `factory roles list` for the practices and `factory teams show default` or `factory teams show full` for the exact bindings. The list is also the required order in a team file.
