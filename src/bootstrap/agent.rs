@@ -1,8 +1,5 @@
 mod structured;
-use super::{
-    barrier,
-    process::{Temp, capture},
-};
+use super::{barrier, process::capture};
 use std::{
     io::{self, Error},
     path::PathBuf,
@@ -87,10 +84,11 @@ impl Adapter {
         prompt: &str,
         args: &[&str],
     ) -> io::Result<(ExitStatus, String)> {
-        let temp = Temp::new()?;
-        let mut cmd = barrier::command(self.id, &program, &temp.path)?;
-        cmd.current_dir(&temp.path).args(args);
-        capture(&mut cmd, prompt.as_bytes(), Duration::from_secs(180))
+        let mut client = barrier::client(self.id, &program)?;
+        let command = client.command.args(args);
+        let result = capture(command, prompt.as_bytes(), Duration::from_secs(180));
+        client.finish();
+        result
     }
 
     fn answer(success: bool, out: &str) -> io::Result<String> {
@@ -108,7 +106,7 @@ impl Adapter {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::process::Temp;
     use std::{fs, os::unix::fs::PermissionsExt};
     #[test]
     fn restricts_codex_and_passes_data_on_stdin() {
