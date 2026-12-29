@@ -857,12 +857,23 @@ fn structured_usage_does_not_retry_or_disclose_the_payload_of_a_failed_client() 
 }
 
 #[test]
-fn an_expired_claude_sign_in_is_named_without_the_raw_error() {
-    for (mode, reply) in [
-        ("text", "Failed to authenticate. API Error: 401 PRIVATE"),
+fn a_known_claude_failure_is_named_without_the_raw_error() {
+    const SIGN_IN: &str = "Use claude auth login no Terminal.";
+    for (mode, reply, reason) in [
+        (
+            "text",
+            "Failed to authenticate. API Error: 401 PRIVATE",
+            SIGN_IN,
+        ),
+        (
+            "text",
+            "You've hit your session limit PRIVATE",
+            "O limite de utilização do Claude foi atingido.",
+        ),
         (
             "structured",
             r#"{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate. API Error: 401 PRIVATE"}"#,
+            SIGN_IN,
         ),
     ] {
         let p = Project::new();
@@ -880,10 +891,7 @@ fn an_expired_claude_sign_in_is_named_without_the_raw_error() {
             .unwrap();
         let text = String::from_utf8(output.stderr).unwrap();
         assert!(text.contains("architect provider_unavailable") && !text.contains("PRIVATE"));
-        assert!(
-            text.contains("Use claude auth login no Terminal."),
-            "{text}"
-        );
+        assert!(text.contains(reason), "{text}");
         assert!(
             read(p.only_attempt().join("stages-v1.tsv")).ends_with("stop\tprovider_unavailable\n")
         );
