@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added `factory chain --status` to show which parts of a chain are finished and how many calls each has spent, without calling workers.
+
 - Added `factory setup` to choose one project folder once. Later commands use it when `--project` is left out, and refuse any other folder or GitHub repository.
 
 - A Rust project with a Cargo configuration file in it or above it is refused with a clear reason. Before, its checks failed without one.

@@ -2,6 +2,7 @@
 //! interrupted chain continues at the first part without an accepted run.
 mod plan;
 mod record;
+mod status;
 
 use super::{
     Check, Config, Files, Member, Mode, Profile, Propose, Run, eligibility,
@@ -90,10 +91,18 @@ fn approve(request: &Request<'_>) -> io::Result<()> {
 }
 
 pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
-    let Some(request) = parse(args) else {
-        return ExitCode::from(2);
+    let result = match args {
+        [project, root, flag, digest] if project == "--project" && flag == "--status" => {
+            status::show(Path::new(root), digest)
+        }
+        _ => {
+            let Some(request) = parse(args) else {
+                return ExitCode::from(2);
+            };
+            approve(&request)
+        }
     };
-    match approve(&request) {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Encadeamento interrompido. {error}");

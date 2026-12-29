@@ -254,7 +254,15 @@ A part is accepted after its own test, the project suite, the tests of all earli
 
 If the chain stops, run the same approved command again. It checks the saved copies and continues at the first unfinished part. An interrupted call counts as spent. A part that used both attempts, a refused final review, or any change to the project, plan, tests or team needs a new plan or a new approval.
 
-The attempts of each part stay under `.factory/chain-<review-sha256>/`, so the board and automatic feedback cover only the final run. To count every call, read the usage files of each part as well. `factory deliver` does not accept a chain yet. Inspect the patch and apply it yourself.
+The attempts of each part stay under `.factory/chain-<review-sha256>/`, so the board and automatic feedback cover only the final run. `factory deliver` does not accept a chain yet. Inspect the patch and apply it yourself.
+
+To see where a chain stands, use the digest you approved:
+
+```sh
+factory chain --project . --status <review-sha256>
+```
+
+It calls no worker and writes nothing. Each started part shows `state=done` or `state=pending` and the calls it has spent. `total_calls` also counts the final review.
 
 ## Check a private local task
 
