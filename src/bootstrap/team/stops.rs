@@ -19,6 +19,16 @@ const UNAVAILABLE: Reason = Reason(
     "Cliente indisponível.",
     "Provider client unavailable.",
 );
+const SIGN_IN: Reason = Reason(
+    "provider_unavailable",
+    "A sessão do Claude expirou ou não existe. Use claude auth login no Terminal.",
+    "The Claude sign-in expired or is missing. Use claude auth login in a terminal.",
+);
+const LIMIT: Reason = Reason(
+    "provider_unavailable",
+    "O limite de utilização do Claude foi atingido.",
+    "The Claude usage limit was reached.",
+);
 const TIMEOUT: Reason = Reason("timeout", "Tempo esgotado.", "Time limit reached.");
 pub(super) const INVALID: Reason = Reason(
     "invalid_response",
@@ -119,6 +129,8 @@ pub(in crate::bootstrap) fn record_pilot(file: &mut impl Write, error: &Error) -
 pub(super) fn provider(error: Error) -> Error {
     match error.kind() {
         ErrorKind::NotFound | ErrorKind::PermissionDenied => UNAVAILABLE.error(),
+        ErrorKind::NotConnected => SIGN_IN.error(),
+        ErrorKind::QuotaExceeded => LIMIT.error(),
         ErrorKind::InvalidData => INVALID.error(),
         _ => error,
     }

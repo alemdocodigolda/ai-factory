@@ -857,6 +857,48 @@ fn structured_usage_does_not_retry_or_disclose_the_payload_of_a_failed_client() 
 }
 
 #[test]
+fn a_known_claude_failure_is_named_without_the_raw_error() {
+    const SIGN_IN: &str = "Use claude auth login no Terminal.";
+    for (mode, reply, reason) in [
+        (
+            "text",
+            "Failed to authenticate. API Error: 401 PRIVATE",
+            SIGN_IN,
+        ),
+        (
+            "text",
+            "You've hit your session limit PRIVATE",
+            "O limite de utilização do Claude foi atingido.",
+        ),
+        (
+            "structured",
+            r#"{"type":"result","subtype":"success","is_error":true,"result":"Failed to authenticate. API Error: 401 PRIVATE"}"#,
+            SIGN_IN,
+        ),
+    ] {
+        let p = Project::new();
+        p.stub("claude", r#"printf %s "$CLAUDE"; exit 1"#);
+        let product = match mode {
+            "text" => "APPROVE\nCount distinct names",
+            _ => PRODUCT_EVENTS,
+        };
+        let output = p
+            .plan("node", FULL)
+            .env("FACTORY_USAGE", mode)
+            .env("CODEX", product)
+            .env("CLAUDE", reply)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert!(text.contains("architect provider_unavailable") && !text.contains("PRIVATE"));
+        assert!(text.contains(reason), "{text}");
+        assert!(
+            read(p.only_attempt().join("stages-v1.tsv")).ends_with("stop\tprovider_unavailable\n")
+        );
+    }
+}
+
+#[test]
 fn structured_usage_qa_preserves_the_exact_test_and_never_falls_back_to_text() {
     let p = Project::new();
     let (dir, hash) = p.prepare("rust", "src/lib.rs");

@@ -241,8 +241,18 @@ fn files(fixture: &Fixture, start: &str) -> Vec<PathBuf> {
 
 #[test]
 fn refused_or_unreadable_replies_leave_no_plan() {
-    let cases: [(&str, Propose); 4] = [
-        ("approval_refused", |_, _| Ok("REQUEST_CHANGES".into())),
+    let cases: [(&str, Propose); 6] = [
+        (
+            "O agente architect recusou o pedido sem indicar o motivo.",
+            |_, _| Ok("REQUEST_CHANGES".into()),
+        ),
+        ("architect recusou o pedido: Unclear goal.", |_, prompt| {
+            assert!(prompt.contains("add the reason on line two"));
+            Ok("REQUEST_CHANGES\nUnclear goal.".into())
+        }),
+        ("invalid_response", |_, _| {
+            Ok("REQUEST_CHANGES\none\ntwo".into())
+        }),
         ("invalid_response", |_, _| Ok(PARTS.into())),
         ("invalid_response", |_, _| {
             Ok(format!("APPROVE\n{PARTS}\x1b"))
@@ -267,8 +277,9 @@ fn a_test_that_cannot_judge_its_part_stops_the_next_call() {
         ("part-01.mjs não é válido", |worker, prompt| {
             first_test(worker, prompt, "ACCEPTANCE\nsrc/absent.mjs=x\n")
         }),
-        ("qa approval_refused", |worker, prompt| {
-            first_test(worker, prompt, "REQUEST_CHANGES")
+        ("qa recusou o pedido: No records.", |worker, prompt| {
+            assert!(prompt.contains("add the reason on line two"));
+            first_test(worker, prompt, "REQUEST_CHANGES\nNo records.")
         }),
     ];
     for (reason, agent) in cases {

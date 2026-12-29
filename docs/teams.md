@@ -288,6 +288,8 @@ factory chain --project . --preset full --divide export --profile node \
 3. QA receives one part at a time, with the source it edits or reads, and writes its test. The last call covers the whole change and receives every edited source. When those exceed 32 KiB together, it receives the map instead. Rust requests also include the package name from `Cargo.toml`.
 4. Each test runs on the current project in the check sandbox. It must compile and fail. The first unusable test stops the division.
 
+A worker that refuses is asked for a one-line reason, and the command prints it.
+
 The division uses one call for the architect, one per part and one for the whole test, so at most 10. Nothing is repeated on its own, and approving the same digest again starts a new division with new calls. The task title and the project tests stay local.
 
 The result is `chain.plan` and its tests in a private folder under `.factory/`. Read them all. A weak test accepts weak code. Then review and approve the plan with `factory chain --plan`, using the printed path. The team that runs it can be a different one, such as the `default` preset. If the division stops, the proposed plan and any finished tests stay in that folder. You can correct or complete them by hand.
@@ -831,7 +833,7 @@ After an interrupted team command, inspect its short PT and EN explanation. To r
 
 | Code | Evidence |
 |---|---|
-| provider_unavailable | Client executable missing or inaccessible during dispatch |
+| provider_unavailable | Client executable missing or inaccessible, or a Claude call that failed because its sign-in expired or its usage limit was reached |
 | timeout | A timed operation exceeded its limit |
 | invalid_response | Malformed proposal, test or decision |
 | scope_refused | The requested selection or proposed file was outside the allowed scope |
