@@ -1,5 +1,6 @@
 //! Runs the parts of one approved plan in order. The only state is the evidence on disk, so an
 //! interrupted chain continues at the first part without an accepted run.
+mod divide;
 mod plan;
 mod record;
 mod status;
@@ -32,6 +33,20 @@ struct Hooks {
     probe: Probe,
 }
 
+impl Hooks {
+    // A test that already passes, or does not compile, could never show that a part worked.
+    fn unmet(&self, profile: Profile, root: &Path, name: &str, test: &str) -> io::Result<()> {
+        let passes = (self.probe)(profile, root, test)
+            .map_err(|error| Error::other(format!("O teste {name} não é válido. {error}")))?;
+        if passes {
+            return Err(Error::other(format!(
+                "O teste {name} já passa no projeto atual."
+            )));
+        }
+        Ok(())
+    }
+}
+
 fn probe(profile: Profile, root: &Path, test: &str) -> io::Result<bool> {
     profile.acceptance(profile.snapshot(root)?, test, None)
 }
@@ -55,15 +70,19 @@ struct Request<'a> {
     approval: Option<&'a OsString>,
 }
 
+fn approval(rest: &[OsString]) -> Option<Option<&OsString>> {
+    match rest {
+        [] => Some(None),
+        [approve, digest] if approve == "--approve" => Some(Some(digest)),
+        _ => None,
+    }
+}
+
 fn parse(args: &[OsString]) -> Option<Request<'_>> {
     let [project, root, flag, team, key, path, rest @ ..] = args else {
         return None;
     };
-    let approval = match rest {
-        [] => None,
-        [approve, digest] if approve == "--approve" => Some(digest),
-        _ => return None,
-    };
+    let approval = approval(rest)?;
     let config = Config::parse(flag, team)?;
     (project == "--project" && key == "--plan").then_some(Request {
         root: Path::new(root),
@@ -73,13 +92,14 @@ fn parse(args: &[OsString]) -> Option<Request<'_>> {
     })
 }
 
+const HOOKS: Hooks = Hooks {
+    simulate: None,
+    check: Profile::check,
+    probe,
+};
+
 fn approve(request: &Request<'_>) -> io::Result<()> {
-    let hooks = Hooks {
-        simulate: None,
-        check: Profile::check,
-        probe,
-    };
-    let chain = Chain::read(request.root, &request.config, request.plan, hooks)?;
+    let chain = Chain::read(request.root, &request.config, request.plan, HOOKS)?;
     let Some(digest) = request.approval else {
         return chain.describe();
     };
@@ -91,6 +111,9 @@ fn approve(request: &Request<'_>) -> io::Result<()> {
 }
 
 pub(in crate::bootstrap) fn start(args: &[OsString]) -> ExitCode {
+    if args.get(4).is_some_and(|flag| flag == "--divide") {
+        return divide::start(args);
+    }
     let result = match args {
         [project, root, flag, digest] if project == "--project" && flag == "--status" => {
             status::show(Path::new(root), digest)
@@ -136,8 +159,8 @@ fn independent(team: &str) -> io::Result<()> {
 
 // The acceptance case of each part, then the one for the whole change.
 fn tests(plan: &Plan, folder: &Path) -> io::Result<(Profile, Vec<String>, String)> {
-    let profile =
-        Profile::from_test(Path::new(&plan.test)).ok_or(Error::other("Use testes .rs ou .mjs."))?;
+    let profile = Profile::from_test(Path::new(&plan.task.test))
+        .ok_or(Error::other("Use testes .rs ou .mjs."))?;
     let load = |name: &String| {
         require(
             Profile::from_test(Path::new(name)) == Some(profile),
@@ -147,7 +170,7 @@ fn tests(plan: &Plan, folder: &Path) -> io::Result<(Profile, Vec<String>, String
     };
     let parts = plan.parts.iter().map(|part| load(&part.test));
     let parts = parts.collect::<io::Result<_>>()?;
-    Ok((profile, parts, load(&plan.test)?))
+    Ok((profile, parts, load(&plan.task.test)?))
 }
 
 fn project_files(root: &Path, profile: Profile, plan: &Plan) -> io::Result<Files> {
@@ -267,18 +290,11 @@ impl<'a> Chain<'a> {
         self.finish(self.product(&files))
     }
 
-    // A test that already passes, or does not compile, could never show that a part worked.
     fn preflight(&self) -> io::Result<()> {
         let names = self.plan.parts.iter().map(|part| &part.test);
-        let whole = (&self.plan.test, &self.whole);
+        let whole = (&self.plan.task.test, &self.whole);
         for (name, test) in names.zip(&self.tests).chain([whole]) {
-            let passes = (self.hooks.probe)(self.profile, self.root, test)
-                .map_err(|error| Error::other(format!("O teste {name} não é válido. {error}")))?;
-            if passes {
-                return Err(Error::other(format!(
-                    "O teste {name} já passa no projeto atual."
-                )));
-            }
+            self.hooks.unmet(self.profile, self.root, name, test)?;
         }
         Ok(())
     }
@@ -402,7 +418,7 @@ impl<'a> Chain<'a> {
             ..self.prepare(
                 self.root,
                 self.base.clone(),
-                self.plan.whole_goal(),
+                self.plan.task.goal(),
                 self.whole.clone(),
                 format!("parts={}\n", self.plan.parts.len()),
                 selected,
