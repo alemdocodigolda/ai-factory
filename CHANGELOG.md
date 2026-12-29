@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When `factory chain --divide` writes the test of the whole change, QA now also receives the tests already written for the parts and the real binary names. It is told to accept every correct solution instead of a fixed list of phrases.
+
 - A Claude call that fails because the sign-in expired or the usage limit was reached now says so. Before, it stopped with an unknown cause.
 
 - Added `factory chain --divide` to turn a private local task into a chain plan. An architect proposes the parts from file names, sizes and public function names, and QA writes one test for each part and one for the whole change. A plan with a criterion without a part, a circular dependency or an oversized part is refused before QA is called, and each test must fail on the current project. A worker that refuses gives its reason. You still review and approve the plan before any code is written.

@@ -285,7 +285,7 @@ factory chain --project . --preset full --divide export --profile node \
 
 1. The architect receives the goal, the criteria and the map, and proposes one to eight parts.
 2. The coordinator applies every rule of the table above. A criterion without a part, a dependency on a later part, an unknown path or a part over 32 KiB stops the division before QA is called.
-3. QA receives one part at a time, with the source it edits or reads, and writes its test. The last call covers the whole change and receives every edited source. When those exceed 32 KiB together, it receives the map instead. Rust requests also include the package name from `Cargo.toml`.
+3. QA receives one part at a time, with the source it edits or reads, and writes its test. The last call covers the whole change and receives every edited source. When those exceed 32 KiB together, it receives the map instead. It also receives the tests of the parts, up to 32 KiB. Rust requests include the binary names from `Cargo.toml`.
 4. Each test runs on the current project in the check sandbox. It must compile and fail. The first unusable test stops the division.
 
 A worker that refuses is asked for a one-line reason, and the command prints it.

@@ -158,6 +158,7 @@ fn each_worker_receives_only_what_the_review_lists() {
     let fixture = repo();
     let agent: Propose = |worker, prompt| {
         assert!(!prompt.contains("PRIVATE"));
+        assert_eq!(prompt.contains(FAIR), worker.id == "codex");
         if worker.id == "claude" {
             assert!(prompt.contains("Goal: Export the history\nCA-01: The first value changes\n"));
             assert!(prompt.contains(
@@ -174,6 +175,9 @@ fn each_worker_receives_only_what_the_review_lists() {
             assert!(prompt.contains("CA-01: The first") && prompt.contains("CA-02: The second"));
             assert!(prompt.contains("A part of the change guarantees: The first value is new.\nA part of the change guarantees: The second value is new.\n"));
             assert!(prompt.contains("FILE src/a.mjs\n") && prompt.contains("FILE src/b.mjs\n"));
+            assert!(prompt.contains(
+                "Tests already written for the parts:\nFILE part-01.mjs\nsrc/a.mjs=new a\nEND FILE\nFILE part-02.mjs\n"
+            ));
         }
         proposer(worker, prompt)
     };
@@ -364,11 +368,23 @@ fn the_map_lists_public_functions_without_their_code() {
 }
 
 #[test]
-fn a_rust_test_is_told_the_package_name() {
-    let manifest = "[package]\nname = \"tool\"\n\n[[bin]]\nname = \"other\"\n";
-    let files = Files::from([("Cargo.toml".into(), manifest.into())]);
-    assert_eq!(package(&files), "Cargo package: name = \"tool\"\n");
-    assert_eq!(package(&Files::new()), "");
+fn a_rust_test_is_told_the_binary_names() {
+    let named = |manifest: &str| {
+        let files = Files::from([("Cargo.toml".into(), manifest.into())]);
+        binaries(&files)
+    };
+    let package = "[package]\nname = \"tool\"\n\n[lib]\nname = \"base\"\n";
+    assert_eq!(named(package), "Cargo binary: \"tool\"\n");
+    let two = "[[bin]]\nname = \"a\"\n\n[[bin]]\nname = \"b\"\n";
+    let both = format!("{package}{two}");
+    assert_eq!(named(&both), "Cargo binary: \"a\", \"b\"\n");
+    assert_eq!(binaries(&Files::new()), "");
+}
+
+#[test]
+fn the_tests_of_the_parts_are_left_out_when_they_do_not_fit() {
+    assert!(examples(&"x".repeat(MAX_MAP)).ends_with('x'));
+    assert_eq!(examples(&"x".repeat(MAX_MAP + 1)), "");
 }
 
 #[test]
