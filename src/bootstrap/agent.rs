@@ -69,13 +69,38 @@ impl Adapter {
     ) -> io::Result<Reply> {
         let args = self.team_args(model)?;
         let (status, out) = self.execute(program, prompt, &args)?;
-        if args == self.args {
-            return Ok(Reply {
+        let mut reply = if args == self.args {
+            Reply {
                 answer: Self::answer(status.success(), &out),
                 fields: String::new(),
-            });
+            }
+        } else {
+            structured::decode(self.id, status.success(), &out, exact)?
+        };
+        reply.answer = reply.answer.map_err(|error| self.cause(&out, error));
+        Ok(reply)
+    }
+
+    // Claude Code prints these errors as its result. Only a fixed cause leaves this function.
+    fn cause(&self, out: &str, error: Error) -> Error {
+        const SIGN_IN: &[&str] = &[
+            "API Error: 401",
+            "Not logged in",
+            "Login expired",
+            "Login reached its time limit",
+            "Authentication required",
+            "OAuth token revoked",
+            "OAuth session expired",
+        ];
+        const LIMIT: &[&str] = &["You've hit your ", "Request rejected (429)"];
+        let shows = |known: &[&str]| self.id == "claude" && known.iter().any(|s| out.contains(s));
+        if shows(SIGN_IN) {
+            return io::ErrorKind::NotConnected.into();
         }
-        structured::decode(self.id, status.success(), &out, exact)
+        if shows(LIMIT) {
+            return io::ErrorKind::QuotaExceeded.into();
+        }
+        error
     }
 
     fn execute(
@@ -165,5 +190,32 @@ printf '%s\n' "$@"
             assert!(args.contains(&opt));
         }
         assert!(adapter.invoke("/usr/bin/false".into(), "").is_err());
+    }
+    #[test]
+    fn a_failed_claude_call_keeps_only_a_known_cause() {
+        let dir = Temp::new().unwrap();
+        let script = dir.path.join("provider");
+        let kind = |id: &str, code: u8, text: &str| {
+            fs::write(
+                &script,
+                format!("#!/bin/sh\necho \"{text}\"\nexit {code}\n"),
+            )
+            .unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+            let agents = super::super::registry::AGENTS;
+            let adapter = agents.iter().find(|a| a.id == id).unwrap();
+            let reply = adapter.team_reply(script.clone(), "", None, false).unwrap();
+            reply.answer.map_err(|error| error.kind())
+        };
+        use std::io::ErrorKind::{NotConnected, Other, QuotaExceeded};
+        let expired = "Failed to authenticate. API Error: 401 PRIVATE";
+        assert_eq!(kind("claude", 1, expired), Err(NotConnected));
+        assert_eq!(
+            kind("claude", 1, "You've hit your session limit"),
+            Err(QuotaExceeded)
+        );
+        assert_eq!(kind("claude", 1, "PRIVATE"), Err(Other));
+        assert_eq!(kind("codex", 1, expired), Err(Other));
+        assert_eq!(kind("claude", 0, expired), Ok(expired.into()));
     }
 }

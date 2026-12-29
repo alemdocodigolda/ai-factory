@@ -833,7 +833,7 @@ After an interrupted team command, inspect its short PT and EN explanation. To r
 
 | Code | Evidence |
 |---|---|
-| provider_unavailable | Client executable missing or inaccessible during dispatch |
+| provider_unavailable | Client executable missing or inaccessible, or a Claude call that failed because its sign-in expired or its usage limit was reached |
 | timeout | A timed operation exceeded its limit |
 | invalid_response | Malformed proposal, test or decision |
 | scope_refused | The requested selection or proposed file was outside the allowed scope |

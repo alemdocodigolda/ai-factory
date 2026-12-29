@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A Claude call that fails because the sign-in expired or the usage limit was reached now says so. Before, it stopped with an unknown cause.
+
 - Added `factory chain --divide` to turn a private local task into a chain plan. An architect proposes the parts from file names, sizes and public function names, and QA writes one test for each part and one for the whole change. A plan with a criterion without a part, a circular dependency or an oversized part is refused before QA is called, and each test must fail on the current project. A worker that refuses gives its reason. You still review and approve the plan before any code is written.
 
 - Added `factory chain --status` to show which parts of a chain are finished and how many calls each has spent, without calling workers.
