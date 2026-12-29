@@ -3,7 +3,7 @@ use super::super::{
 };
 use std::{
     io::{self, Error},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 pub(super) const MAX_PARTS: usize = 8;
@@ -14,10 +14,30 @@ pub(super) fn number(index: usize) -> String {
 }
 
 pub(super) struct Plan {
+    pub(super) task: Task,
+    pub(super) parts: Vec<Part>,
+}
+
+/// The lines before the first part: the whole change, how it is judged and its test.
+pub(super) struct Task {
     goal: String,
     criteria: Vec<String>,
     pub(super) test: String,
-    pub(super) parts: Vec<Part>,
+}
+
+impl Task {
+    pub(super) fn parse(lines: &[&str]) -> io::Result<Self> {
+        let mut fields = Fields::read(lines)?;
+        Ok(Self {
+            goal: fields.one("goal")?,
+            test: fields.one("test")?,
+            criteria: criteria(fields)?,
+        })
+    }
+
+    pub(super) fn goal(&self) -> String {
+        format!("{}\n{}", self.goal, self.criteria.join("\n"))
+    }
 }
 
 pub(super) struct Part {
@@ -129,6 +149,12 @@ impl Part {
             .map_err(|_| Error::other("Caminhos inválidos ou mais de 32 KiB de código numa parte."))
     }
 
+    /// The files this part adds, still empty.
+    pub(super) fn placeholders(&self) -> impl Iterator<Item = (PathBuf, String)> {
+        let created = self.create.iter();
+        created.map(|name| (name.into(), String::new()))
+    }
+
     /// The files this part may change, then the ones it only reads.
     pub(super) fn select(&self, profile: Profile, files: &Files) -> io::Result<(Files, Files)> {
         let names = |list: &[String]| -> Vec<String> { list.to_vec() };
@@ -151,34 +177,26 @@ impl Plan {
             (1..=MAX_PARTS).contains(&bounds.len()),
             "Use entre uma e oito partes.",
         )?;
-        let mut fields = Fields::read(&lines[..bounds[0]])?;
+        let task = Task::parse(&lines[..bounds[0]])?;
         bounds.push(lines.len());
-        let goal = fields.one("goal")?;
-        let test = fields.one("test")?;
-        let criteria = criteria(fields)?;
+        let criteria = task.criteria.len();
         let parts = bounds
             .windows(2)
             .enumerate()
-            .map(|(i, range)| Part::read(&lines[range[0]..range[1]], i, criteria.len()))
+            .map(|(i, range)| Part::read(&lines[range[0]..range[1]], i, criteria))
             .collect::<io::Result<Vec<_>>>()?;
         require(
-            (0..criteria.len()).all(|i| parts.iter().any(|part| part.covers.contains(&i))),
+            (0..criteria).all(|i| parts.iter().any(|part| part.covers.contains(&i))),
             "Cada critério precisa de uma parte.",
         )?;
-        Ok(Self {
-            goal,
-            criteria,
-            test,
-            parts,
-        })
+        Ok(Self { task, parts })
     }
 
     pub(super) fn validate(&self, profile: Profile, base: &Files) -> io::Result<()> {
         let mut files = base.clone();
         for (index, part) in self.parts.iter().enumerate() {
             part.scope(profile, &files, &self.parts[..index])?;
-            let created = part.create.iter();
-            files.extend(created.map(|name| (name.into(), String::new())));
+            files.extend(part.placeholders());
         }
         Ok(())
     }
@@ -191,10 +209,10 @@ impl Plan {
             part.goal,
             index + 1,
             self.parts.len(),
-            self.goal
+            self.task.goal
         );
         for criterion in &part.covers {
-            text.push_str(&self.criteria[*criterion]);
+            text.push_str(&self.task.criteria[*criterion]);
             text.push('\n');
         }
         for earlier in &part.after {
@@ -205,8 +223,12 @@ impl Plan {
         text
     }
 
-    pub(super) fn whole_goal(&self) -> String {
-        format!("{}\n{}", self.goal, self.criteria.join("\n"))
+    /// What the parts promise together, for the worker that writes the last test.
+    pub(super) fn contracts(&self) -> String {
+        let parts = self.parts.iter();
+        parts
+            .map(|part| format!("A part of the change guarantees: {}\n", part.contract))
+            .collect()
     }
 }
 

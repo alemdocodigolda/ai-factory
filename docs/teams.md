@@ -71,12 +71,14 @@ The operator supplies both mandatory lists for this exact query, in the order sh
 |---|---|---|
 | `plan` | `product` | `goal` |
 | `plan` | `architect` | `paths` |
+| `divide` | `architect` | `map` |
+| `divide` | `qa` | `source` |
 | `qa` | `qa` | `source` |
 | `run` | `product` | `goal` |
 | `run` | `architect`, `engineer` | `source` |
 | `run` | `qa`, `security`, `reviewer`, `release` | `diff` |
 
-These scopes describe the payload of a possible later call. All include the goal, role instructions, worker guidance and any criterion sent with the goal. `paths` adds eligible names, `source` adds selected file contents and `diff` adds the tested patch with context lines.
+These scopes describe the payload of a possible later call. All include the goal, role instructions, worker guidance and any criterion sent with the goal. `paths` adds eligible names, `map` adds those names with sizes and public function names, `source` adds selected file contents and `diff` adds the tested patch with context lines.
 
 Supply one or more `--preset` or `--team` selectors to compare workers across valid teams. Identical assignments for the requested role appear once. Conflicting adapters or guidance for the same name block the query. Use `--worker <name>` to require one identity. Any `--model <id>` blocks eligibility until model identity can be verified. No substitution occurs.
 
@@ -263,6 +265,32 @@ factory chain --project . --status <review-sha256>
 ```
 
 It calls no worker and writes nothing. Each started part shows `state=done` or `state=pending` and the calls it has spent. `total_calls` also counts the final review.
+
+### Let an agent divide the change
+
+`factory chain --divide` prepares the same plan and tests from a [private local task](#check-a-private-local-task). Its goal and numbered criteria go into the plan word for word. The team needs an `architect` and a `qa` worker, as in the `full` preset.
+
+First review what would be sent. This step calls no worker and writes nothing.
+
+```sh
+factory chain --project . --preset full --divide export --profile node
+```
+
+It prints the project map, the two workers with their destinations, the call ceiling and a digest. The map has one line per editable file, with its path, its size and the names of its public functions. Approve it with the same command and the printed digest. The digest covers the task, the map, the team, the instructions, HEAD and the project files.
+
+```sh
+factory chain --project . --preset full --divide export --profile node \
+  --approve '<review-sha256>'
+```
+
+1. The architect receives the goal, the criteria and the map, and proposes one to eight parts.
+2. The coordinator applies every rule of the table above. A criterion without a part, a dependency on a later part, an unknown path or a part over 32 KiB stops the division before QA is called.
+3. QA receives one part at a time, with the source it edits or reads, and writes its test. The last call covers the whole change and receives every edited source. When those exceed 32 KiB together, it receives the map instead. Rust requests also include the package name from `Cargo.toml`.
+4. Each test runs on the current project in the check sandbox. It must compile and fail. The first unusable test stops the division.
+
+The division uses one call for the architect, one per part and one for the whole test, so at most 10. Nothing is repeated on its own, and approving the same digest again starts a new division with new calls. The task title and the project tests stay local.
+
+The result is `chain.plan` and its tests in a private folder under `.factory/`. Read them all. A weak test accepts weak code. Then review and approve the plan with `factory chain --plan`, using the printed path. The team that runs it can be a different one, such as the `default` preset. If the division stops, the proposed plan and any finished tests stay in that folder. You can correct or complete them by hand.
 
 ## Check a private local task
 

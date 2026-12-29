@@ -4,12 +4,13 @@ pub use recommend::recommend;
 use super::{super::AGENTS, Adapter, Config, Member};
 use std::{collections::BTreeMap, ffi::OsString, process::ExitCode};
 
-// Additional prompt data in plan::prepare, Plan::request_test and Run::{implement, review}.
+// Additional prompt data in plan::prepare, chain::divide, Plan::request_test and Run::{implement, review}.
 pub(super) fn scope(stage: &str, role: &str) -> Option<&'static str> {
     match (stage, role) {
         ("plan" | "run", "product") => Some("goal"),
         ("plan", "architect") => Some("paths"),
-        ("qa", "qa") | ("run", "architect" | "engineer") => Some("source"),
+        ("divide", "architect") => Some("map"),
+        ("qa" | "divide", "qa") | ("run", "architect" | "engineer") => Some("source"),
         ("run", "qa" | "security" | "reviewer" | "release") => Some("diff"),
         _ => None,
     }

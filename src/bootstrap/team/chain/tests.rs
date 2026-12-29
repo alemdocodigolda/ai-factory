@@ -27,14 +27,14 @@ contract=The second value is new.
 ";
 
 // A test names a file and the text it must hold. The suite runs the tests kept from earlier parts.
-fn holds(root: &Path, test: &str) -> io::Result<bool> {
+pub(super) fn holds(root: &Path, test: &str) -> io::Result<bool> {
     test.lines().try_fold(true, |all, line| {
         let (name, text) = line.split_once('=').unwrap();
         Ok(all && project::regular(&root.join(name))?.trim_end() == text)
     })
 }
 
-fn check(profile: Profile, root: &Path, test: &str) -> io::Result<ResultSet> {
+pub(super) fn check(profile: Profile, root: &Path, test: &str) -> io::Result<ResultSet> {
     let files = profile.snapshot(root)?;
     let kept = files.iter().filter(|(path, _)| path.starts_with("tests"));
     let mut passed = 0;
@@ -51,12 +51,12 @@ fn check(profile: Profile, root: &Path, test: &str) -> io::Result<ResultSet> {
     })
 }
 
-struct Fixture {
-    tmp: Temp,
+pub(super) struct Fixture {
+    pub(super) tmp: Temp,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let tmp = Temp::new().unwrap();
         let files = [
             ("package.json", "{}"),
@@ -76,11 +76,11 @@ impl Fixture {
         fixture
     }
 
-    fn root(&self) -> PathBuf {
+    pub(super) fn root(&self) -> PathBuf {
         self.tmp.path.join("root")
     }
 
-    fn write(&self, name: &str, text: &str) {
+    pub(super) fn write(&self, name: &str, text: &str) {
         fs::write(self.tmp.path.join(name), text).unwrap();
     }
 
@@ -101,11 +101,11 @@ impl Fixture {
         )?)
     }
 
-    fn run(&self, agent: Propose) -> io::Result<()> {
+    pub(super) fn run(&self, agent: Propose) -> io::Result<()> {
         self.with(agent, |chain| chain.run())
     }
 
-    fn error(&self, agent: Propose) -> String {
+    pub(super) fn error(&self, agent: Propose) -> String {
         self.run(agent).unwrap_err().to_string()
     }
 
@@ -126,7 +126,7 @@ const FIRST: &str =
     "EDIT src/a.mjs\nold a\nWITH\nnew a\nEND EDIT\nCREATE src/new.mjs\nshared\nEND EDIT";
 const SECOND: &str = "EDIT src/b.mjs\nold b\nWITH\nnew b\nEND EDIT";
 
-fn good(worker: &Adapter, prompt: &str) -> io::Result<String> {
+pub(super) fn good(worker: &Adapter, prompt: &str) -> io::Result<String> {
     Ok(match worker.id {
         "codex" => "APPROVE",
         _ if prompt.contains("This is part 1 of 2") => FIRST,
@@ -135,7 +135,7 @@ fn good(worker: &Adapter, prompt: &str) -> io::Result<String> {
     .into())
 }
 
-fn never(_: &Adapter, _: &str) -> io::Result<String> {
+pub(super) fn never(_: &Adapter, _: &str) -> io::Result<String> {
     panic!("no worker may be called")
 }
 
