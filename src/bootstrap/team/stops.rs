@@ -31,6 +31,11 @@ pub(super) const REPOSITORY: Reason = Reason(
     "Repositório fora da configuração da factory.",
     "Repository outside the factory setup.",
 );
+pub(super) const CARGO: Reason = Reason(
+    "scope_refused",
+    "Há um .cargo/config.toml no projeto ou acima dele, que as verificações isoladas não aceitam.",
+    "The project or a folder above it has .cargo/config.toml, which the isolated checks do not accept.",
+);
 pub(super) const APPROVAL: Reason = Reason(
     "approval_refused",
     "Aprovação recusada ou desatualizada.",

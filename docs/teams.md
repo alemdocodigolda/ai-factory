@@ -30,7 +30,7 @@ It stores the full path of the folder and the GitHub repository of its `origin` 
 
 `factory setup` shows the current choice and `factory setup --project <dir> --replace` changes it. An unreadable setup stops every command that could use it. Without a setup, each command accepts the folder you give it, as before.
 
-The setup limits what Factory works on. Test and plan paths that you pass on the command line can still be outside the project. The [provider sandbox](providers.md#provider-contract) separately keeps Codex and Claude Code out of your folders. To use another setup in one shell, for example to run the host checks, set `FACTORY_CONFIG_DIR`.
+The setup limits what Factory works on. Test and plan paths that you pass on the command line can still be outside the project. The [provider sandbox](providers.md#provider-contract) separately keeps Codex and Claude Code out of your folders. To use another setup in one shell, set `FACTORY_CONFIG_DIR`. Factory's own tests use projects of their own, so on a machine with a setup run them with `FACTORY_CONFIG_DIR=/nonexistent cargo test --frozen`.
 
 ## V0.8 · Choose a team
 
@@ -513,7 +513,7 @@ An existing branch stops a new delivery before a second push. There is no automa
 
 ## Project profiles
 
-The acceptance test extension selects an existing profile. Use trusted, dependency-free projects with UTF-8 files, real `src/` and `tests/` directories and the following layouts. Files outside the snapshot are unavailable during checks.
+The acceptance test extension selects an existing profile. Use trusted, dependency-free projects with UTF-8 files, real `src/` and `tests/` directories and the following layouts. Files outside the snapshot are unavailable during checks. Cargo also reads `.cargo/config.toml` from the project and every folder above it, so a Rust project with one of those files is refused before any call.
 
 | Test extension | Local snapshot | Isolated checks |
 |---|---|---|

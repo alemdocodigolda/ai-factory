@@ -4,6 +4,8 @@
 
 - Added `factory setup` to choose one project folder once. Later commands use it when `--project` is left out, and refuse any other folder or GitHub repository.
 
+- A Rust project with a Cargo configuration file in it or above it is refused with a clear reason. Before, its checks failed without one.
+
 - Codex and Claude Code now start inside a macOS sandbox that closes personal and external folders. Codex works from a private state folder with a copy of its sign-in, and Claude Code can read its own state but not change it. Your other projects stay out of reach even if a client ignores its options.
 
 - Added `factory chain` to run a larger change as one to eight parts from a plan you write. One approval covers the plan, tests, team and call ceiling. Later parts build on accepted ones, earlier tests keep running, an interrupted chain resumes without repeating finished parts, and the complete diff gets a final test and review.
