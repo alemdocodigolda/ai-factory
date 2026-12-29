@@ -141,6 +141,7 @@ pub(super) fn read(root: &Path, number: i32) -> io::Result<Issue> {
     let revision = checkout(|args| git(root, args))?;
     let url = git(root, &["remote", "get-url", "--all", "origin"])?;
     let slug = repository(&url).ok_or(Error::other("É necessário um origin de github.com"))?;
+    super::setup::repository(slug)?;
     parse(&fetch(root, slug, number)?, slug, &revision, number)
 }
 

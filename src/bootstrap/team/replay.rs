@@ -117,6 +117,8 @@ fn definition<'a>(case: Input<'_>, root: &'a Path, test: &str) -> io::Result<Run
         check: checked,
         refusal: Default::default(),
         previous: None,
+        reference: String::new(),
+        assembled: None,
     })
 }
 

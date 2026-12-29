@@ -14,6 +14,24 @@ The old pilot recognizes two phrases and one manifest. The new path must take an
 
 Scope includes CLI routing, role configuration, scoped proposals, isolated checks, reports, tests and operator instructions. Use the existing Codex and Claude Code clients with their session defaults. The initial team uses Codex for engineering and Claude Code for review. Each run allows at most one call per role. No new dependencies, arbitrary shell commands, automatic retries, self-specific rules, governance edits or automatic integration. Support is limited to trusted, dependency-free projects with the layouts below. Remote sessions may consume quota. All provider output needs human review.
 
+## Limit an installation to one project
+
+Run this once after installing, from the root of the project's own clone.
+
+```sh
+factory setup --project .
+```
+
+It stores the full path of the folder and the GitHub repository of its `origin` in `~/.config/factory/setup.txt`, readable only by you. From then on:
+
+- Commands that take `--project` as a direct argument use that folder when you leave it out. `preview`, `select` and `compare` still need it written.
+- Any other `--project` is refused before the command starts.
+- A GitHub issue or delivery is refused if the clone's `origin` is no longer that repository. A project without an `origin` stays local.
+
+`factory setup` shows the current choice and `factory setup --project <dir> --replace` changes it. An unreadable setup stops every command that could use it. Without a setup, each command accepts the folder you give it, as before.
+
+The setup limits what Factory works on. Test and plan paths that you pass on the command line can still be outside the project. The [provider sandbox](providers.md#provider-contract) separately keeps Codex and Claude Code out of your folders. To use another setup in one shell, set `FACTORY_CONFIG_DIR`. Factory's own tests use projects of their own, so on a machine with a setup run them with `FACTORY_CONFIG_DIR=/nonexistent cargo test --frozen`.
+
 ## V0.8 · Choose a team
 
 The executable contains [the catalogue](../src/bootstrap/roles.rs). No initialization step, generated project files or account access is needed to inspect it. Use `factory roles list` for the practices and `factory teams show default` or `factory teams show full` for the exact bindings. The list is also the required order in a team file.
@@ -179,6 +197,64 @@ The engineer may leave an approved file out, but any other new path stops the ru
 The engineer also receives its previous reply when it has at most 32 KiB. Compiler errors and test names can mention names and paths outside the selected files, and a reviewer's reason passes to the engineer's provider. Leave `--retry` out if that is not acceptable.
 
 A path outside the scope, a refusal from another role, an unavailable client, a timeout or a failing base is never retried. The reason stays in the private `failure.txt` of the failed attempt, with or without `--retry`. `factory preview` and `factory select` do not accept `--retry`, so a local task run through a selection keeps one attempt.
+
+### Chain the parts of a larger change
+
+Use `factory chain` when a change does not fit in one 32 KiB run. You write the plan and its tests. Each part runs as a normal supervised attempt on a private copy that already contains the earlier parts. Keep the plan and tests outside `src/` and `tests/`, for example in `.factory/tasks/`.
+
+```text
+goal=Export the attempt history
+test=whole.mjs
+CA-01=The history is readable from code
+CA-02=The export has one line per attempt
+
+PART 01
+goal=Read the history
+covers=CA-01
+edit=src/catalog.mjs
+create=src/history.mjs
+test=history.mjs
+contract=readHistory(dir) returns one object per attempt, oldest first.
+
+PART 02
+goal=Export the history as CSV
+covers=CA-02
+after=01
+edit=src/export.mjs
+read=src/history.mjs
+test=export.mjs
+contract=exportHistory(dir) returns one line per attempt, with a header.
+```
+
+| Field | Rule |
+|---|---|
+| `goal`, `test`, `CA-01`, `CA-02`… | Start the plan. Every criterion needs at least one part |
+| `PART 01`, `PART 02`… | One to eight parts, in the order they run |
+| `covers`, `after` | Criteria of the part, and the earlier parts it depends on. Separate several with commas |
+| `edit`, `create`, `read` | One path per line. A part edits at least one file. All its existing code fits in 32 KiB |
+| `test` | One standalone acceptance case, relative to the plan. It must compile and fail on the current project |
+| `contract` | One line that later parts can rely on |
+
+First review the parts, workers, destinations and call ceiling. This step calls no worker and writes nothing.
+
+```sh
+factory chain --project . --preset default --plan .factory/tasks/export.plan
+```
+
+Then approve that exact plan with the digest it printed. The digest covers the plan, every test, the team, the worker instructions, the project path and its files.
+
+```sh
+factory chain --project . --preset default --plan .factory/tasks/export.plan \
+  --approve '<review-sha256>'
+```
+
+The engineer and reviewer must come from different providers. Workers receive the overall goal, the goal and criteria of the current part, the contracts named in `after` and the listed files. Notes and replies from earlier parts, tests and unlisted files are not sent.
+
+A part is accepted after its own test, the project suite, the tests of all earlier parts and the review pass. Each part has one correction, under the same rules as [`--retry`](#retry-one-refused-reply). After the last part, the whole test runs against the assembled change and the reviewer sees the complete diff, limited to 64 KiB. The result is an ordinary run in `.factory/` with `change.patch`, and your project stays as it was.
+
+If the chain stops, run the same approved command again. It checks the saved copies and continues at the first unfinished part. An interrupted call counts as spent. A part that used both attempts, a refused final review, or any change to the project, plan, tests or team needs a new plan or a new approval.
+
+The attempts of each part stay under `.factory/chain-<review-sha256>/`, so the board and automatic feedback cover only the final run. To count every call, read the usage files of each part as well. `factory deliver` does not accept a chain yet. Inspect the patch and apply it yourself.
 
 ## Check a private local task
 
@@ -437,7 +513,7 @@ An existing branch stops a new delivery before a second push. There is no automa
 
 ## Project profiles
 
-The acceptance test extension selects an existing profile. Use trusted, dependency-free projects with UTF-8 files, real `src/` and `tests/` directories and the following layouts. Files outside the snapshot are unavailable during checks.
+The acceptance test extension selects an existing profile. Use trusted, dependency-free projects with UTF-8 files, real `src/` and `tests/` directories and the following layouts. Files outside the snapshot are unavailable during checks. Cargo also reads `.cargo/config.toml` from the project and every folder above it, so a Rust project with one of those files is refused before any call.
 
 | Test extension | Local snapshot | Isolated checks |
 |---|---|---|

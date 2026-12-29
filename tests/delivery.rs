@@ -320,3 +320,17 @@ fn each_permission_is_mandatory_and_help_documents_the_exact_invocation() {
 
 #[path = "delivery/decision.rs"]
 mod decision;
+
+#[test]
+fn a_repository_outside_the_setup_receives_nothing() {
+    let repo = Fixture::new();
+    let config = repo.0.join(".factory/config");
+    fs::create_dir(&config).unwrap();
+    for (name, code) in [("team/other", 1), ("Team/tool", 0)] {
+        let setup = format!("project={}\nrepository={name}\n", repo.0.display());
+        fs::write(config.join("setup.txt"), setup).unwrap();
+        let out = repo.deliver("FACTORY_CONFIG_DIR", config.to_str().unwrap());
+        assert_eq!(out.status.code(), Some(code), "{out:?}");
+        assert_eq!(repo.0.join("push").exists(), code == 0);
+    }
+}

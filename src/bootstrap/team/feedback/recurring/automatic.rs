@@ -1,4 +1,4 @@
-use super::super::history;
+use super::super::{super::evidence::assembled, history};
 use super::*;
 
 const INVALID: &str = "Feedback automático inconsistente";
@@ -57,6 +57,9 @@ fn sequence<'a>(text: &'a str, trace: &Trace) -> Vec<(&'a str, &'static str)> {
     if trace.satisfied {
         expected.extend([("workers", "skipped"), ("candidate", "skipped")]);
         return expected;
+    }
+    if assembled(text) && !trace.stop.is_some_and(|s| s.stage == "base") {
+        expected.push(("candidate", "ok"));
     }
     for role in text.lines().filter_map(|s| s.strip_prefix("dispatch=")) {
         expected.push((role, "ok"));

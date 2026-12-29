@@ -1,0 +1,74 @@
+use std::{fs, path::Path, process::Command};
+
+const PLAN: &str = "goal=g\ntest=whole.mjs\nCA-01=c\n\nPART 01\ngoal=g\ncovers=CA-01\nedit=src/a.mjs\ncreate=src/b.mjs\ntest=one.mjs\ncontract=c\n";
+
+struct Project(std::path::PathBuf);
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+fn chain(root: &Path, args: &[&str]) -> (Option<i32>, String) {
+    let output = Command::new(env!("CARGO_BIN_EXE_factory"))
+        .current_dir(root)
+        .env("PATH", "/nonexistent")
+        .arg("chain")
+        .args(args)
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (output.status.code(), String::from_utf8(text).unwrap())
+}
+
+const REVIEW: [&str; 6] = ["--project", ".", "--preset", "default", "--plan", "plan"];
+
+#[test]
+fn a_plan_is_reviewed_without_workers_or_files_and_only_its_digest_is_accepted() {
+    let path = std::env::temp_dir().join(format!("factory-chain-{}", std::process::id()));
+    for dir in ["src", "tests"] {
+        fs::create_dir_all(path.join(dir)).unwrap();
+    }
+    let project = Project(path);
+    let root = &project.0;
+    for (name, text) in [
+        ("package.json", "{}"),
+        ("src/a.mjs", "export const a = 1;\n"),
+        ("one.mjs", "PRIVATE one"),
+        ("whole.mjs", "PRIVATE whole"),
+        ("plan", PLAN),
+    ] {
+        fs::write(root.join(name), text).unwrap();
+    }
+    let (code, text) = chain(root, &REVIEW);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.starts_with("part=01 edit=src/a.mjs create=src/b.mjs read=\n"));
+    assert!(text.contains("engineer=engineer-01 codex@OpenAI source\n"));
+    assert!(text.contains("reviewer=reviewer-01 claude@Anthropic diff\n"));
+    assert!(text.contains("parts=1 max_calls=5\nreview_sha256="));
+    assert!(!text.contains("PRIVATE"));
+    let wrong = [&REVIEW[..], &["--approve", "0"]].concat();
+    let (code, text) = chain(root, &wrong);
+    assert!(code == Some(1) && text.contains("Reveja o plano outra vez."));
+    assert!(!root.join(".factory").exists());
+}
+
+#[test]
+fn incomplete_chain_arguments_are_refused() {
+    let root = Path::new(".");
+    assert_eq!(chain(root, &REVIEW[..4]).0, Some(2));
+    assert_eq!(
+        chain(root, &[&REVIEW[..], &["--approve"]].concat()).0,
+        Some(2)
+    );
+    assert_eq!(
+        chain(root, &[&REVIEW[..], &["--yes", "0"]].concat()).0,
+        Some(2)
+    );
+    for index in [0, 2, 4] {
+        let mut args = REVIEW;
+        args[index] = "--other";
+        assert_eq!(chain(root, &args).0, Some(2));
+    }
+}

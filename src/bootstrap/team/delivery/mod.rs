@@ -3,7 +3,7 @@ mod local;
 use super::super::{Files, process::Temp};
 use super::{
     Profile,
-    evidence::{digest, field, profile, require, run_dir},
+    evidence::{assembled, digest, field, profile, require, run_dir},
     github::{self, Issue, git, invoke},
     local_task, project, review, scope,
 };
@@ -59,7 +59,11 @@ fn team_review(report: &str) -> io::Result<()> {
     let mut dispatched = report
         .lines()
         .filter_map(|line| line.strip_prefix("dispatch="));
-    for role in super::roles::ROLES {
+    let mut roles = super::roles::ROLES.iter();
+    if assembled(report) {
+        roles.find(|role| role.id == "engineer");
+    }
+    for role in roles {
         let prefix = format!("{}=", role.id);
         if role.required() || report.lines().any(|line| line.starts_with(&prefix)) {
             require(!field(report, role.id)?.is_empty(), "Identidade em falta")?;

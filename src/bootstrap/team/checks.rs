@@ -9,6 +9,19 @@ use std::{
     time::Duration,
 };
 
+/// Cargo also reads the configuration of every folder above, which the isolated checks close.
+fn own_configuration(root: &Path) -> io::Result<()> {
+    let root = root.canonicalize()?;
+    let found = root
+        .ancestors()
+        .flat_map(|dir| ["config.toml", "config"].map(|name| dir.join(".cargo").join(name)))
+        .any(|path| path.symlink_metadata().is_ok());
+    if found {
+        return Err(super::stops::CARGO.error());
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Profile {
     Rust,
@@ -43,7 +56,23 @@ impl Profile {
         if self == Self::Rust { "rs" } else { "mjs" }
     }
 
+    /// Existing files to send, plus the new paths of this language that may be created.
+    pub(super) fn scope(self, base: &Files, files: &[&str], new: &[&str]) -> io::Result<Files> {
+        let mut selected = super::scope::select(base, files)?;
+        let ext = std::ffi::OsStr::new(self.extension());
+        super::evidence::require(
+            new.iter()
+                .all(|name| Path::new(name).extension() == Some(ext)),
+            "Ficheiro novo fora do perfil",
+        )?;
+        super::scope::create(base, &mut selected, new)?;
+        Ok(selected)
+    }
+
     pub fn snapshot(self, root: &Path) -> io::Result<Files> {
+        if self == Self::Rust {
+            own_configuration(root)?;
+        }
         project::collect(root, self.extension(), self.manifests())
     }
 
@@ -243,6 +272,37 @@ fn verdict(results: (Option<i32>, usize, usize, usize), probe: bool) -> io::Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cargo_configuration_in_or_above_the_project_is_refused() {
+        let temp = Temp::new().unwrap();
+        let root = temp.path.join("project");
+        project::save(
+            &root,
+            &[
+                "Cargo.toml",
+                "Cargo.lock",
+                "package.json",
+                "src/a.rs",
+                "tests/a.rs",
+            ]
+            .map(|name| (name.into(), String::new()))
+            .into(),
+        )
+        .unwrap();
+        assert!(Profile::Rust.snapshot(&root).is_ok());
+        for dir in [&root, &temp.path] {
+            for name in ["config.toml", "config"] {
+                let cargo = dir.join(".cargo");
+                std::fs::create_dir(&cargo).unwrap();
+                std::fs::write(cargo.join(name), "").unwrap();
+                let error = Profile::Rust.snapshot(&root).unwrap_err().to_string();
+                assert!(error.contains(".cargo/config.toml"), "{error}");
+                assert!(Profile::Node.snapshot(&root).is_ok());
+                std::fs::remove_dir_all(cargo).unwrap();
+            }
+        }
+    }
+
     #[test]
     fn acceptance_must_be_one_real_rust_test() {
         let green = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;";

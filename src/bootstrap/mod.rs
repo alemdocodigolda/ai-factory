@@ -1,4 +1,5 @@
 mod agent;
+mod barrier;
 mod catalogue;
 mod change;
 mod process;
@@ -29,12 +30,14 @@ pub use team::eligibility::{eligible, recommend};
 pub use team::feedback;
 pub use team::local_task;
 pub use team::plan::plan;
+pub use team::setup;
 use team::stops;
 pub use team::stops::explain;
 use validate::ResultSet;
 
 pub fn approval(command: &str, args: &[OsString]) -> ExitCode {
     match command {
+        "chain" => team::chain::start(args),
         "align" => team::discover::align::start(args),
         "guidance" => team::replay::guidance::start(args),
         "decide" => team::board::decide(args),
