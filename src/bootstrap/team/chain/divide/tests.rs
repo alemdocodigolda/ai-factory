@@ -41,8 +41,8 @@ fn commit(root: &Path) {
 
 fn task(root: &Path, text: &str) {
     let path = root.join(".factory/tasks/history.txt");
-    fs::write(&path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    let _ = fs::remove_file(&path);
+    save_private(&path, text).unwrap();
 }
 
 fn repo() -> Fixture {
@@ -387,4 +387,10 @@ fn a_long_reply_is_refused() {
         .unwrap()
     };
     assert!(accepted(0) && !accepted(1));
+}
+
+#[test]
+fn the_summary_counts_the_division_and_the_whole_test() {
+    let text = summary(Path::new("chain.plan"), 3);
+    assert!(text.starts_with("Plano: chain.plan\nparts=3 calls=5\n"));
 }

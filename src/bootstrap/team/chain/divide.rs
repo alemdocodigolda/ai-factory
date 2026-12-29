@@ -137,6 +137,14 @@ fn package(base: &Files) -> String {
         .unwrap_or_default()
 }
 
+fn summary(path: &Path, parts: usize) -> String {
+    format!(
+        "Plano: {}\nparts={parts} calls={}\nReveja o plano e os testes. Depois use factory chain --plan com este caminho.",
+        path.display(),
+        parts + 2
+    )
+}
+
 impl<'a> Division<'a> {
     fn read(request: &Request<'a>, hooks: Hooks) -> io::Result<Self> {
         let Request { root, profile, .. } = *request;
@@ -192,7 +200,6 @@ impl<'a> Division<'a> {
         let dir = project::create_run(self.root)?;
         let path = dir.join("chain.plan");
         let plan = self.propose(&dir, &path, member(&members, "architect")?)?;
-        let calls = plan.parts.len() + 2;
         self.tests(&dir, &plan, member(&members, "qa")?)
             .map_err(|error| {
                 Error::other(format!(
@@ -200,11 +207,7 @@ impl<'a> Division<'a> {
                     dir.display()
                 ))
             })?;
-        println!(
-            "Plano: {}\nparts={} calls={calls}\nReveja o plano e os testes. Depois use factory chain --plan com este caminho.",
-            path.display(),
-            plan.parts.len(),
-        );
+        println!("{}", summary(&path, plan.parts.len()));
         Ok(path)
     }
 
