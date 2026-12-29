@@ -2,7 +2,9 @@
 //! like one written by hand, and `factory chain` reviews and runs it under its own approval.
 use super::{
     super::{
-        Call, Trace, local_task,
+        Trace,
+        dispatch::plain_note,
+        local_task,
         plan::{Inputs, member, qa, save_private},
     },
     plan::{MAX_PARTS, Part, Task, number},
@@ -10,7 +12,8 @@ use super::{
 };
 
 const MAX_MAP: usize = 32768;
-const DIVIDE: &str = "Divide the goal into one to eight parts that run in order. Return APPROVE on line one, then the parts. Each part starts with a line such as PART 01, numbered in order, followed by one field per line: goal= one sentence; covers= its criteria, such as CA-01,CA-02; after= the earlier parts it depends on, such as 01,02 (leave the line out if none); edit= one listed path to change, at least one line; create= one new path under src/, one line each; read= one listed path it needs to see but not change, one line each; contract= one sentence that later parts can rely on. Every criterion needs a part. An independent test is written for each part before any change. It must compile and fail on the current project, so each part must change behavior that is observable through what already exists, such as a command or an exported function. A part that only prepares internals is not allowed. The listed files of one part may total 32768 bytes. A part that uses a path created earlier names that part in after. No other fields, bullets or explanation. If the goal cannot be divided this way, return REQUEST_CHANGES.";
+const DIVIDE: &str = "Divide the goal into one to eight parts that run in order. Return APPROVE on line one, then the parts. Each part starts with a line such as PART 01, numbered in order, followed by one field per line: goal= one sentence; covers= its criteria, such as CA-01,CA-02; after= the earlier parts it depends on, such as 01,02 (leave the line out if none); edit= one listed path to change, at least one line; create= one new path under src/, one line each; read= one listed path that the work or its test needs to see but not change, one line each, including the code that defines any file or record the test must set up; contract= one sentence that later parts can rely on. Every criterion needs a part. An independent test is written for each part before any change. It must compile and fail on the current project, so each part must change behavior that is observable through what already exists, such as a command or an exported function. A part that only prepares internals is not allowed. The listed files of one part may total 32768 bytes. A part that uses a path created earlier names that part in after. No other fields, bullets or explanation. If the goal cannot be divided this way, return REQUEST_CHANGES.";
+const REASON: &str = " With REQUEST_CHANGES, add the reason on line two, as one line of plain text up to 1000 UTF-8 bytes.";
 
 struct Division<'a> {
     root: &'a Path,
@@ -137,6 +140,16 @@ fn package(base: &Files) -> String {
         .unwrap_or_default()
 }
 
+// Why a worker refused, ready to end a message. Other replies are not refusals.
+fn refused(answer: &str) -> Option<String> {
+    let rest = answer.strip_prefix("REQUEST_CHANGES")?;
+    if rest.is_empty() {
+        return Some(" sem indicar o motivo.".into());
+    }
+    let note = plain_note(rest.strip_prefix('\n')?)?;
+    Some(format!(": {note}"))
+}
+
 fn summary(path: &Path, parts: usize) -> String {
     format!(
         "Plano: {}\nparts={parts} calls={}\nReveja o plano e os testes. Depois use factory chain --plan com este caminho.",
@@ -177,6 +190,7 @@ impl<'a> Division<'a> {
             bind(&mut bytes, text);
         }
         bind(&mut bytes, DIVIDE);
+        bind(&mut bytes, REASON);
         bind(&mut bytes, &qa::instructions(self.inputs.profile));
         project::sha256(&bytes)
     }
@@ -211,20 +225,36 @@ impl<'a> Division<'a> {
         Ok(path)
     }
 
-    fn ask(&self, call: Call<'_>, goal: &str, format: &str, context: &str) -> io::Result<String> {
-        let prompt = call.member.prompt(goal, format, context);
-        call.ask(self.hooks.simulate, &prompt, None)
-            .map_err(stops::provider)
+    fn ask<T>(
+        &self,
+        trace: &mut Trace,
+        worker: &Member,
+        [goal, format, context]: [&str; 3],
+        accept: impl FnOnce(&str) -> Option<T>,
+    ) -> io::Result<T> {
+        let role = worker.role.id;
+        let mut reason = None;
+        let result = trace.worker(worker, |call| {
+            let prompt = worker.prompt(goal, &format!("{format}{REASON}"), context);
+            let answer = call.ask(self.hooks.simulate, &prompt, None);
+            let answer = answer.map_err(stops::provider)?;
+            accept(&answer).ok_or_else(|| {
+                reason = refused(&answer);
+                let known = reason.as_ref().map(|_| "REQUEST_CHANGES");
+                stops::refusal(known.unwrap_or(&answer), role)
+            })
+        });
+        result.map_err(|error| match reason {
+            Some(reason) => Error::other(format!("O agente {role} recusou o pedido{reason}")),
+            None => error,
+        })
     }
 
     fn propose(&self, dir: &Path, path: &Path, architect: &Member) -> io::Result<Plan> {
         let mut trace = Trace::plan(self.root, dir, &self.inputs.header()?)?;
-        let text = trace.worker(architect, |call| {
-            let context = format!("Files, sizes and public functions:\n{}", self.map);
-            let answer = self.ask(call, &self.goal, DIVIDE, &context)?;
-            self.assemble(&answer)
-                .ok_or_else(|| stops::refusal(&answer, "architect"))
-        })?;
+        let context = format!("Files, sizes and public functions:\n{}", self.map);
+        let request = [self.goal.as_str(), DIVIDE, &context];
+        let text = self.ask(&mut trace, architect, request, |s| self.assemble(s))?;
         save_private(path, &text)?;
         let plan = self.accept(&text).map_err(|error| {
             Error::other(format!(
@@ -304,10 +334,9 @@ impl<'a> Division<'a> {
         let path = dir.join(name);
         let mut trace = Trace::qa(self.root, &path, &self.inputs.header()?)?;
         let context = format!("{}{context}", package(base));
-        let test = trace.worker(worker, |call| {
-            let answer = self.ask(call, goal, &qa::instructions(*profile), &context)?;
-            let test = qa::case(&answer).map(str::to_owned);
-            test.map_err(|_| stops::refusal(&answer, "qa"))
+        let request = [goal, &qa::instructions(*profile), &context];
+        let test = self.ask(&mut trace, worker, request, |answer| {
+            qa::case(answer).ok().map(str::to_owned)
         })?;
         self.inputs.verify(self.root)?;
         save_private(&path, &test)?;
