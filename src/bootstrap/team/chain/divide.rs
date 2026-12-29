@@ -13,6 +13,7 @@ use super::{
 
 const MAX_MAP: usize = 32768;
 const DIVIDE: &str = "Divide the goal into one to eight parts that run in order. Return APPROVE on line one, then the parts. Each part starts with a line such as PART 01, numbered in order, followed by one field per line: goal= one sentence; covers= its criteria, such as CA-01,CA-02; after= the earlier parts it depends on, such as 01,02 (leave the line out if none); edit= one listed path to change, at least one line; create= one new path under src/, one line each; read= one listed path that the work or its test needs to see but not change, one line each, including the code that defines any file or record the test must set up; contract= one sentence that later parts can rely on. Every criterion needs a part. An independent test is written for each part before any change. It must compile and fail on the current project, so each part must change behavior that is observable through what already exists, such as a command or an exported function. A part that only prepares internals is not allowed. The listed files of one part may total 32768 bytes. A part that uses a path created earlier names that part in after. No other fields, bullets or explanation. If the goal cannot be divided this way, return REQUEST_CHANGES.";
+const FAIR: &str = " Accept every correct solution. When the goal does not give an exact wording, name or layout, check only what it states and never compare with a fixed list of phrases.";
 const REASON: &str = " With REQUEST_CHANGES, add the reason on line two, as one line of plain text up to 1000 UTF-8 bytes.";
 
 struct Division<'a> {
@@ -131,13 +132,35 @@ fn heading(profile: Profile, task: &str) -> String {
     format!("test={}\n{lines}\n", test_name(profile, "whole"))
 }
 
-// A test of a command needs the name that Cargo gives its binary.
-fn package(base: &Files) -> String {
+// A test of a command needs its binary. Cargo names it after the package unless `[[bin]]` does.
+fn binaries(base: &Files) -> String {
     let manifest = base.get(Path::new("Cargo.toml"));
-    let mut lines = manifest.into_iter().flat_map(|text| text.lines());
-    let name = lines.find(|line| line.starts_with("name = "));
-    name.map(|line| format!("Cargo package: {line}\n"))
+    let mut section = "";
+    let mut found = Vec::new();
+    for line in manifest.into_iter().flat_map(|text| text.lines()) {
+        if line.starts_with('[') {
+            section = line.trim_end();
+        } else if let Some(name) = line.strip_prefix("name = ") {
+            found.push((section, name));
+        }
+    }
+    let named = |kind: &str| -> Vec<&str> {
+        let rows = found.iter().filter(|(section, _)| *section == kind);
+        rows.map(|(_, name)| *name).collect()
+    };
+    let names = [named("[[bin]]"), named("[package]")];
+    let names = names.iter().find(|names| !names.is_empty());
+    names
+        .map(|names| format!("Cargo binary: {}\n", names.join(", ")))
         .unwrap_or_default()
+}
+
+// The tests of the parts show how to set up and call what the whole test covers.
+fn examples(written: &str) -> String {
+    if written.len() > MAX_MAP {
+        return String::new();
+    }
+    format!("Tests already written for the parts:\n{written}")
 }
 
 // Why a worker refused, ready to end a message. Other replies are not refusals.
@@ -191,6 +214,7 @@ impl<'a> Division<'a> {
         }
         bind(&mut bytes, DIVIDE);
         bind(&mut bytes, REASON);
+        bind(&mut bytes, FAIR);
         bind(&mut bytes, &qa::instructions(self.inputs.profile));
         project::sha256(&bytes)
     }
@@ -293,13 +317,18 @@ impl<'a> Division<'a> {
 
     fn tests(&self, dir: &Path, plan: &Plan, qa: &Member) -> io::Result<()> {
         let mut files = self.inputs.base.clone();
+        let mut written = String::new();
         for (index, part) in plan.parts.iter().enumerate() {
             let context = self.sources(part, &files)?;
-            self.test(dir, &part.test, &plan.part_goal(index), &context, qa)?;
+            let test = self.test(dir, &part.test, &plan.part_goal(index), &context, qa)?;
+            let test = Files::from([((&part.test).into(), test)]);
+            written.push_str(&scope::context(&test));
             files.extend(part.placeholders());
         }
         let goal = format!("{}\n{}", plan.task.goal(), plan.contracts());
-        self.test(dir, &plan.task.test, &goal, &self.edited(plan), qa)
+        let context = format!("{}{}", self.edited(plan), examples(&written));
+        self.test(dir, &plan.task.test, &goal, &context, qa)?;
+        Ok(())
     }
 
     // A test runs on the current project, so files that a part will create are left out.
@@ -329,19 +358,21 @@ impl<'a> Division<'a> {
         goal: &str,
         context: &str,
         worker: &Member,
-    ) -> io::Result<()> {
+    ) -> io::Result<String> {
         let Inputs { profile, base, .. } = &self.inputs;
         let path = dir.join(name);
         let mut trace = Trace::qa(self.root, &path, &self.inputs.header()?)?;
-        let context = format!("{}{context}", package(base));
-        let request = [goal, &qa::instructions(*profile), &context];
+        let context = format!("{}{context}", binaries(base));
+        let format = format!("{}{FAIR}", qa::instructions(*profile));
+        let request = [goal, &format, &context];
         let test = self.ask(&mut trace, worker, request, |answer| {
             qa::case(answer).ok().map(str::to_owned)
         })?;
         self.inputs.verify(self.root)?;
         save_private(&path, &test)?;
         trace.output(&project::sha256(test.as_bytes())?);
-        self.hooks.unmet(*profile, self.root, name, &test)
+        self.hooks.unmet(*profile, self.root, name, &test)?;
+        Ok(test)
     }
 }
 
