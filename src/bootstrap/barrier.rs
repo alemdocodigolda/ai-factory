@@ -234,6 +234,8 @@ mod tests {
         fs::set_permissions(&users, fs::Permissions::from_mode(0o000)).unwrap();
         let program = Path::new("/bin/ls");
         let started = within("codex", program, &users).unwrap();
+        // Leave a folder that the cleanup can remove.
+        fs::set_permissions(&users, fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(started.command.get_program(), program);
     }
 
