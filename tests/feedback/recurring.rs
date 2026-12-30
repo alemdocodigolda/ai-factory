@@ -3,6 +3,15 @@ use super::*;
 const B: &str = "factory.Example124";
 const C: &str = "factory.Example125";
 
+const NONE: &str = "Ainda não há feedback recorrente.\n";
+
+#[test]
+fn a_history_without_attempts_says_that_nothing_recurs() {
+    let p = Project::new();
+    fs::remove_dir_all(p.dir()).unwrap();
+    assert_eq!(p.recurring(), NONE);
+}
+
 #[test]
 fn automatic_keeps_controls_visible_without_opening_a_problem() {
     let p = Project::new();
@@ -37,7 +46,7 @@ fn automatic_keeps_controls_visible_without_opening_a_problem() {
     );
     assert_eq!(text.matches("signal=refused ").count(), 2);
     assert_eq!(p.improve(), "improve=none candidates=0\n");
-    assert!(p.recurring().trim().is_empty());
+    assert_eq!(p.recurring(), NONE);
     let html = p.board(&[]);
     history::evolution(&html, &[("changes", 1), ("refusals", 2), ("proposals", 0)]);
     assert!(html.contains("Revisor pediu alterações"));
@@ -415,7 +424,7 @@ fn improve_reports_failed_runs_even_without_notes_when_stages_are_missing_or_con
     let stages = p.attempt(ID, 1, Some("timeout")).join("stages-v1.tsv");
     let original = fs::read_to_string(&stages).unwrap();
     fs::remove_file(&stages).unwrap();
-    assert!(p.recurring().trim().is_empty());
+    assert_eq!(p.recurring(), NONE);
     assert_eq!(
         p.summary("--improve", 1),
         format!("improve=incomplete candidates=0\nunresolved run={ID}\n")
@@ -545,7 +554,7 @@ fn controls_are_excluded_but_specific_human_challenges_stay_visible() {
         format!("v1\trun\t{C}\t-\nbegin\tbase\t-\t-\nend\tok\t0\nskip\tworkers\nskip\tcandidate\n"),
     )
     .unwrap();
-    assert!(p.recurring().trim().is_empty());
+    assert_eq!(p.recurring(), NONE);
     let a = p.note(ID, INPUT);
     let c = p.note(C, &INPUT.replace("role=qa\n", ""));
     let text = p.recurring();

@@ -22,16 +22,12 @@ fn chain(root: &Path, args: &[&str]) -> (Option<i32>, String) {
     (output.status.code(), String::from_utf8(text).unwrap())
 }
 
-const REVIEW: [&str; 6] = ["--project", ".", "--preset", "default", "--plan", "plan"];
-
-#[test]
-fn a_plan_is_reviewed_without_workers_or_files_and_only_its_digest_is_accepted() {
-    let path = std::env::temp_dir().join(format!("factory-chain-{}", std::process::id()));
+fn project(name: &str) -> Project {
+    let path = std::env::temp_dir().join(format!("factory-chain-{name}-{}", std::process::id()));
     for dir in ["src", "tests"] {
         fs::create_dir_all(path.join(dir)).unwrap();
     }
     let project = Project(path);
-    let root = &project.0;
     for (name, text) in [
         ("package.json", "{}"),
         ("src/a.mjs", "export const a = 1;\n"),
@@ -39,8 +35,17 @@ fn a_plan_is_reviewed_without_workers_or_files_and_only_its_digest_is_accepted()
         ("whole.mjs", "PRIVATE whole"),
         ("plan", PLAN),
     ] {
-        fs::write(root.join(name), text).unwrap();
+        fs::write(project.0.join(name), text).unwrap();
     }
+    project
+}
+
+const REVIEW: [&str; 6] = ["--project", ".", "--preset", "default", "--plan", "plan"];
+
+#[test]
+fn a_plan_is_reviewed_without_workers_or_files_and_only_its_digest_is_accepted() {
+    let project = project("review");
+    let root = &project.0;
     let (code, text) = chain(root, &REVIEW);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.starts_with("part=01 edit=src/a.mjs create=src/b.mjs read=\n"));
@@ -52,6 +57,23 @@ fn a_plan_is_reviewed_without_workers_or_files_and_only_its_digest_is_accepted()
     let (code, text) = chain(root, &wrong);
     assert!(code == Some(1) && text.contains("Reveja o plano outra vez."));
     assert!(!root.join(".factory").exists());
+}
+
+#[test]
+fn a_missing_plan_or_test_is_named_without_the_system_error() {
+    let project = project("missing");
+    let root = &project.0;
+    for name in ["one.mjs", "whole.mjs", "plan"] {
+        let text = fs::read(root.join(name)).unwrap();
+        fs::remove_file(root.join(name)).unwrap();
+        let expected = format!("Encadeamento interrompido. O ficheiro {name} não existe.\n");
+        assert_eq!(chain(root, &REVIEW), (Some(1), expected));
+        fs::write(root.join(name), text).unwrap();
+    }
+    fs::remove_file(root.join("plan")).unwrap();
+    fs::create_dir(root.join("plan")).unwrap();
+    let (code, text) = chain(root, &REVIEW);
+    assert!(code == Some(1) && !text.contains("não existe"), "{text}");
 }
 
 #[test]
