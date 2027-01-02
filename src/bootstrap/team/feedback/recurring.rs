@@ -343,7 +343,8 @@ fn inspect(
     let (hash, mut notes) = observations(root, run, text, view)?;
     let (profile, trace) = evidence(root, run, text, modified)?;
     let attempt = Attempt::new(run, text, profile, hash)?;
-    if view != View::Recurring {
+    // Without a note, a failed run with no valid stages would leave no sign of itself.
+    if view != View::Recurring || notes.is_empty() {
         improve::screen(text, trace.as_ref(), &mut notes)?;
     }
     attempt.collect(groups, trace, notes);
