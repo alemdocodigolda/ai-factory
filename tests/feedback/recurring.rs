@@ -419,12 +419,12 @@ fn improve_requires_a_difference_for_a_missed_requirement_but_keeps_confirmed_st
 }
 
 #[test]
-fn improve_reports_failed_runs_even_without_notes_when_stages_are_missing_or_conflict() {
+fn failed_runs_are_reported_even_without_notes_when_stages_are_missing_or_conflict() {
     let p = Project::new();
     let stages = p.attempt(ID, 1, Some("timeout")).join("stages-v1.tsv");
     let original = fs::read_to_string(&stages).unwrap();
     fs::remove_file(&stages).unwrap();
-    assert_eq!(p.recurring(), NONE);
+    assert_eq!(p.recurring(), format!("unresolved run={ID}\n"));
     assert_eq!(
         p.summary("--improve", 1),
         format!("improve=incomplete candidates=0\nunresolved run={ID}\n")
@@ -434,7 +434,9 @@ fn improve_reports_failed_runs_even_without_notes_when_stages_are_missing_or_con
         p.attempt(run, issue, None);
         p.note(run, INPUT);
     }
-    assert!(!p.recurring().contains(ID));
+    let text = p.recurring();
+    assert!(text.starts_with(&format!("unresolved run={ID}\ngroup=problem ")));
+    assert!(text.contains("attempts=2 tasks=2"));
     let text = p.summary("--improve", 1);
     assert!(text.starts_with("improve=incomplete candidates=1\npriority=1 action=qa_guidance "));
     assert!(text.ends_with(&format!("unresolved run={ID}\n")));
