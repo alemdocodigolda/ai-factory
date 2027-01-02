@@ -157,6 +157,14 @@ fn independent(team: &str) -> io::Result<()> {
     )
 }
 
+fn file_error(path: &Path, error: Error) -> Error {
+    if error.kind() == io::ErrorKind::NotFound {
+        Error::other(format!("O ficheiro {} não existe.", path.display()))
+    } else {
+        error
+    }
+}
+
 // The acceptance case of each part, then the one for the whole change.
 fn tests(plan: &Plan, folder: &Path) -> io::Result<(Profile, Vec<String>, String)> {
     let profile = Profile::from_test(Path::new(&plan.task.test))
@@ -166,7 +174,8 @@ fn tests(plan: &Plan, folder: &Path) -> io::Result<(Profile, Vec<String>, String
             Profile::from_test(Path::new(name)) == Some(profile),
             "Use a mesma linguagem em todos os testes.",
         )?;
-        project::regular(&folder.join(name))
+        let path = folder.join(name);
+        project::regular(&path).map_err(|error| file_error(&path, error))
     };
     let parts = plan.parts.iter().map(|part| load(&part.test));
     let parts = parts.collect::<io::Result<_>>()?;
@@ -192,7 +201,9 @@ fn within(size: usize) -> io::Result<()> {
 
 impl<'a> Chain<'a> {
     fn read(root: &'a Path, config: &Config<'_>, path: &Path, hooks: Hooks) -> io::Result<Self> {
-        let text = bounded(&open_regular(path, File::options().read(true))?, MAX_PLAN)?;
+        let file = open_regular(path, File::options().read(true))
+            .map_err(|error| file_error(path, error))?;
+        let text = bounded(&file, MAX_PLAN)?;
         let plan = Plan::parse(&text)?;
         let folder = path.parent().unwrap_or(Path::new(""));
         let (profile, tests, whole) = tests(&plan, folder)?;

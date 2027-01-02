@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `factory chain --plan` now names a missing plan or test file, and `factory feedback --recurring` says when there is no recurring feedback yet. Before, they printed a raw system error and an empty line.
+
 - When `factory chain --divide` writes the test of the whole change, QA now also receives the tests already written for the parts and the real binary names. It is told to accept every correct solution instead of a fixed list of phrases.
 
 - A Claude call that fails because the sign-in expired or the usage limit was reached now says so. Before, it stopped with an unknown cause.

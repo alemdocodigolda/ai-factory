@@ -720,7 +720,7 @@ Use [recurring feedback](#compare-recurring-observations) for manual notes and r
 
 ## Compare recurring observations
 
-Use the real project directory to compare its local attempts. A single observation is enough to appear. The summary is read-only and needs no signed-in client.
+Use the real project directory to compare its local attempts. A single observation is enough to appear. With nothing to show, the command says that there is no recurring feedback yet. The summary is read-only and needs no signed-in client.
 
 ```sh
 ./target/debug/factory feedback --project . --recurring

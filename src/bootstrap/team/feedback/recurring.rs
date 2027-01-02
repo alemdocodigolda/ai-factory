@@ -402,6 +402,9 @@ fn summary(root: &Path, action: &str) -> io::Result<(String, ExitCode)> {
         rows.push(header(&group, &evidence));
         rows.extend(evidence.references);
     }
+    if rows.is_empty() {
+        rows.push("Ainda não há feedback recorrente.".into());
+    }
     Ok((rows.join("\n"), ExitCode::SUCCESS))
 }
 
